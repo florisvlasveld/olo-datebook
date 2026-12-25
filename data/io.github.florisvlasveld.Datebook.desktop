@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Datebook
+GenericName=Google Calendar Client
+Comment=Your Google calendars, from several accounts at once
+Exec=datebook
+Icon=io.github.florisvlasveld.Datebook
+Categories=Office;Calendar;
+Keywords=google;calendar;agenda;meeting;events;
+OnlyShowIn=Olo;

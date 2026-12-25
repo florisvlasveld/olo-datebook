@@ -1,0 +1,156 @@
+//! Datebook: a calendar on top of Google Calendar, for Olo. See
+//! `docs/DESIGN.md`.
+
+mod acts;
+mod asks;
+mod card;
+mod cli;
+mod drag;
+mod draw;
+mod fields;
+mod forms;
+mod hub;
+mod keys;
+mod marks;
+mod month;
+mod motion;
+mod others;
+mod plan;
+mod quick;
+mod service;
+mod side;
+mod sizes;
+mod strip;
+mod tasks;
+mod view;
+mod week;
+mod welcome;
+mod win;
+#[macro_use]
+mod words;
+mod year;
+
+use std::{cell::RefCell, process::ExitCode, rc::Rc};
+
+use olo_kit::{
+    WindowHandle,
+    instance::{self, Launch},
+};
+
+use win::{Main, Msg};
+
+pub use datebook_core::account::APP_ID;
+
+/// The release this is, "2026.12.23-1", or the Olo release it was built
+/// for from source, "2026.12.23-dev".
+pub fn version() -> String {
+    let of = |tag: &str| tag.trim_start_matches('v').to_owned();
+    match (option_env!("DATEBOOK_RELEASE"), option_env!("DATEBOOK_OLO_TAG")) {
+        (Some(release), _) if !release.is_empty() => of(release),
+        (_, tag) => format!("{}-dev", of(tag.unwrap_or(env!("CARGO_PKG_VERSION")))),
+    }
+}
+
+/// What a launch asks of the window.
+fn command(args: &[String]) -> Option<String> {
+    let at = args.iter().position(|a| a == "--show")?;
+    Some(format!("show:{}", args.get(at + 1)?))
+}
+
+/// `--new [TEXT]`: New Event alone, with this in it.
+fn new(args: &[String]) -> Option<String> {
+    args.first().filter(|a| *a == "--new")?;
+    Some(args.get(1).cloned().unwrap_or_default())
+}
+
+fn main() -> ExitCode {
+    olo_crash::install();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let service = args.first().is_some_and(|a| a == "--service");
+    // (A one-job command says what went wrong itself.)
+    let quiet = if service || args.is_empty() { "info" } else { "error" };
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(quiet));
+    let _ = tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).try_init();
+    let first = args.first().map(String::as_str);
+    match first {
+        Some("--help" | "-h") => {
+            print!("{}", cli::HELP);
+            return ExitCode::SUCCESS;
+        }
+        Some("--version") => {
+            println!("datebook {}", version());
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
+    }
+    if let Err(e) = datebook_core::account::check() {
+        eprintln!("datebook: {e}");
+        return ExitCode::FAILURE;
+    }
+    match first {
+        Some("--print") => return cli::print(args.get(1).map(String::as_str), args.get(2).map(String::as_str)),
+        Some("--add") if args.len() == 2 => return cli::add(&args[1]),
+        Some("--free") if args.len() > 1 => return cli::free(&args[1], &args[2..]),
+        Some("--sync") => return cli::sync(),
+        Some("--service") => return service::run(),
+        Some("--show") if args.len() > 1 => {}
+        Some("--new") => {}
+        None => {}
+        Some(_) => {
+            eprint!("{}", cli::HELP);
+            return ExitCode::FAILURE;
+        }
+    }
+    if instance::forward(APP_ID, &args) {
+        return ExitCode::SUCCESS;
+    }
+    hub::hub().start();
+    olo_kit::run(APP_ID, |app| {
+        olo_kit::on_upgrade(|windows| {
+            // (What was typed last is on its way to the disk.)
+            _ = hub::hub().wait(|_| Ok(()));
+            serde_json::to_string(&windows).ok()
+        });
+        let open = || win::main(win::Saved::default());
+        let window: Rc<RefCell<Option<WindowHandle<Main>>>> = Rc::default();
+        let main = |w: &Option<WindowHandle<Main>>| w.as_ref().filter(|w| w.is_open()).map(|w| w.messenger());
+        if let Some(state) = olo_kit::restored_state() {
+            let mut was = win::restore(&state);
+            if !quick::restore(&state, main(&was)) && was.is_none() {
+                was = Some(open());
+            }
+            *window.borrow_mut() = was;
+        } else if let Some(text) = new(&args) {
+            quick::window(quick::Saved::with(text), None, false);
+        } else {
+            let w = open();
+            if let Some(c) = command(&args) {
+                w.messenger().send(Msg::Command(c));
+            }
+            *window.borrow_mut() = Some(w);
+        }
+        // (The window may ask something first.)
+        let quits = window.clone();
+        olo_kit::on_quit_requested(app, move |_| match main(&quits.borrow()) {
+            Some(w) => _ = w.send(Msg::Command("quit".into())),
+            None => olo_kit::quit(),
+        });
+        instance::listen(APP_ID, olo_kit::proxy());
+        olo_kit::message_handler(app, move |message, _| {
+            let Ok(launch) = message.downcast::<Launch>() else { return };
+            let mut window = window.borrow_mut();
+            if let Some(text) = new(&launch.args) {
+                quick::window(quick::Saved::with(text), main(&window), false);
+                return;
+            }
+            if !olo_kit::raise(window.as_ref()) {
+                *window = Some(open());
+            }
+            if let (Some(c), Some(w)) = (command(&launch.args), &*window) {
+                w.messenger().send(Msg::Command(c));
+            }
+        });
+    });
+    hub::hub().finish();
+    ExitCode::SUCCESS
+}

@@ -1,0 +1,437 @@
+# Datebook: the windows
+
+The pictures are of the program itself, in Olo's Classic look. Every name and event is
+invented. Sizes are in points.
+
+## 1. The choices
+
+1. **The week fills the window.** No box, no tab strip, no empty preview pane.
+2. **Pale events with a strong edge.** The edge has the calendar's colour. A
+   reply that is still missing, a maybe and a past event each look different, also
+   without colour.
+3. **The sidebar has a small month and one list under it**: Agenda, or Calendars.
+4. **A click opens a card beside the event.** You read and edit in the same card.
+   There is no second, larger form.
+5. **New events are typed.** The event appears in the week while you type.
+6. **The next meeting stands in the header with Join**, from 10 minutes before.
+7. **Nobody gets mail by accident.** Datebook asks before it sends an invitation,
+   a change or a cancellation.
+8. **Finding a time with others is part of it**, and came last (section 6).
+
+## 2. The main window
+
+![The week](pictures/week.png)
+
+It opens at 1180 × 780. The header is 46 high, the sidebar 208 wide and an hour
+48 high.
+
+### Header
+
+The month and week number, then the next meeting, ‹ Today ›, Day Week Month Year,
+search and New Event. The next meeting shows from 10 minutes before its start until 5
+minutes after. Join is there when it has a video link. When two start together, the
+one you accepted comes first.
+
+### Sidebar
+
+The small month has up to three dots under a day, in the colours of that day's
+calendars. A click goes to a day, and dragging over days shows exactly those. The
+band is what the main view shows.
+
+**Agenda** lists what is left of today, then the days after it. A click selects the
+event in the week and opens its card.
+
+**Calendars** groups them by account. An account has a name of your own choosing,
+such as “Private”. A click on the square shows or hides a calendar. A right click
+has Show Only This, Colour, Rename, Reminders and New Events Go Here.
+
+The menu above the list holds **sets**: named choices of calendars, such as Work,
+Private or Everything. ⌃1 to ⌃9 switch between them.
+
+### The week
+
+- It opens just before the first event of the days that show, or an hour before now when
+  that is earlier. The present time is always in view.
+- Hours outside working hours and the weekend are slightly darker.
+- View ▸ Days shows 1 to 14 days, View ▸ Start on Today keeps today at the left,
+  and View ▸ Hide Weekends leaves out Saturday and Sunday.
+- A second time zone can stand beside the hours.
+- All-day events are above the hours, up to four rows, then “3 more”.
+- Scrolling sideways or a swipe moves by a day.
+
+### How an event looks
+
+| Event | Look |
+| --- | --- |
+| Accepted, or your own | Pale fill, solid edge |
+| Not answered | No fill, dashed outline |
+| Maybe | Striped fill |
+| Declined | Hidden. With View ▸ Declined Events: struck through, no fill |
+| Past | Paler, quiet text |
+| Selected | Solid colour |
+| The same event in two calendars | One event, its edge in both colours |
+| Shorter than 20 minutes | One small line |
+
+Text is the title, then the start time and place if there is room.
+
+**Two events at the same time**, after Fantastical:
+
+| The later one starts | What happens |
+| --- | --- |
+| Low enough to leave the earlier title readable | It lies over the earlier one, 8 points further right, and keeps the rest of the width |
+| Too soon for that | They stand side by side, and each title gets two lines |
+
+The limit is the height of one line of text, so it moves with the height of an hour.
+At 48 points an hour, that is 24 minutes. The event on top has a solid ground and a
+gap of 1 point around it. The one underneath writes only in the part that shows.
+
+### By hand
+
+| Do this | Result |
+| --- | --- |
+| Drag over empty hours | A new event there, with its card open and the title ready to type |
+| Drag over days in the all-day row | An all-day event |
+| Drag an event | Moves it in steps of 15 minutes, and it says “15:45 to 16:45” as it goes. ⌥ makes a copy |
+| Drag its top or bottom edge | Changes start or end |
+| Drag it to a day in the small month | Moves it there at the same hour |
+| Double-click | Opens the card with the title ready to edit |
+| Right click | Reply, Colour, Duplicate, Move to Calendar, Copy Link, Delete |
+| Escape during a drag | Everything is as it was |
+
+An event you can't change doesn't move. A tip says why: “Only Mona can move this.”
+
+### Month
+
+![The month](pictures/month.png)
+
+Weeks scroll without end. Longer events are bars, the others a line with a dot and
+the start time. “2 more” opens that day's list over the cell. Dragging moves an
+event to another day at the same hour. A double-click on a day opens it in Day.
+
+### Year
+
+![The year](pictures/year.png)
+
+Twelve small months with the numbers of the weeks. A day is shaded by the hours that are
+taken: from one hour, from three, and from five and a half. Under an hour it stays as it
+is, or a short meeting every morning would shade the whole year. A line under the days is
+something of whole days, so a trip is one stretch. What comes back every week or
+month has no line, only what is there once or once a year.
+
+The tip of a day says how much is taken and names the events. A click opens that week,
+and a click on a month's name that month. The arrows go from day to day, Return opens the
+week. In a small window the months scroll, and it opens at the month you were in.
+
+### Day
+
+One day, with its list at the right when the sidebar is hidden or shows the calendars.
+(Beside the agenda, the list would say the same twice.) With View ▸ Side by Side each calendar set or
+account has a column of its own, so work stands beside private.
+
+## 3. The event card
+
+![The card beside its event](pictures/event.png)
+
+The card is 336 wide and stands beside its event, at the side with more room. The
+week stays bright and usable: clicking another event shows that one in the card.
+Escape, the cross or a click on an empty place closes it.
+
+Only lines with something in them show. A plus at the foot of the list adds Place,
+Guests, Video, Reminder, Repeat or Notes. A click on a line edits it there. Files can
+be seen and opened, not added: that takes access to Google Drive.
+
+| Line | What it does |
+| --- | --- |
+| Calendar | Moves the event to another calendar, also in another account |
+| Time | The date field from New Event: type “fri 9-10:30”, or use the small month |
+| Overlap | Appears when another shown event is at the same time, in any account |
+| Video | Join, and a button that copies the link. Finds Meet, Zoom, Teams and Webex, also in the place or notes |
+| Place | A click edits it. The button beside it opens the browser's map |
+| Guests | Name, reply and the note they sent. Type a name to add one |
+| Reminder | As many as Google allows. “10 minutes before”, “1 day before at 9:00” |
+| Repeat | Every Day, Weekday, Week, Month, Year, or Custom… |
+| Notes | Links work. A click edits |
+
+**Replying.** Yes, Maybe and No are at the foot, only for an event you are invited
+to. Add a note sends a few words with the reply. A reply goes from the account that
+was invited.
+
+**When it is saved.** Each line is saved when it is done: with Return, or by going to
+another one. Escape leaves it as it was. A new event waits for Add Event. With guests,
+the foot has Send Changes, Save Without Mail and Revert, and Return does nothing
+by itself. The tip on Save Without Mail says: “Guests who don’t use Google may not see
+the change.”
+
+**A repeating event** asks once: This Event, This and Following, or All. In someone else's
+series This and Following isn't offered, because only they can end or split it.
+
+**Moving to another account** makes a new event there and deletes the old one. With
+guests it isn't offered, because they would get a cancellation.
+
+## 4. New Event
+
+![Typing a new event](pictures/new-event.png)
+
+N, ⌘N, or keys you choose that work in every program (Calendar ▸ New Event from
+Anywhere). The desktop places the window, over the middle of the main one. The event
+also shows in the week while you type.
+
+- Words it understood turn blue. A click on a blue word makes it ordinary text.
+- The fields below fill along. A click on one changes it.
+- The strip shows that day, also when the main window is closed.
+- Behind the time it says “You’re free” or “Overlaps Dentist”.
+- “With Mona” offers to invite Mona Visser. It never does so by itself.
+
+| Typed | Read as |
+| --- | --- |
+| thu 12:30, tomorrow 9-10, 14 jan, next week | When. English, Dutch, German and Spanish |
+| thu to fri, 14-16 jan | Several whole days |
+| for 2 hours, until 16:00 | How long. Without it, your standard length in Google |
+| every monday, every 2 weeks until june | Repeat |
+| at De Kas, bij De Kas | Place |
+| /private | Calendar, by its name or its account's |
+| mona@harbour.example | Guest |
+| alert 30 min | Reminder |
+| https://… | Video when it is a meeting link, otherwise notes |
+
+An event of whole days leaves you free unless you say otherwise, as in Google's own
+calendar. In the card of an event in a later week, “fri” is the Friday of that week, and
+“22” the 22nd of that month.
+
+Return adds the event. ⌘Return adds it and opens its card. In one of the fields below,
+Return only closes that field. With guests the button says Invite 2 People, and Save
+Without Mail stands beside it. The calendar is the one you used last for that account's set,
+and the row shows it before you add.
+
+## 5. The first start
+
+![Your Google accounts](pictures/welcome.png)
+
+| Account | What it says |
+| --- | --- |
+| Ready | “5 calendars, 412 events” and a tick |
+| The API is off | “The Google Calendar API is off for this account.” with Turn On… |
+| Calendar wasn't allowed at sign-in | “Olo may not see this account’s calendars.” with Open Integrations |
+| None | “Olo has no Google accounts yet.” with Open Integrations |
+
+Colours, names, the first day of the week, the standard length and what is shown
+come from Google. After that they are Datebook's own, except a calendar's name and
+colour, which stay the same as in Google.
+
+Each account can have a project of its own at Google, and those often have the same
+name, “Olo Desktop”. So Turn On… opens the page of that account's own project.
+
+Read-only starts unticked, except in a build that asks for it (`docs/HACKING.md`). The page
+only mentions it while it is on.
+
+## 6. With other people, and the rest of the second version
+
+### Finding a time
+
+![Finding a time](pictures/people.png)
+
+Find a Time in the card, Event ▸ Find a Time… or F opens this in the place of the sidebar
+and the days. It works on the open card, also of an event that isn't made yet.
+
+- Each guest has a column. Your own has all your accounts. Grey is busy.
+  A title shows only if that person shares it with you.
+- The list at the left has the times in two weeks when everyone is free, then those that
+  suit all but one, with the reason: “Mona is busy”. Next Free Time goes through them.
+  Look Further goes on after the two weeks.
+- A time is within everyone's working hours. Google tells the hours of a colleague who
+  shares details with you. For the others Datebook uses yours.
+- A guest whose times can't be seen has “not shared” beside the name, and doesn't count.
+- A click in the hours puts the event there. Back to the Event, with This Time keeps it.
+  Escape puts everything back. Nobody hears of anything before you send it.
+
+### Colleagues beside your own days
+
+View ▸ Colleague… or Add a Colleague under Calendars asks for a name or address. In the
+week each has a narrow lane at the right of every day, and in Day a column. The list is
+Datebook's alone, on this computer. A click on a name shows or hides it, and a right click
+offers New Event with Mona…
+
+### Invitations
+
+“1 invitation to answer” stands at the top of the agenda while there is one. It opens a
+list with everything you haven't answered, with Yes, Maybe and No at each and a word on
+what it crosses. Go ▸ Unanswered Invitations and I open it too.
+
+### Focus time, out of office and working location
+
+Calendar ▸ New Status, or the kind at the top of New Event, and the words “focus”, “out of
+office” and “working from home”. Only an organisation's main calendar has them, so the menu is
+only there with such an account. Focus time and an absence decline nothing unless you
+choose it, because declining sends mail to others. The field for their message says so:
+“People get this when their invitation is declined.”
+
+What Google doesn't take isn't offered. An absence and a working location have no notes and
+no place, and focus time of more than a day can't make Google Chat quiet.
+
+Over the strip of the day a whole day is a line, so that what is already in the day stays to be
+seen.
+
+“Office mon to wed” and “home every monday and friday” are one line to type. At Google they are
+an event for each day, or a series for each day of the week, because a working location for
+whole days stays on one weekday there. So a change is for one of them. A whole day in a
+series can be moved, changed or deleted by itself. “Home every month” isn't possible, and New
+Event says why.
+
+### Shown as busy at work
+
+Event ▸ Show as Busy In puts a private “Busy” in another calendar of yours. It has no
+title, place or guests of the event. It goes along when you move, change or delete the
+event here, and a series has one block for the whole series. In your own window the two
+are one event. When another program moved only one of them, the card says so and has a
+button that puts the block right.
+
+### Templates and the booking page
+
+- Event ▸ Save as Template… keeps an event without its day. Calendar ▸ New From
+  Template ▸ opens it as a new event on the day in view. The list is Datebook's alone.
+- Calendar ▸ Copy Booking Link keeps the links of booking pages you made on the web.
+  Google has no way to ask for them, so each is pasted once.
+
+### Tasks from Tickbox
+
+![Tasks beside events](pictures/tasks.png)
+
+Only when Tickbox is on this computer, and off until you tick it: View ▸ Tasks from
+Tickbox, or Tasks under Calendars.
+
+- A task with a time stands in the hours, as long as it is, or half an hour. It has a box
+  in the colour of its priority and no ground.
+- The other tasks of a day are one line, “3 tasks”. A click lists them, the most urgent
+  first.
+- Opening one opens it in Tickbox. Datebook changes no tasks, and they take no time in
+  Find a Time, the year or a warning about an overlap.
+- Someone else's tasks and finished ones don't show.
+
+## 7. Reminders
+
+A reminder is an Olo notification. It comes with the window closed too.
+
+| Kind | Text | Buttons |
+| --- | --- | --- |
+| With a video link | “Design review” “14:00, in 10 minutes. Room 2” | Join, Snooze |
+| Without | “Dentist” “14:30, in 10 minutes. Kade 12” | Show, Snooze |
+| Several missed | “3 reminders while you were away” | Show |
+| New invitation | “Joost invites you to Plan the spring fair” | Yes, No, Show |
+
+Snooze offers 5 minutes, 1 minute before the start, and at the start. An event in
+two calendars reminds once. Declined events don't remind.
+
+## 8. When something is wrong
+
+One line at the foot of the window, 30 high, only while it applies.
+
+| State | Line |
+| --- | --- |
+| Offline, nothing waiting | “Offline. Last synced at 14:05.” |
+| Offline, changes waiting | “Offline. 2 changes go to Google when you’re back.” |
+| One account fails | “Harbour Studio: Google can’t be reached. Trying again in 1 minute.” with Try Now |
+| Sign-in no longer accepted | “Harbour Studio: sign in again.” with Open Integrations |
+| Changed elsewhere meanwhile | “Design review was also changed elsewhere.” with Show |
+| Refused | “Google refused 1 change.” with Show |
+| Read-only | “Read-only. Changes are off.” with Turn Off… |
+
+A refused change stays with its event, with Google's reason and Retry or Discard
+Change. A conflict shows both versions and asks which to keep. The other accounts
+keep working when one fails.
+
+## 9. Undo
+
+⌘Z undoes each step: making, moving, editing, replying and deleting.
+
+An event without guests is deleted at once, and the change waits 10 seconds before it
+goes to Google. Undo within that time leaves no trace. After it, undo asks
+Google to bring the event back. An event with guests asks first: “Delete and tell 4
+guests?”.
+
+Removing someone else's event tells them that you aren't coming. Undo brings it back with
+the answer it had, and tells them that too.
+
+## 10. Menus and keys
+
+- **Calendar**: About, Keyboard Shortcuts…, Single Keys…, New Event… ⌘N, New Status ▸, New
+  From Template ▸, New Calendar…, Copy Booking Link, Sync Now ⌘R, Accounts…, Reminders,
+  Invitations, New Event from Anywhere ▸, Read-only, Close ⌘W, Quit ⌘Q
+- **Edit**: Undo ⌘Z, Redo ⇧⌘Z, Copy ⌘C, Duplicate ⌘D, Delete… ⌘⌫, Find… ⌘F
+- **Event**: Open ⌘O, Join ⌘J, Find a Time…, Reply ▸, Move to Calendar ▸, Colour ▸, Show as
+  Busy In ▸, Save as Template…, Copy Link, Copy as Text, Open in Google Calendar
+- **Go**: Today ⌘T, Back ⌘←, Forward ⌘→, Go to Date… ⇧⌘T, Next Meeting, Unanswered
+  Invitations
+- **View**: Day ⌘1, Week ⌘2, Month ⌘3, Year ⌘4, Days ▸, Start on Today, Hide Weekends,
+  Declined Events, Tasks from Tickbox, Side by Side, Colleague…, Time Zone…, Text Size ▸,
+  Spacing ▸, Hour Height ▸, Animations, Sets ▸, Show Sidebar ⌘S
+
+Google's single keys work too: C or N new, T today, J and K forward and back, D W M Y
+for the views, G go to a date, E open, F find a time, I invitations, / search, Z undo,
+R sync, ? all keys. In Datebook N makes a new event. In Google it goes forward, as J
+does.
+
+Arrows go from event to event, Return opens the card and Tab goes through its lines.
+Search looks at titles, places, guests and notes in every calendar, offline.
+
+## 11. Text size, spacing and the height of an hour
+
+Three choices in the View menu, each by itself:
+
+| Choice | Steps | Starts at |
+| --- | --- | --- |
+| Text Size | 11 to 16 points. Bigger Text ⌘+, Smaller Text ⌘−, Usual Text Size ⌘0 | 12 |
+| Spacing | Compact, Standard, Roomy | Standard |
+| Hour Height | Taller Hours, Shorter Hours, Usual Hour Height. Also a pinch, or scrolling with ⌥ | What suits the other two: 48 at the start |
+
+The first two have the names and steps of Tickbox. They change the sidebar, the week,
+the month, the agenda and the card.
+
+- Olo's menus, buttons and dialogs are always 12 points, in every app.
+- Edges, lines and the gaps between events stay as thin as they are.
+- A zoom keeps the hour under the pointer where it is.
+- An hour is never lower than two lines of text need, so that half an hour shows its
+  title. It is 160 points at most.
+- The sidebar is as much wider as the text is larger, until somebody drags its edge.
+- Larger text moves the limit for overlapping events (section 2): they stand side by
+  side sooner.
+- In the month, taller lines mean fewer events in a day and a higher number in
+  “2 more”. Nothing is cut in half.
+
+## 12. Narrow and tiled windows
+
+![A narrow window](pictures/narrow.png)
+
+| Width | What shows |
+| --- | --- |
+| 900 and more | Sidebar and seven days |
+| 640 to 900 | Seven days without the sidebar. ⌘S lays it over the week |
+| 480 to 640 | Three days |
+| Under 480 | A strip with the week, and the agenda. The month's name opens the small month |
+
+In a window too low for the small month and a list, the sidebar shows the list alone.
+Under 640 the card fills the window below the menu bar. Olo's smallest tile is 417 ×
+257. There the strip and three or four rows fit.
+
+## 13. Light, dark and other looks
+
+![Dark](pictures/event-dark.png)
+
+Grounds, text and lines are Olo's palette roles, so Datebook follows every Olo look.
+Google's colours go through `olo_theme::readable` against the ground they stand on.
+Text on a selected event and on a person's letter is at least 4.5 to 1.
+
+## 14. What moves
+
+A movement says where something went, or where you are now. It takes a fifth of a second.
+
+- An event that you move, retime or take back with ⌘Z glides to its new time. What shared
+  its width takes the room.
+- A new event grows from its start. A deleted one shrinks to nothing.
+- The week slides to the side for Back and Forward, and the month up or down. A day that is
+  further away is there at once.
+- An event that you were brought to, by a reminder, a search, the agenda or New Event, is
+  lit for a moment. When it has no line of its own, “3 more” is.
+
+A click or a key finds everything where it will stand, not where it is drawn. What others
+change, and what comes from another computer, is there at once. View ▸ Animations turns all
+of it off.

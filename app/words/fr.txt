@@ -1,0 +1,1263 @@
+# Datebook in fr: the words that aren't in Olo's own catalog, or mean something else here. The format: app/src/words.rs.
+
+Titles, places, guests and notes
+Titres, lieux, invités et notes
+
+Main calendar
+Calendrier principal
+
+This event was deleted elsewhere, and your changes to it with it.
+Cet événement a été supprimé ailleurs, ainsi que vos modifications.
+
+New Event from Anywhere
+Nouvel événement depuis n’importe où
+
+You said no to these keys. Choose them again to be asked again.
+Vous avez refusé ces touches. Choisissez-les de nouveau pour que la question soit reposée.
+
+Another app has these keys.
+Une autre application utilise ces touches.
+
+Copy Booking Link
+Copier le lien de réservation
+
+Add a Page…
+Ajouter une page…
+
+New From Template
+Nouveau depuis un modèle
+
+Single Keys…
+Touches seules…
+
+New Status
+Nouveau statut
+
+Focus Time…
+Temps de concentration…
+
+Out of Office…
+Absence…
+
+Working Location…
+Lieu de travail…
+
+New Calendar…
+Nouveau calendrier…
+
+Copy Booking Link…
+Copier le lien de réservation…
+
+Accounts…
+Comptes…
+
+Invitations
+Invitations
+
+Find a Time…
+Trouver un créneau…
+
+Save as Template…
+Enregistrer comme modèle…
+
+Copy as Text
+Copier comme texte
+
+Open in Google Calendar
+Ouvrir dans Google Agenda
+
+Go to Date…
+Aller à la date…
+
+Next Meeting
+Prochaine réunion
+
+Unanswered Invitations
+Invitations sans réponse
+
+Next Free Time
+Prochain créneau libre
+
+Year
+Année
+
+Days
+Jours
+
+{n} Days
+one: {n} jour
+other: {n} jours
+
+Start on Today
+Commencer par aujourd’hui
+
+Hide Weekends
+Masquer les week-ends
+
+Declined Events
+Événements refusés
+
+declined
+refusé
+
+Tasks from Tickbox
+Tâches de Tickbox
+
+Side by Side
+Côte à côte
+
+Colleague…
+Collègue…
+
+Time Zone…
+Fuseau horaire…
+
+Usual Text Size
+Taille de texte par défaut
+
+{} Points
+{} points
+
+Compact
+Compact
+
+Roomy
+Aéré
+
+Hour Height
+Hauteur des heures
+
+Taller Hours
+Heures plus hautes
+
+Shorter Hours
+Heures moins hautes
+
+Usual Hour Height
+Hauteur par défaut
+
+Animations
+Animations
+
+Sets
+Ensembles
+
+New Set…
+Nouvel ensemble…
+
+Remove This Set
+Retirer cet ensemble
+
+busy
+occupé
+
+Change Colour
+Modifier la couleur
+
+Show Only This
+Afficher seulement celui-ci
+
+New Events Go Here
+Les nouveaux événements vont ici
+
+Open Day
+Ouvrir le jour
+
+maybe
+peut-être
+
+Rename Calendar
+Renommer le calendrier
+
+Open Integrations
+Ouvrir Intégrations
+
+sign in again and allow Calendar.
+reconnectez-vous et autorisez Calendrier.
+
+Google can’t be reached. Trying again in {n} minutes.
+one: Google est injoignable. Nouvel essai dans {n} minute.
+other: Google est injoignable. Nouvel essai dans {n} minutes.
+
+Try Now
+Essayer maintenant
+
+Google can’t be reached.
+Google est injoignable.
+
+Google asked Datebook to wait.
+Google a demandé à Datebook d’attendre.
+
+sign in again.
+reconnectez-vous.
+
+Turn On…
+Activer…
+
+the Google Calendar API is off.
+l’API Google Calendar est désactivée.
+
+Google refused: {}
+Google a refusé : {}
+
+Offline.
+Hors ligne.
+
+{n} changes go to Google when you’re back.
+one: {n} modification partira vers Google à votre retour en ligne.
+other: {n} modifications partiront vers Google à votre retour en ligne.
+
+Last synced at {}.
+Dernière synchronisation : {}.
+
+{} events were changed elsewhere too.
+{} événements ont aussi été modifiés ailleurs.
+
+“{}” was changed elsewhere too.
+« {} » a aussi été modifié ailleurs.
+
+“{}” has guests now. May they hear of your change?
+« {} » a maintenant des invités. Faut-il les prévenir de votre modification ?
+
+Google refused {n} changes.
+one: Google a refusé {n} modification.
+other: Google a refusé {n} modifications.
+
+Discard…
+Abandonner…
+
+{n} changes wait for an account that left Olo.
+one: {n} modification attend un compte retiré d’Olo.
+other: {n} modifications attendent un compte retiré d’Olo.
+
+Reminders aren’t running.
+Les rappels ne sont pas actifs.
+
+Getting your events from Google…
+Récupération de vos événements chez Google…
+
+Read-only. Changes are off.
+Lecture seule. Les modifications sont désactivées.
+
+Turn Off…
+Désactiver…
+
+Week {}
+Semaine {}
+
+Weeks {} to {}
+Semaines {} à {}
+
+Open {}
+Ouvrir {}
+
+A newer Datebook made this copy
+Cette copie vient d’une version plus récente de Datebook
+
+Install the newest release to open it again. Your calendars are safe at Google.
+Installez la dernière version pour la rouvrir. Vos calendriers sont en sécurité chez Google.
+
+Datebook needs some room for its copy of your calendars.
+Datebook a besoin d’un peu de place pour sa copie de vos calendriers.
+
+The disk is full
+Le disque est plein
+
+The copy on this computer can’t be used
+La copie sur cet ordinateur est inutilisable
+
+Go to Date
+Aller à la date
+
+That isn’t a date Datebook knows.
+Datebook ne reconnaît pas cette date.
+
+14 jan, 2027-03-01 or tomorrow
+14 jan, 2027-03-01 ou tomorrow
+
+Type a day, with or without its month and year.
+Saisissez un jour, avec ou sans le mois et l’année.
+
+{}, today
+{}, aujourd’hui
+
+{}, tomorrow
+{}, demain
+
+in {n} days
+one: dans {n} jour
+other: dans {n} jours
+
+{n} days ago
+one: il y a {n} jour
+other: il y a {n} jours
+
+The {n} calendars that show now go in it.
+one: Le calendrier affiché en ce moment ({n}) en fera partie.
+other: Les {n} calendriers affichés en ce moment en feront partie.
+
+New Set
+Nouvel ensemble
+
+There is one with this name.
+Il existe déjà un ensemble de ce nom.
+
+Make Set
+Créer l’ensemble
+
+Work, Family or Sport
+Travail, Famille ou Sport
+
+Save as Template
+Enregistrer comme modèle
+
+This takes the place of the one with this name.
+Il remplacera le modèle du même nom.
+
+Everything is kept but the day: the time, place, guests and notes. It is in Calendar ▸ New From Template.
+Tout est conservé sauf le jour : l’heure, le lieu, les invités et les notes. Le modèle se trouve dans Calendrier ▸ Nouveau depuis un modèle.
+
+Booking Page
+Page de réservation
+
+It is called “{}” in the menu.
+Dans le menu, elle s’appelle « {} ».
+
+There is no link in this. It begins with https://.
+Il n’y a pas de lien ici. Un lien commence par https://.
+
+Keep and Copy
+Enregistrer et copier
+
+Paste the link of a booking page you made in Google Calendar. Words before it become its name.
+Collez le lien d’une page de réservation créée dans Google Agenda. Les mots placés avant deviennent son nom.
+
+The name of {} in Datebook. Empty: its address.
+Nom dans Datebook pour {}. Vide : son adresse.
+
+Rename Account
+Renommer le compte
+
+Google shows this name to you alone. Others keep theirs.
+Google n’affiche ce nom qu’à vous. Les autres gardent le leur.
+
+No Second Time Zone
+Aucun second fuseau horaire
+
+Find a city
+Rechercher une ville
+
+No time zone with this name
+Aucun fuseau horaire de ce nom
+
+Second Time Zone
+Second fuseau horaire
+
+Add a Colleague
+Ajouter un collègue
+
+Name or address
+Nom ou adresse e-mail
+
+Nobody with this name in your meetings. An address works too.
+Personne de ce nom dans vos réunions. Une adresse e-mail convient aussi.
+
+Open the event
+Ouvrir l’événement
+
+Find a time
+Trouver un créneau
+
+Unanswered invitations
+Invitations sans réponse
+
+From event to event
+D’un événement à l’autre
+
+Show a set of calendars
+Afficher un ensemble de calendriers
+
+These keys work while you aren’t typing.
+Ces touches fonctionnent quand vous n’écrivez pas.
+
+Single Keys
+Touches seules
+
+A calendar on top of Google Calendar. Neither Google nor the makers of Olo made it.
+Une application de calendrier pour Google Agenda. Elle ne vient ni de Google ni des créateurs d’Olo.
+
+Its calendars aren’t here yet
+Calendriers pas encore là
+
+Its calendars can’t be read
+Calendriers illisibles
+
+This Datebook can’t read its tasks
+Datebook est trop ancien
+
+Colleagues
+Collègues
+
+To come
+À venir
+
+Not answered yet
+Sans réponse
+
+The Month Before
+Le mois précédent
+
+The Month After
+Le mois suivant
+
+Nothing planned
+Rien de prévu
+
+Tasks
+Tâches
+
+Calendars shown
+Calendriers affichés
+
+Stop Finding
+Arrêter la recherche
+
+Everything is answered
+Vous avez répondu à tout
+
+New invitations come here.
+Les nouvelles invitations arrivent ici.
+
+No event has “{}”.
+Aucun événement ne contient « {} ».
+
+By its title, place, guests or notes, in all calendars.
+Par titre, lieu, invités ou notes, dans tous les calendriers.
+
+Find an event
+Rechercher un événement
+
+fri 9-10:30 or for 2 hours
+fri 9-10:30 ou for 2 hours
+
+A room, an address or a link
+Salle, adresse ou lien
+
+A name or a mail address
+Nom ou adresse e-mail
+
+Guest
+Invité
+
+Focus time fri 10-12
+Temps de concentration fri 10-12
+
+Out of office mon to wed
+Absence mon to wed
+
+home tomorrow, or office every monday
+home tomorrow, ou office every monday
+
+Lunch with Mona thu 12:30 at De Kas
+Déjeuner avec Mona thu 12:30 at De Kas
+
+{n} events
+one: {n} événement
+other: {n} événements
+
+That isn’t a time Datebook knows.
+Datebook ne reconnaît pas cette heure.
+
+Return invites {}
+Entrée invite {}
+
+Make it focus time
+Convertir en temps de concentration
+
+Make it out of office
+Convertir en absence
+
+Make it a working location
+Convertir en lieu de travail
+
+You’re free
+Vous êtes libre
+
+Overlaps {}
+Chevauche {}
+
+Overlaps {} and {} more
+Chevauche {} et {} de plus
+
+Repeat
+Répétition
+
+Guests
+Invités
+
+Invite {}
+Inviter {}
+
+Add a guest
+Ajouter un invité
+
+Add another
+Ajouter une autre personne
+
+Changes are off.
+Les modifications sont désactivées.
+
+None of your calendars takes new events.
+Aucun de vos calendriers n’accepte de nouveaux événements.
+
+Add Event
+Ajouter l’événement
+
+Invite {n} People
+one: Inviter {n} personne
+other: Inviter {n} personnes
+
+Save Without Mail
+Sans e-mail
+
+Discard Change
+Abandonner la modification
+
+Google refused your change: {}
+Google a refusé votre modification : {}
+
+This was changed elsewhere too. At Google it says now:
+Cela a aussi été modifié ailleurs. Chez Google, il y a maintenant :
+
+no place
+aucun lieu
+
+other notes
+d’autres notes
+
+no repeat
+aucune répétition
+
+Keep Google’s
+Garder la version de Google
+
+Keep Mine
+Garder la mienne
+
+Send Without Mail
+Envoyer sans e-mail
+
+Send and Tell
+Envoyer et prévenir
+
+This event got guests meanwhile. May they hear of your change?
+Cet événement a maintenant des invités. Faut-il les prévenir de votre modification ?
+
+Move the Block
+Déplacer le bloc
+
+Shows an event in {} as busy
+Affiche comme occupé un événement dans {}
+
+This shows you as busy for “{}”, which is at another time now.
+Ce bloc occupé correspond à « {} », qui est maintenant à un autre moment.
+
+Shows an event as busy that isn’t in your calendars
+Affiche comme occupé un événement absent de vos calendriers
+
+{} shows you as busy at another time than this.
+Dans {}, le bloc est à un autre moment.
+
+Shown as busy in {}
+Affiché comme occupé dans {}
+
+{} to {} in {}
+{} à {} ({})
+
+{}, shown as free
+{}, affiché comme libre
+
+Quiet in Google Chat
+Ne pas déranger dans Google Chat
+
+Google Meet makes a link when this is saved
+Google Meet crée un lien à l’enregistrement
+
+More than {} guests
+Plus de {} invités
+
+{n} guests
+one: {n} invité
+other: {n} invités
+
+Show All {} Guests
+Afficher les {} invités
+
+Show Fewer
+Afficher moins
+
+Invited by {}
+Invitation envoyée par {}
+
+Reminders are off
+Les rappels sont désactivés
+
+Bold text and named links become plain when you change these notes.
+Le gras et les liens nommés deviennent du texte simple quand vous modifiez ces notes.
+
+Also in {}
+Aussi dans {}
+
+not answered
+sans réponse
+
+organiser
+organisateur
+
+you
+vous
+
+Remove Guest
+Retirer l’invité
+
+Guests who don’t use Google may not see the change.
+Les invités qui n’utilisent pas Google risquent de ne pas voir la modification.
+
+Send Changes
+Envoyer
+
+Going?
+Participer ?
+
+Add a note
+Note
+
+Change note
+Note
+
+Find a Time
+Trouver un créneau
+
+{}, {}
+{}, {}
+
+Show on the Map
+Afficher sur la carte
+
+Join {}
+Rejoindre avec {}
+
+Copy Meeting Link
+Copier le lien de la réunion
+
+Remove Google Meet
+Retirer Google Meet
+
+{} to {}
+{} à {}
+
+{}, {} to {}, {}
+{}, {} à {}, {}
+
+Where you work
+Où vous travaillez
+
+every 2 weeks until june
+every 2 weeks until june
+
+What people who invite you hear
+Ce que liront les personnes qui vous invitent
+
+A few words with your answer
+Quelques mots avec votre réponse
+
+Change Place
+Modifier le lieu
+
+Change Notes
+Modifier les notes
+
+Change Time
+Modifier l’heure
+
+Change Repeat
+Modifier la répétition
+
+Invite
+Inviter
+
+Every so many days, weeks, months or years.
+Un intervalle en jours, semaines, mois ou années.
+
+That isn’t a repeat Datebook knows.
+Datebook ne reconnaît pas cette répétition.
+
+People get this when their invitation is declined.
+Réponse à une invitation refusée.
+
+As the Calendar Has Them
+Comme dans le calendrier
+
+No Reminder
+Aucun rappel
+
+Custom…
+Personnalisée…
+
+Move to Calendar
+Déplacer vers le calendrier
+
+Banana
+Banane
+
+Basil
+Basilic
+
+Blueberry
+Myrtille
+
+Flamingo
+Flamant rose
+
+Grape
+Raisin
+
+Graphite
+Graphite
+
+Lavender
+Lavande
+
+Peacock
+Paon
+
+Sage
+Sauge
+
+Tangerine
+Mandarine
+
+Tomato
+Tomate
+
+The Calendar’s Colour
+Couleur du calendrier
+
+Show as Busy In
+Afficher comme occupé dans
+
+Working Location
+Lieu de travail
+
+Home
+Domicile
+
+Office
+Bureau
+
+Another Place…
+Autre lieu…
+
+Change Message…
+Modifier le message…
+
+Google Meet
+Google Meet
+
+Shown as Free
+Afficher comme libre
+
+Change Reminder
+Modifier le rappel
+
+Add Google Meet
+Ajouter Google Meet
+
+Asked by {}
+Par {}
+
+{n} more
+one: {n} de plus
+other: {n} de plus
+
+week {}
+semaine {}
+
+{} taken
+occupé pendant {}
+
+This event takes whole days.
+Cet événement dure des journées entières.
+
+This is yours alone, without guests.
+Ceci ne concerne que vous, sans invités.
+
+No time in the next {n} weeks suits everyone.
+one: Aucun créneau ne convient à tous d’ici {n} semaine.
+other: Aucun créneau ne convient à tous d’ici {n} semaines.
+
+not shared
+non partagé
+
+Back to the Event, with This Time
+Revenir à l’événement, avec cet horaire
+
+Add someone
+Ajouter quelqu’un
+
+Everyone else is free
+Tous les autres sont libres
+
+Everyone is free
+Tout le monde est libre
+
+Asking Google…
+Interrogation de Google…
+
+No time in these two weeks.
+Aucun créneau dans ces deux semaines.
+
+Look Further
+Chercher plus loin
+
+{} More
+{} de plus
+
+All but one
+Tous sauf une personne
+
+You have “{}”
+Vous avez « {} »
+
+You are busy
+Vous n’êtes pas libre
+
+{} has “{}”
+{} a « {} »
+
+{} is busy
+{} n’est pas libre
+
+You don’t work then
+Vous ne travaillez pas à cette heure
+
+{} doesn’t work then
+{} ne travaille pas à cette heure
+
+shares details with you
+partage ses détails avec vous
+
+shares busy times
+partage ses disponibilités
+
+doesn’t share busy times
+ne partage pas ses disponibilités
+
+New Event with {}…
+Nouvel événement avec {}…
+
+New Event with Them…
+Nouvel événement avec cette personne…
+
+Remove from the List
+Retirer de la liste
+
+{}: {}, {}
+{} : {}, {}
+
+{n} accounts
+one: {n} compte
+other: {n} comptes
+
+This event isn’t there any more.
+Cet événement n’existe plus.
+
+This event repeats in a way that can’t follow to that day.
+La répétition de cet événement ne peut pas être décalée à ce jour.
+
+Google didn’t send all guests of this event, so they can’t be changed here.
+Google n’a pas envoyé tous les invités de cet événement. Vous ne pouvez donc pas les modifier ici.
+
+The disk is full. Nothing was changed.
+Le disque est plein. Rien n’a été modifié.
+
+Nothing was changed: {}
+Rien n’a été modifié : {}
+
+Tasks are changed in Tickbox.
+Les tâches se modifient dans Tickbox.
+
+Changes are off for this calendar.
+Les modifications sont désactivées pour ce calendrier.
+
+You can only read {}.
+Vous pouvez seulement lire {}.
+
+Birthdays come from your contacts.
+Les anniversaires viennent de vos contacts.
+
+Google keeps this event as it is.
+Google ne permet pas de modifier cet événement.
+
+Only {} can move this.
+{} est la seule personne à pouvoir le déplacer.
+
+Only {} can change this.
+{} est la seule personne à pouvoir le modifier.
+
+Stop Showing as Busy
+Ne plus afficher comme occupé
+
+Show as Busy
+Afficher comme occupé
+
+Move Block
+Déplacer le bloc
+
+Not Changed
+Non modifié
+
+“{}” repeats. Which of them do you want to change?
+« {} » se répète. Quels événements voulez-vous modifier ?
+
+{n} days were changed by themselves. Those that move along become like the others again.
+one: {n} jour a été modifié à part. S’il est déplacé avec la série, il redevient comme les autres.
+other: {n} jours ont été modifiés à part. Ceux qui sont déplacés avec la série redeviennent comme les autres.
+
+{n} later days were changed by themselves. “This and Following” makes them like the others again.
+one: {n} jour ultérieur a été modifié à part. « Celui-ci et les suivants » le rend de nouveau comme les autres.
+other: {n} jours ultérieurs ont été modifiés à part. « Celui-ci et les suivants » les rend de nouveau comme les autres.
+
+All Events
+Tous les événements
+
+This and Following
+Celui-ci et les suivants
+
+This Event
+Cet événement
+
+Repeating Event
+Événement répétitif
+
+This event has {n} guests. Tell them that it moves out of {}?
+one: Cet événement a {n} invité. Le prévenir que l’événement quitte {} ?
+other: Cet événement a {n} invités. Les prévenir que l’événement quitte {} ?
+
+Move Without Mail
+Déplacer sans e-mail
+
+Move and Tell
+Déplacer et prévenir
+
+“{}” repeats. Which of them do you want to delete?
+« {} » se répète. Quels événements voulez-vous supprimer ?
+
+Remove “{}” from your calendar? {} hears that you aren’t coming.
+Retirer « {} » de votre calendrier ? {} saura que vous ne venez pas.
+
+Remove “{}” from your calendar?
+Retirer « {} » de votre calendrier ?
+
+Delete “{}” and tell {n} guests?
+one: Supprimer « {} » et prévenir {n} invité ?
+other: Supprimer « {} » et prévenir {n} invités ?
+
+Delete Without Mail
+Supprimer sans e-mail
+
+Delete and Tell
+Supprimer et prévenir
+
+“{}” repeats. Which of them do you answer?
+« {} » se répète. À quels événements répondez-vous ?
+
+Turn changes on? What you change here then changes at Google too.
+Activer les modifications ? Ce que vous modifiez ici changera alors aussi chez Google.
+
+Google says: {}
+Google répond : {}
+
+It was changed elsewhere too.
+Cela a aussi été modifié ailleurs.
+
+“{}” isn’t changed at Google
+« {} » n’est pas modifié chez Google
+
+Discard {n} changes?
+one: Abandonner {n} modification ?
+other: Abandonner {n} modifications ?
+
+They were made for an account that left Olo, and never reached Google. Sign in to that account again under Integrations to send them.
+Elles concernent un compte retiré d’Olo et n’ont jamais atteint Google. Reconnectez-vous à ce compte sous Intégrations pour les envoyer.
+
+“{}” isn’t made yet.
+« {} » n’est pas encore créé.
+
+Your changes to “{}” aren’t sent yet.
+Vos modifications de « {} » ne sont pas encore envoyées.
+
+{n} invitations to answer
+one: Sans réponse : {n}
+other: Sans réponse : {n}
+
+Back to the Agenda
+Revenir à l’agenda
+
+One of a series
+Fait partie d’une série
+
+{} to “{}”
+{} à « {} »
+
+Copy: {}
+Copie : {}
+
+In 5 Minutes
+Dans 5 minutes
+
+Remind again:
+Rappeler de nouveau :
+
+1 Minute Before
+1 minute avant
+
+{}, in {}
+{}, dans {}
+
+{}, now
+{}, maintenant
+
+{}, already begun
+{}, déjà commencé
+
+{n} reminders while you were away
+one: {n} rappel pendant votre absence
+other: {n} rappels pendant votre absence
+
+Snooze…
+Plus tard…
+
+{} invites you: {}
+{} vous invite : {}
+
+You’re invited: {}
+Invitation : {}
+
+{}: your answer wasn’t kept
+{} : votre réponse n’a pas été enregistrée
+
+{n} hours
+one: {n} heure
+other: {n} heures
+
+{n} minutes
+one: {n} minute
+other: {n} minutes
+
+in {} min
+dans {} min
+
+since {} min
+depuis {} min
+
+{n} weeks before
+one: {n} semaine avant
+other: {n} semaines avant
+
+{n} days before
+one: {n} jour avant
+other: {n} jours avant
+
+{n} hours before
+one: {n} heure avant
+other: {n} heures avant
+
+{n} minutes before
+one: {n} minute avant
+other: {n} minutes avant
+
+{}, {} to {}
+{}, {} à {}
+
+Overlaps {}, {}
+Chevauche {}, {}
+
+Overlaps {} and {}
+Chevauche {} et {}
+
+Focus time
+Temps de concentration
+
+Out of office
+Absence
+
+Working location
+Lieu de travail
+
+Task
+Tâche
+
+Declines nothing
+Ne refuse rien
+
+Declines new invitations
+Refuse les nouvelles invitations
+
+Declines new and earlier invitations
+Refuse les nouvelles et anciennes invitations
+
+I’m out of the office at that time.
+Je ne suis pas au bureau à ce moment-là.
+
+I’ve kept this time free to work by myself.
+J’ai réservé ce temps pour travailler au calme.
+
+No title
+Sans titre
+
+Repeats
+Se répète
+
+Every {n} days
+one: À {n} jour d’intervalle
+other: Tous les {n} jours
+
+Every {n} weeks
+one: À {n} semaine d’intervalle
+other: Toutes les {n} semaines
+
+{} on {}
+{}, le {}
+
+Every {n} months
+one: À {n} mois d’intervalle
+other: Tous les {n} mois
+
+{} on the {} {}
+{}, le {} {}
+
+{} on the last day
+{}, le dernier jour
+
+{} on day {}
+{}, le {}
+
+Every {n} years
+one: À {n} an d’intervalle
+other: Tous les {n} ans
+
+{n} times
+one: {n} fois
+other: {n} fois
+
+first
+premier
+
+second
+deuxième
+
+third
+troisième
+
+fourth
+quatrième
+
+fifth
+cinquième
+
+last
+dernier
+
+Open in Tickbox
+Ouvrir dans Tickbox
+
+{} couldn’t be opened.
+Impossible d’ouvrir {}.
+
+Getting its calendars…
+Récupération des calendriers…
+
+{n} calendars
+one: {n} calendrier
+other: {n} calendriers
+
+The Google Calendar API is off for this account.
+L’API Google Calendar est désactivée pour ce compte.
+
+Your Google calendars, side by side
+Vos calendriers Google, côte à côte
+
+Datebook uses the Google accounts you sign in to under Integrations. Sign in there and allow Calendar.
+Datebook utilise les comptes Google auxquels vous vous connectez sous Intégrations. Connectez-vous et autorisez Calendrier.
+
+Your Google accounts
+Vos comptes Google
+
+Datebook uses the accounts you signed in to under Integrations. You don’t need to sign in again.
+Datebook utilise les comptes déjà connectés sous Intégrations. Inutile de vous reconnecter.
+
+Turn On… opens Google’s page for that account in your browser. Click Enable there. If Google asks for a project, choose “Olo Desktop”. Datebook checks again when you come back.
+« Activer… » ouvre la page de Google pour ce compte dans votre navigateur. Cliquez ensuite sur « Activer ». Si Google demande un projet, choisissez « Olo Desktop ». Datebook vérifie de nouveau à votre retour.
+
+Olo’s Calendar reminds you of these accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
+Le calendrier d’Olo vous rappelle aussi les événements de ces comptes : chaque rappel arriverait donc deux fois. Décochez Calendrier pour eux sous Intégrations, et Datebook s’en chargera seul.
+
+Changes are off. Datebook shows your calendars and changes nothing in them. You can turn this off in the Calendar menu.
+Les modifications sont désactivées. Datebook affiche vos calendriers et n’y change rien. Vous pouvez désactiver ce mode dans le menu Calendrier.
+
+Open Datebook
+Ouvrir Datebook
+
+Busy
+Occupé
+
+Private
+Privé
+
+Join
+Participer
+
+At the start
+Au début
+
+At the Start
+Au début
+
+The calendar that shows now goes in it.
+Il contient l’agenda visible en ce moment.
+
+No time in the next week suits everyone.
+Aucune heure ne convient à tous la semaine prochaine.
+
+A working location for whole days repeats by weekday, not by date.
+Un lieu de travail pour des jours entiers se répète par jour de la semaine, pas par date.
+
+{n} yes
+one: {n} oui
+other: {n} oui
+
+{n} maybe
+one: {n} peut-être
+other: {n} peut-être
+
+{n} waiting
+one: {n} en attente
+other: {n} en attente
+
+{n} no
+one: {n} non
+other: {n} non
+
+{n} tasks
+one: {n} tâche
+other: {n} tâches
+
+Length
+Durée
+
+{0} to {1}
+{0} au {1}
+
+all day
+jour entier

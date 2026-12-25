@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Reads the Google accounts of Olo's Integrations once and says how they
+# differ from what Datebook expects. It changes nothing at Google, writes
+# nothing to Olo's list of accounts or its keyring, and opens no window.
+#
+#   tools/first-look
+#
+# The copy it reads goes into a private folder that is removed at the end.
+# What it prints (counts, kinds, repeat rules without dates) is also in
+# work/first-look.txt. engine/examples/first_look.rs has the rest.
+#
+# An agent may run it only while the accounts' owner allows it. With
+# OLO_GOOGLE_API and its two companions it reads a stand-in, for a trial.
+set -euo pipefail
+umask 077
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+TREE=${OLO_TREE:-$(ls -d "$REPO"/work/olo-v* | sort -V | tail -1)}
+BIN=$TREE/target/release/examples/first_look
+[ -x "$BIN" ] || { echo "first-look: build it first: cargo build --release -p datebook-core --example first_look, in $TREE" >&2; exit 2; }
+folder=$(mktemp -d /var/tmp/datebook-first-look.XXXXXX)
+trap 'rm -rf "$folder"' EXIT
+"$BIN" "$folder" | tee "$REPO/work/first-look.txt"

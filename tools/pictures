@@ -1,0 +1,114 @@
+#!/bin/bash
+# Datebook's own pictures, from the program itself on headless desktops with
+# the stand-in Google: docs/pictures/*.png. Seven desktops at once.
+#
+#   tools/pictures [FOLDER]
+#
+# Run tools/build TAG first.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=$(realpath -m "${1:-docs/pictures}")
+mkdir -p "$out"
+desk=tools/desk
+
+# begin NAME [what tools/desk start takes]: a desktop with the app on it.
+begin() {
+    local name=$1
+    shift
+    $desk start "$name" "${size:-2560x1600}" --scale 2 "$@" > /dev/null
+    $desk app "$name" > /dev/null
+    sleep 1.2
+}
+
+# shot NAME PICTURE COMMAND...: the commands, and then the window.
+shot() {
+    local name=$1 to=$2 c
+    shift 2
+    for c in "$@"; do
+        $desk do "$name" "$c" > /dev/null
+        sleep 0.4
+    done
+    sleep 0.8
+    $desk shot "$name" "$out/$to.png" ${crop-48 0 1191 785} > /dev/null
+}
+
+light() {
+    begin p1 --light
+    shot p1 week
+    shot p1 month view:month
+    shot p1 day view:day
+    shot p1 calendars view:week tab:calendars
+    shot p1 two-weeks tab:agenda days:14
+    shot p1 year days:7 view:year
+    shot p1 event view:week next-meeting
+    $desk stop p1 > /dev/null
+}
+
+changes() {
+    begin p6 --light
+    shot p6 change-event next-meeting "edit:guests"
+    $desk key p6 1 > /dev/null
+    shot p6 drawn-event "new-at:2027-01-14T17:00+90"
+    $desk do p6 discard > /dev/null
+    sleep 0.4
+    shot p6 new-event "new-event:Lunch with Mona thu 12:30 at De Kas /main"
+    $desk theme p6 dark > /dev/null
+    shot p6 new-event-dark
+    $desk stop p6 > /dev/null
+}
+
+dark() {
+    begin p2 --dark
+    shot p2 week-dark
+    shot p2 month-dark view:month
+    shot p2 event-dark view:week next-meeting
+    $desk stop p2 > /dev/null
+}
+
+sizes() {
+    begin p3 --light --set '{"text_size": 13, "spacing": "roomy"}'
+    shot p3 roomy-13
+    shot p3 roomy-13-month view:month
+    shot p3 roomy-16 view:week text-size:16
+    shot p3 compact-11 text-size:11 spacing:compact
+    $desk stop p3 > /dev/null
+}
+
+together() {
+    begin p7 --light
+    $desk do p7 "new-at:2027-01-14T09:00+60" > /dev/null
+    sleep 0.6
+    $desk type p7 "Cover meeting" > /dev/null
+    sleep 0.4
+    $desk do p7 "invite:mona@harbour.example" > /dev/null
+    $desk do p7 "invite:joost@harbour.example" > /dev/null
+    $desk do p7 "invite:karim@harbour.example" > /dev/null
+    $desk do p7 find-time > /dev/null
+    sleep 2
+    shot p7 people free:1
+    $desk stop p7 > /dev/null
+}
+
+beside() {
+    begin p8 --light --tickbox
+    shot p8 tasks tasks
+    $desk stop p8 > /dev/null
+}
+
+others() {
+    begin p4 --light --accounts off
+    crop="300 34 700 446" shot p4 welcome accounts
+    $desk stop p4 > /dev/null
+    size=900x1200 crop="0 0 450 600" begin p5 --light
+    crop="0 0 450 600" shot p5 narrow
+    crop="0 0 450 600" shot p5 narrow-event next-meeting
+    $desk stop p5 > /dev/null
+}
+
+parts=()
+for part in light changes dark sizes together beside others; do
+    $part &
+    parts+=($!)
+done
+for p in "${parts[@]}"; do wait "$p"; done
+ls "$out"

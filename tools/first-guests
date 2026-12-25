@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Tries invitations, answers and mail between two accounts of one person,
+# and says where Google does something else than Datebook expects.
+# engine/examples/first_guests.rs has the rest.
+#
+#   tools/first-guests                  the trial, and everything of it deleted
+#   tools/first-guests "a series"       one part of it
+#   tools/first-guests --clean          only delete what an earlier one left
+#
+# Build it first, in the tree of an Olo release, with the two calendars:
+#   DATEBOOK_ONLY_BETWEEN=HOST,GUEST cargo build --release -p datebook-core --example first_guests
+#
+# DATEBOOK_COLLEAGUE=ADDRESS also asks once when that person is busy.
+#
+# An agent may run it only between the accounts their owner named, and ask
+# only about people they named. With OLO_GOOGLE_API and its two companions
+# it uses a stand-in, for a trial.
+set -euo pipefail
+umask 077
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+TREE=${OLO_TREE:-$(ls -d "$REPO"/work/olo-v* | sort -V | tail -1)}
+BIN=${FIRST_GUESTS:-$TREE/target/release/examples/first_guests}
+[ -x "$BIN" ] || { echo "first-guests: build it first (see the top of this file)" >&2; exit 2; }
+folder=$(mktemp -d /var/tmp/datebook-first-guests.XXXXXX)
+trap 'rm -rf "$folder"' EXIT
+"$BIN" "$folder" "$@"

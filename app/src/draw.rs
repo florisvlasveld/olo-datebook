@@ -1,0 +1,492 @@
+//! How an event looks, in the week, the month and the lists: its
+//! calendar's colour, and one way each to say that it is over, that it
+//! waits for an answer, that it may happen, and that it is chosen.
+
+use datebook_core::{
+    days::Happening,
+    model::{Kind, Reply, Rgb, Status, Work},
+};
+use jiff::Zoned;
+use olo_kit::{Bounds, ContentMask, Hsla, Painter, PathBuilder, Pixels, Point, SharedString, agent, point, px, size, style};
+use olo_theme::{Palette, Rgba, ThemeMode, mix, readable};
+
+use crate::{
+    marks::{self, Mark},
+    sizes::sized,
+    words::{self, w},
+};
+
+/// An event's corners.
+pub const ROUND: f32 = 4.0;
+/// Its edge has its calendar's colour.
+const EDGE: f32 = 3.0;
+/// Under this an event has one small line.
+const LOW: f32 = 20.0;
+
+/// A calendar's colour, moved until it can be told from its ground.
+pub fn colour(c: Rgb, ground: Rgba) -> Rgba {
+    readable([c[0], c[1], c[2], 255], ground, 2.0)
+}
+
+/// What an event is, as far as its look goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct State {
+    pub over: bool,
+    pub on: bool,
+    pub hover: bool,
+    /// The window's selection is the active one.
+    pub active: bool,
+    /// It isn't made yet.
+    pub new: bool,
+    /// It is being dragged, and says from when until when it is.
+    pub moving: bool,
+    /// It is a task, which has no ground of its own.
+    pub task: bool,
+}
+
+/// Where an event is drawn, and where it stands: not the same while it is
+/// on its way.
+#[derive(Debug, Clone, Copy)]
+pub struct Place {
+    pub at: Bounds<Pixels>,
+    /// How much of it shows, for one that comes or goes.
+    pub shown: f32,
+    /// It goes over others, so it needs a ground of its own.
+    pub over: bool,
+    /// Where whoever reads the window finds it, and what cuts that. None: it
+    /// is on its way out, and isn't there any more.
+    pub stands: Option<(Bounds<Pixels>, Bounds<Pixels>)>,
+}
+
+/// Whether it waits for the person's answer, may happen, or was declined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sure {
+    Yes,
+    Waiting,
+    Maybe,
+    No,
+}
+
+pub fn sure(h: &Happening) -> Sure {
+    match h.event.reply {
+        Some(Reply::Waiting) => Sure::Waiting,
+        Some(Reply::Maybe) => Sure::Maybe,
+        Some(Reply::No) => Sure::No,
+        _ if h.event.status == Status::Tentative => Sure::Maybe,
+        _ => Sure::Yes,
+    }
+}
+
+/// The sign of an event of a kind of its own.
+pub fn sign(h: &Happening) -> Option<Mark> {
+    Some(match (h.event.kind, &h.event.work) {
+        (Kind::Focus, _) => Mark::Focus,
+        (Kind::OutOfOffice, _) => Mark::Away,
+        (Kind::Place, Some(Work::Home)) => Mark::Home,
+        (Kind::Place, Some(Work::Office(_))) => Mark::Office,
+        (Kind::Place, _) => Mark::Pin,
+        _ => return None,
+    })
+}
+
+/// The colours one event is drawn in.
+pub struct Look {
+    pub edge: Rgba,
+    pub fill: Rgba,
+    pub ink: Hsla,
+    pub quiet: Hsla,
+}
+
+/// Colours for an event over `ground`.
+pub fn look(c: Rgb, sure: Sure, s: State, ground: Rgba, p: &Palette) -> Look {
+    let light = p.mode == ThemeMode::Light;
+    let own = colour(c, ground);
+    if s.on {
+        let fill = if light { readable(mix(own, p.document_text, 0.2), [255, 255, 255, 255], 4.5) } else { own };
+        let ink = if olo_theme::contrast([255, 255, 255, 255], fill) >= 4.5 { [255, 255, 255, 255] } else { readable([12, 20, 26, 255], fill, 4.5) };
+        return Look { edge: mix(fill, ink, 0.75), fill, ink: style::c(ink), quiet: style::c(readable(mix(fill, ink, 0.9), fill, 4.5)) };
+    }
+    if s.new {
+        let fill = mix(ground, own, if light { 0.3 } else { 0.38 });
+        let quiet = style::c(readable(mix(fill, p.document_text, 0.66), fill, 4.5));
+        return Look { edge: own, fill, ink: style::c(readable(p.document_text, fill, 4.5)), quiet };
+    }
+    let strength = match (s.over, light) {
+        (true, true) => 0.09,
+        (true, false) => 0.14,
+        (false, true) => 0.16,
+        (false, false) => 0.26,
+    };
+    let fill = if sure == Sure::Waiting || sure == Sure::No || s.task { ground } else { mix(ground, own, strength) };
+    let fill = if s.hover { mix(fill, own, 0.1) } else { fill };
+    let quiet = style::c(readable(mix(fill, p.document_text, 0.66), fill, 4.5));
+    let ink = if s.over || sure == Sure::No { quiet } else { style::c(readable(p.document_text, fill, 4.5)) };
+    Look { edge: if s.over { mix(fill, own, 0.5) } else { own }, fill, ink, quiet }
+}
+
+/// The edge of an event, with a part for each calendar it is in.
+fn edge(g: &mut Painter, r: Bounds<Pixels>, h: &Happening, s: State, l: &Look, ground: Rgba, p: &Palette) {
+    let r = style::snap(g, r);
+    if s.on || h.colours.len() < 2 {
+        g.paint_quad(olo_kit::fill(r, style::c(l.edge)).corner_radii(r.size.width / 2.0));
+        return;
+    }
+    let part = r.size.height / h.colours.len() as f32;
+    for (n, c) in h.colours.iter().enumerate() {
+        let own = look(*c, Sure::Yes, s, ground, p).edge;
+        let b = style::snap(g, Bounds { origin: point(r.left(), r.top() + part * n as f32), size: size(r.size.width, part) });
+        g.paint_quad(olo_kit::fill(b, style::c(own)));
+    }
+}
+
+/// A shape with a dashed line round it.
+fn dashed(g: &mut Painter, r: Bounds<Pixels>, c: Hsla) {
+    let wide = marks::whole(g, 1.5);
+    let (h, k) = (wide / 2.0, ROUND - wide / 2.0);
+    let (l, t, rr, b) = (r.left() + px(h), r.top() + px(h), r.right() - px(h), r.bottom() - px(h));
+    let k = px(k);
+    let mut path = PathBuilder::stroke(px(wide)).dash_array(&[px(4.0), px(3.0)]);
+    path.move_to(point(l + k, t));
+    path.line_to(point(rr - k, t));
+    path.curve_to(point(rr, t + k), point(rr, t));
+    path.line_to(point(rr, b - k));
+    path.curve_to(point(rr - k, b), point(rr, b));
+    path.line_to(point(l + k, b));
+    path.curve_to(point(l, b - k), point(l, b));
+    path.line_to(point(l, t + k));
+    path.curve_to(point(l + k, t), point(l, t));
+    if let Ok(path) = path.build() {
+        g.paint_path(path, c);
+    }
+}
+
+/// Slanted stripes over an event that may happen.
+fn stripes(g: &mut Painter, r: Bounds<Pixels>, c: Hsla) {
+    let inner = Bounds { origin: point(r.left() + px(1.0), r.top()), size: size(r.size.width - px(2.0), r.size.height) };
+    g.with_content_mask(Some(ContentMask { bounds: inner }), |g| {
+        let (wide, step) = (4.0, 11.0);
+        let high = f32::from(r.size.height);
+        let mut path = PathBuilder::fill();
+        let mut x = -high;
+        while x < f32::from(r.size.width) {
+            let at = |x: f32, y: f32| point(r.left() + px(x), r.top() + px(y));
+            path.move_to(at(x, high));
+            path.line_to(at(x + wide * 1.4, high));
+            path.line_to(at(x + wide * 1.4 + high, 0.0));
+            path.line_to(at(x + high, 0.0));
+            path.close();
+            x += step;
+        }
+        if let Ok(path) = path.build() {
+            g.paint_path(path, c);
+        }
+    });
+}
+
+/// The ground of an event: its fill, its edge or its dashes. A task has a
+/// box to tick instead, level with its first line at `cy`. Gives back where
+/// its text can begin.
+#[allow(clippy::too_many_arguments)]
+fn ground(g: &mut Painter, r: Bounds<Pixels>, cy: Pixels, h: &Happening, s: State, l: &Look, behind: Rgba, p: &Palette) -> Pixels {
+    let sure = sure(h);
+    // (A line of the ground round it: it may lie over another.)
+    let gap = px(marks::whole(g, 1.0));
+    let round = Bounds { origin: point(r.left() - gap, r.top() - gap), size: size(r.size.width + gap * 2.0, r.size.height + gap * 2.0) };
+    g.paint_quad(olo_kit::fill(round, style::c(behind)).corner_radii(px(ROUND) + gap));
+    g.paint_quad(olo_kit::fill(r, style::c(l.fill)).corner_radii(px(ROUND)));
+    let own = colour(h.colours.first().copied().unwrap_or([128; 3]), behind);
+    if h.event.kind == Kind::Task {
+        if !s.on {
+            let line = style::hairline(g);
+            g.paint_quad(olo_kit::fill(r, style::c([0, 0, 0, 0])).corner_radii(px(ROUND)).border_widths(line).border_color(style::c(mix(l.fill, p.document_text, 0.3))));
+        }
+        marks::task(g, point(r.left() + px(9.0), cy), style::c(l.edge));
+        return r.left() + px(17.0);
+    }
+    if s.new {
+        let line = px(marks::whole(g, 2.0));
+        g.paint_quad(olo_kit::fill(r, style::c([0, 0, 0, 0])).corner_radii(px(ROUND)).border_widths(line).border_color(style::c(l.edge)));
+    }
+    if !s.on && sure == Sure::Maybe {
+        stripes(g, r, style::c(mix(l.fill, own, if s.over { 0.08 } else { 0.13 })));
+    }
+    if !s.on && sure == Sure::Waiting {
+        dashed(g, r, style::c(l.edge));
+    } else {
+        let inset = if r.size.height < px(LOW) { 2.0 } else { 3.0 };
+        let b = Bounds { origin: point(r.left() + px(3.0), r.top() + px(inset)), size: size(px(EDGE), r.size.height - px(2.0 * inset)) };
+        edge(g, b, h, s, l, behind, p);
+    }
+    r.left() + px(9.0)
+}
+
+/// What a person or another program hears of an event.
+pub fn said(h: &Happening, now: &Zoned) -> String {
+    let mut out = vec![words::when(h, now.date())];
+    if !h.event.place.is_empty() {
+        out.push(h.event.place.clone());
+    }
+    if let Some(kind) = words::kind(h.event.kind) {
+        out.push(kind.into());
+    }
+    match sure(h) {
+        Sure::Waiting => out.push(w("Not answered yet").into()),
+        Sure::Maybe => out.push(w("maybe").into()),
+        Sure::No => out.push(w("declined").into()),
+        Sure::Yes => {}
+    }
+    out.join(", ")
+}
+
+fn node(g: &mut Painter, h: &Happening, (r, clip): (Bounds<Pixels>, Bounds<Pixels>), s: State, now: &Zoned) {
+    g.agent(agent::Node {
+        role: "ListItem",
+        name: Some(named(h, s).into()),
+        value: Some(said(h, now).into()),
+        bounds: r,
+        clip: Some(clip),
+        enabled: true,
+        clickable: true,
+        selected: Some(s.on),
+        focused: s.on && s.active,
+        ..Default::default()
+    });
+}
+
+/// A line of text, cut to its room and struck through when declined.
+#[allow(clippy::too_many_arguments)]
+fn text(g: &mut Painter, x: Pixels, cy: Pixels, said: String, points: f32, font: olo_kit::Font, ink: Hsla, room: Pixels, struck: bool) -> Bounds<Pixels> {
+    let at = style::label_fit(g, x, cy, style::Align::Left, said, points, font, ink, room);
+    if struck {
+        style::hline(g, at.left(), at.right(), at.center().y, ink);
+    }
+    at
+}
+
+/// An event in the hours, over a `behind` of this colour. Another lies over
+/// it from `clear` points on: it writes only above that.
+#[allow(clippy::too_many_arguments)]
+pub fn block(g: &mut Painter, to: Place, h: &Happening, s: State, behind: Rgba, clear: Option<f32>, now: &Zoned, p: &Palette) {
+    if let Some((r, clip)) = to.stands {
+        // (Of one that another lies over, only the part that shows can be
+        // clicked.)
+        let r = style::snap(g, r);
+        let high = clear.map_or(r.size.height, |c| px(c).min(r.size.height));
+        node(g, h, (Bounds { size: size(r.size.width, high), ..r }, clip), s, now);
+    }
+    let r = style::snap(g, to.at);
+    if to.shown >= 1.0 {
+        return written(g, r, r, h, s, behind, clear, p);
+    }
+    let seen = style::snap(g, Bounds { size: size(r.size.width, r.size.height * to.shown), ..r });
+    if seen.size.height >= px(2.0) {
+        g.with_content_mask(Some(ContentMask { bounds: seen }), |g| written(g, r, seen, h, s, behind, clear, p));
+    }
+}
+
+/// The ground of an event as far as it is `seen`, and its words where the
+/// whole of it (`r`) has them.
+#[allow(clippy::too_many_arguments)]
+fn written(g: &mut Painter, r: Bounds<Pixels>, seen: Bounds<Pixels>, h: &Happening, s: State, behind: Rgba, clear: Option<f32>, p: &Palette) {
+    let z = sized();
+    let own = h.colours.first().copied().unwrap_or([128; 3]);
+    let sure = sure(h);
+    let l = look(own, sure, s, behind, p);
+    let title = named(h, s);
+    let all_high = f32::from(r.size.height);
+    let high = clear.map_or(all_high, |c| c.min(all_high));
+    let step = z.block_line();
+    let lines = (((high - z.block_first()) / step + 0.45).floor() as usize).max(1);
+    // (One line stands in its middle.)
+    let one = lines == 1 || high < z.block_first() * 2.0 + 4.0;
+    let first = if one && clear.is_none() { r.center().y } else { r.top() + px(z.block_first()) };
+    let x = ground(g, seen, first, h, s, &l, behind, p);
+    let room = r.right() - px(4.0) - x;
+    let struck = sure == Sure::No;
+    let when = if s.moving { words::times(h) } else { words::hour(h.start.time()) };
+    let where_ = [when.as_str(), if s.moving { "" } else { h.event.place.lines().next().unwrap_or_default() }].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+    if room > px(6.0) {
+        let points = if high < LOW { z.small() } else { z.event() };
+        if one {
+            // One line, with the time after it if that fits.
+            let cy = first;
+            // (While it is dragged the time comes first, if there is no room
+            // for both.)
+            let wide = |s: &str, points, face| style::text_width_app(s, points, &face);
+            let title = if s.moving && wide(&title, points, marks::strong()) + 6.0 + wide(&when, z.small(), marks::plain()) > f32::from(room) - 1.0 { String::new() } else { title };
+            let at = text(g, x, cy, title.clone(), points, marks::strong(), l.ink, room, struck);
+            let from = if title.is_empty() { x } else { at.right() + px(6.0) };
+            if style::text_width_app(&when, z.small(), &marks::plain()) <= f32::from(r.right() - px(5.0) - from) {
+                style::label(g, from, cy, style::Align::Left, when, z.small(), marks::plain(), l.quiet);
+            }
+            note(g, &title, points, room, r);
+        } else {
+            // (A long title may take all lines but the one for the time.)
+            let most = if lines > 2 { lines - 1 } else { lines };
+            let all = marks::wrapped(&title, points, &marks::strong(), f32::from(room), most);
+            let mut cy = first;
+            let n = all.len();
+            if all.iter().any(|l| style::text_width_app(l, points, &marks::strong()) > f32::from(room)) {
+                olo_kit::cut::note(g, SharedString::from(title), r);
+            }
+            for line in all {
+                text(g, x, cy, line, points, marks::strong(), l.ink, room, struck);
+                cy += px(step);
+            }
+            if n < lines {
+                let said = if sure == Sure::Waiting && !s.moving { asked(h).map_or(where_, |a| format!("{when} {a}")) } else { where_ };
+                style::label_fit(g, x, cy, style::Align::Left, said, z.small(), marks::plain(), l.quiet, room);
+            }
+            // (The camera or the kind's sign in the corner, clear of the lines.)
+            let corner = if h.event.video.is_some() { Some(Mark::Video) } else { sign(h) };
+            if let Some(k) = corner && clear.is_none() && r.size.width >= px(64.0) && high >= z.block_first() + step * (n.max(1) as f32) + 14.0 {
+                let ink = if s.on { l.ink } else { style::c(l.edge) };
+                marks::mark_of(g, k, point(r.right() - px(10.0), r.bottom() - px(9.0)), 12.0, ink);
+            }
+        }
+    }
+}
+
+/// What it is called. One that isn't made yet needn't have a title.
+pub fn named(h: &Happening, s: State) -> String {
+    if s.new && h.event.title.is_empty() { w("New Event").into() } else { words::title(&h.event) }
+}
+
+/// Who asks, for a meeting that waits for an answer.
+fn asked(h: &Happening) -> Option<String> {
+    let o = h.event.organiser.as_ref().filter(|o| !o.me)?;
+    Some(crate::say!("Asked by {}", o.called().split(' ').next().unwrap_or_default()))
+}
+
+/// A tip with all of a text that was cut.
+fn note(g: &mut Painter, last: &str, points: f32, room: Pixels, r: Bounds<Pixels>) {
+    if style::text_width_app(last, points, &marks::strong()) > f32::from(room) {
+        olo_kit::cut::note(g, SharedString::from(last.to_owned()), r);
+    }
+}
+
+/// An event of whole days, in a line. `before` and `after` say that it
+/// goes on past the days that show.
+#[allow(clippy::too_many_arguments)]
+pub fn bar(g: &mut Painter, to: Place, h: &Happening, s: State, ends: (bool, bool), behind: Rgba, now: &Zoned, p: &Palette) {
+    row(g, to, h, s, behind, now, |g, r| bar_in(g, r, h, s, ends, behind, p));
+}
+
+/// A row that `f` draws: all of it, or as much as shows of one that comes
+/// or goes.
+fn row(g: &mut Painter, to: Place, h: &Happening, s: State, behind: Rgba, now: &Zoned, f: impl FnOnce(&mut Painter, Bounds<Pixels>)) {
+    if let Some((r, clip)) = to.stands {
+        let r = style::snap(g, r);
+        node(g, h, (r, clip), s, now);
+    }
+    let r = style::snap(g, to.at);
+    if to.over {
+        g.paint_quad(olo_kit::fill(r, style::c(behind)).corner_radii(px(ROUND)));
+    }
+    if to.shown >= 1.0 {
+        return f(g, r);
+    }
+    let seen = Bounds { size: size(r.size.width * to.shown, r.size.height), ..r };
+    g.with_content_mask(Some(ContentMask { bounds: seen }), |g| f(g, r));
+}
+
+fn bar_in(g: &mut Painter, r: Bounds<Pixels>, h: &Happening, s: State, (before, after): (bool, bool), behind: Rgba, p: &Palette) {
+    let z = sized();
+    let own = h.colours.first().copied().unwrap_or([128; 3]);
+    let sure = sure(h);
+    let mut l = look(own, sure, s, behind, p);
+    let cy = r.center().y;
+    // (Where someone works takes no time. It has its sign and no ground.)
+    let place = h.event.kind == Kind::Place && !s.on && !s.new;
+    let mut x = if place {
+        if s.hover {
+            g.paint_quad(olo_kit::fill(r, style::c(mix(behind, p.document_text, 0.07))).corner_radii(px(ROUND)));
+        }
+        l.quiet = marks::quiet(p, behind);
+        l.ink = if s.over { l.quiet } else { style::c(p.document_text) };
+        r.left() + px(4.0)
+    } else {
+        ground(g, r, cy, h, s, &l, behind, p)
+    };
+    if let Some(k) = sign(h).filter(|_| r.size.width >= px(40.0)) {
+        let ink = if s.on { l.ink } else { style::c(l.edge) };
+        marks::mark_of(g, k, point(x + px(6.0), marks::level(g, cy, z.event())), 12.0, ink);
+        x += px(16.0);
+    }
+    if before {
+        marks::mark_of(g, Mark::Left, point(x + px(4.0), cy), 10.0, l.quiet);
+        x += px(11.0);
+    }
+    let mut end = r.right() - px(5.0);
+    if after {
+        marks::mark_of(g, Mark::Right, point(end - px(3.0), cy), 10.0, l.quiet);
+        end -= px(10.0);
+    }
+    let title = named(h, s);
+    // (An event with hours that runs over several days says when.)
+    let first = if h.all_day || before { None } else { Some(words::hour(h.start.time())) };
+    let at = text(g, x, cy, title.clone(), z.event(), marks::plain(), l.ink, end - x, sure == Sure::No);
+    if let Some(t) = first
+        && style::text_width_app(&t, z.small(), &marks::plain()) <= f32::from(end - at.right()) - 6.0
+    {
+        style::label(g, at.right() + px(6.0), cy, style::Align::Left, t, z.small(), marks::plain(), l.quiet);
+    }
+    if style::text_width_app(&title, z.event(), &marks::plain()) > f32::from(end - x) {
+        olo_kit::cut::note(g, title.into(), r);
+    }
+}
+
+/// An event in a line of the month: a dot, its name, and its time at the
+/// right.
+pub fn line(g: &mut Painter, to: Place, h: &Happening, s: State, behind: Rgba, now: &Zoned, p: &Palette) {
+    row(g, to, h, s, behind, now, |g, r| line_in(g, r, h, s, behind, p));
+}
+
+fn line_in(g: &mut Painter, r: Bounds<Pixels>, h: &Happening, s: State, behind: Rgba, p: &Palette) {
+    let z = sized();
+    let own = h.colours.first().copied().unwrap_or([128; 3]);
+    let sure = sure(h);
+    let mut l = look(own, sure, s, behind, p);
+    if s.on {
+        g.paint_quad(olo_kit::fill(r, style::c(l.fill)).corner_radii(px(ROUND)));
+    } else {
+        let fill = if s.hover { mix(behind, p.document_text, 0.07) } else { behind };
+        if s.hover {
+            g.paint_quad(olo_kit::fill(r, style::c(fill)).corner_radii(px(ROUND)));
+        }
+        l.quiet = marks::quiet(p, fill);
+        l.ink = if s.over || sure == Sure::No { l.quiet } else { style::c(p.document_text) };
+    }
+    let cy = r.center().y;
+    let dot = point(r.left() + px(8.5), marks::level(g, cy, z.event()));
+    match sure {
+        _ if h.event.kind == Kind::Task => marks::task(g, dot, style::c(l.edge)),
+        Sure::Waiting => marks::ring(g, dot, 7.0, style::c(l.edge)),
+        _ => marks::disc(g, dot, 7.0, style::c(l.edge)),
+    }
+    let x = r.left() + px(17.0);
+    let mut end = r.right() - px(4.0);
+    let when = words::hour(h.start.time());
+    let title = named(h, s);
+    let (wide, time) = (style::text_width_app(&title, z.event(), &marks::plain()), style::text_width_app(&when, z.small(), &marks::plain()));
+    // (In a narrow cell the name comes before the time.)
+    if f32::from(end - x) - time - 5.0 >= wide.min(z.wide(46.0)) {
+        style::label(g, end, cy, style::Align::Right, when, z.small(), marks::plain(), l.quiet);
+        end -= px(time + 5.0);
+    }
+    text(g, x, cy, title.clone(), z.event(), marks::plain(), l.ink, end - x, sure == Sure::No);
+    if wide > f32::from(end - x) {
+        olo_kit::cut::note(g, title.into(), r);
+    }
+}
+
+/// The dots of a day, for the small month: up to three calendars that
+/// have something.
+pub fn dots(g: &mut Painter, middle: Point<Pixels>, colours: &[Rgb], ground: Rgba) {
+    let n = colours.len().min(3);
+    let mut x = middle.x - px((n as f32 * 4.0 + (n.saturating_sub(1)) as f32 * 2.0) / 2.0) + px(2.0);
+    for c in &colours[..n] {
+        marks::disc(g, point(x, middle.y), 4.0, style::c(colour(*c, ground)));
+        x += px(6.0);
+    }
+}

@@ -1,0 +1,1263 @@
+# Datebook in nl: the words that aren't in Olo's own catalog, or mean something else here. The format: app/src/words.rs.
+
+Titles, places, guests and notes
+Titels, locaties, gasten en notities
+
+Main calendar
+Hoofdagenda
+
+This event was deleted elsewhere, and your changes to it with it.
+Deze afspraak is elders verwijderd, samen met uw wijzigingen.
+
+New Event from Anywhere
+Nieuwe afspraak vanuit elke app
+
+You said no to these keys. Choose them again to be asked again.
+U hebt deze toetsen afgewezen. Kies ze opnieuw om de vraag nog eens te krijgen.
+
+Another app has these keys.
+Een andere app gebruikt deze toetsen.
+
+Copy Booking Link
+Boekingslink kopiëren
+
+Add a Page…
+Pagina toevoegen…
+
+New From Template
+Nieuw vanuit sjabloon
+
+Single Keys…
+Losse toetsen…
+
+New Status
+Nieuwe status
+
+Focus Time…
+Focustijd…
+
+Out of Office…
+Afwezig…
+
+Working Location…
+Werklocatie…
+
+New Calendar…
+Nieuwe agenda…
+
+Copy Booking Link…
+Boekingslink kopiëren…
+
+Accounts…
+Accounts…
+
+Invitations
+Uitnodigingen
+
+Find a Time…
+Moment zoeken…
+
+Save as Template…
+Opslaan als sjabloon…
+
+Copy as Text
+Kopiëren als tekst
+
+Open in Google Calendar
+Openen in Google Agenda
+
+Go to Date…
+Naar datum gaan…
+
+Next Meeting
+Volgende vergadering
+
+Unanswered Invitations
+Onbeantwoorde uitnodigingen
+
+Next Free Time
+Volgend vrij moment
+
+Year
+Jaar
+
+Days
+Dagen
+
+{n} Days
+one: {n} dag
+other: {n} dagen
+
+Start on Today
+Beginnen bij vandaag
+
+Hide Weekends
+Weekenden verbergen
+
+Declined Events
+Geweigerde afspraken
+
+declined
+geweigerd
+
+Tasks from Tickbox
+Taken uit Tickbox
+
+Side by Side
+Naast elkaar
+
+Colleague…
+Collega…
+
+Time Zone…
+Tijdzone…
+
+Usual Text Size
+Standaardtekstgrootte
+
+{} Points
+{} punten
+
+Compact
+Compact
+
+Roomy
+Ruim
+
+Hour Height
+Uurhoogte
+
+Taller Hours
+Uren hoger
+
+Shorter Hours
+Uren lager
+
+Usual Hour Height
+Standaardhoogte
+
+Animations
+Animaties
+
+Sets
+Sets
+
+New Set…
+Nieuwe set…
+
+Remove This Set
+Deze set verwijderen
+
+busy
+bezet
+
+Change Colour
+Kleur wijzigen
+
+Show Only This
+Alleen deze tonen
+
+New Events Go Here
+Nieuwe afspraken komen hier
+
+Open Day
+Dag openen
+
+maybe
+misschien
+
+Rename Calendar
+Agenda hernoemen
+
+Open Integrations
+Integraties openen
+
+sign in again and allow Calendar.
+meld u opnieuw aan en sta Agenda toe.
+
+Google can’t be reached. Trying again in {n} minutes.
+one: Google is niet bereikbaar. Nieuwe poging over {n} minuut.
+other: Google is niet bereikbaar. Nieuwe poging over {n} minuten.
+
+Try Now
+Nu proberen
+
+Google can’t be reached.
+Google is niet bereikbaar.
+
+Google asked Datebook to wait.
+Google vroeg Datebook om te wachten.
+
+sign in again.
+meld u opnieuw aan.
+
+Turn On…
+Inschakelen…
+
+the Google Calendar API is off.
+de Google Calendar API staat uit.
+
+Google refused: {}
+Google weigerde: {}
+
+Offline.
+Offline.
+
+{n} changes go to Google when you’re back.
+one: {n} wijziging gaat naar Google zodra u weer verbinding hebt.
+other: {n} wijzigingen gaan naar Google zodra u weer verbinding hebt.
+
+Last synced at {}.
+Laatst gesynchroniseerd: {}.
+
+{} events were changed elsewhere too.
+{} afspraken zijn ook elders gewijzigd.
+
+“{}” was changed elsewhere too.
+‘{}’ is ook elders gewijzigd.
+
+“{}” has guests now. May they hear of your change?
+‘{}’ heeft nu gasten. Wilt u uw wijziging aan hen melden?
+
+Google refused {n} changes.
+one: Google weigerde {n} wijziging.
+other: Google weigerde {n} wijzigingen.
+
+Discard…
+Verwerpen…
+
+{n} changes wait for an account that left Olo.
+one: {n} wijziging wacht op een account dat niet meer in Olo staat.
+other: {n} wijzigingen wachten op een account dat niet meer in Olo staat.
+
+Reminders aren’t running.
+De herinneringen zijn niet actief.
+
+Getting your events from Google…
+Uw afspraken worden bij Google opgehaald…
+
+Read-only. Changes are off.
+Alleen-lezen. Wijzigen staat uit.
+
+Turn Off…
+Uitschakelen…
+
+Week {}
+Week {}
+
+Weeks {} to {}
+Week {} t/m {}
+
+Open {}
+{} openen
+
+A newer Datebook made this copy
+Een nieuwere versie van Datebook heeft deze kopie gemaakt
+
+Install the newest release to open it again. Your calendars are safe at Google.
+Installeer de nieuwste versie om de kopie weer te openen. Uw agenda’s staan veilig bij Google.
+
+Datebook needs some room for its copy of your calendars.
+Datebook heeft wat ruimte nodig voor de kopie van uw agenda’s.
+
+The disk is full
+De schijf is vol
+
+The copy on this computer can’t be used
+De kopie op deze computer kan niet worden gebruikt
+
+Go to Date
+Naar datum gaan
+
+That isn’t a date Datebook knows.
+Deze datum kent Datebook niet.
+
+14 jan, 2027-03-01 or tomorrow
+14 jan, 2027-03-01 of morgen
+
+Type a day, with or without its month and year.
+Typ een dag, met of zonder maand en jaar.
+
+{}, today
+{}, vandaag
+
+{}, tomorrow
+{}, morgen
+
+in {n} days
+one: over {n} dag
+other: over {n} dagen
+
+{n} days ago
+one: {n} dag geleden
+other: {n} dagen geleden
+
+The {n} calendars that show now go in it.
+one: De agenda die nu zichtbaar is ({n}), komt erin.
+other: De {n} agenda’s die nu zichtbaar zijn, komen erin.
+
+New Set
+Nieuwe set
+
+There is one with this name.
+Er is al een set met deze naam.
+
+Make Set
+Set maken
+
+Work, Family or Sport
+Werk, Gezin of Sport
+
+Save as Template
+Opslaan als sjabloon
+
+This takes the place of the one with this name.
+Dit vervangt het sjabloon met deze naam.
+
+Everything is kept but the day: the time, place, guests and notes. It is in Calendar ▸ New From Template.
+Alles behalve de dag wordt bewaard: de tijd, locatie, gasten en notities. U vindt het sjabloon onder Agenda ▸ Nieuw vanuit sjabloon.
+
+Booking Page
+Boekingspagina
+
+It is called “{}” in the menu.
+In het menu heet deze pagina ‘{}’.
+
+There is no link in this. It begins with https://.
+Hier staat geen link in. Een link begint met https://.
+
+Keep and Copy
+Opslaan en kopiëren
+
+Paste the link of a booking page you made in Google Calendar. Words before it become its name.
+Plak de link van een boekingspagina die u in Google Agenda hebt gemaakt. Woorden ervoor worden de naam.
+
+The name of {} in Datebook. Empty: its address.
+De naam van {} in Datebook. Leeg: het adres.
+
+Rename Account
+Account hernoemen
+
+Google shows this name to you alone. Others keep theirs.
+Google toont deze naam alleen aan u. Anderen houden hun eigen naam.
+
+No Second Time Zone
+Geen tweede tijdzone
+
+Find a city
+Stad zoeken
+
+No time zone with this name
+Geen tijdzone met deze naam
+
+Second Time Zone
+Tweede tijdzone
+
+Add a Colleague
+Collega toevoegen
+
+Name or address
+Naam of e-mailadres
+
+Nobody with this name in your meetings. An address works too.
+Niemand met deze naam in uw vergaderingen. Een e-mailadres kan ook.
+
+Open the event
+De afspraak openen
+
+Find a time
+Een moment zoeken
+
+Unanswered invitations
+Onbeantwoorde uitnodigingen
+
+From event to event
+Van afspraak naar afspraak
+
+Show a set of calendars
+Een set agenda’s tonen
+
+These keys work while you aren’t typing.
+Deze toetsen werken zolang u niet typt.
+
+Single Keys
+Losse toetsen
+
+A calendar on top of Google Calendar. Neither Google nor the makers of Olo made it.
+Een agenda-app voor Google Agenda. Niet gemaakt door Google of door de makers van Olo.
+
+Its calendars aren’t here yet
+De agenda’s zijn er nog niet
+
+Its calendars can’t be read
+Agenda’s zijn niet te lezen
+
+This Datebook can’t read its tasks
+Datebook is hiervoor te oud
+
+Colleagues
+Collega’s
+
+To come
+Komend
+
+Not answered yet
+Onbeantwoord
+
+The Month Before
+De vorige maand
+
+The Month After
+De volgende maand
+
+Nothing planned
+Niets gepland
+
+Tasks
+Taken
+
+Calendars shown
+Zichtbare agenda’s
+
+Stop Finding
+Stoppen met zoeken
+
+Everything is answered
+Alles is beantwoord
+
+New invitations come here.
+Nieuwe uitnodigingen komen hier.
+
+No event has “{}”.
+Geen afspraak met ‘{}’.
+
+By its title, place, guests or notes, in all calendars.
+Op titel, locatie, gasten of notities, in alle agenda’s.
+
+Find an event
+Afspraak zoeken
+
+fri 9-10:30 or for 2 hours
+vr 9-10:30 of 2 uur lang
+
+A room, an address or a link
+Ruimte, adres of link
+
+A name or a mail address
+Naam of e-mailadres
+
+Guest
+Gast
+
+Focus time fri 10-12
+Focustijd vr 10-12
+
+Out of office mon to wed
+Afwezig ma t/m wo
+
+home tomorrow, or office every monday
+morgen thuis, of elke maandag kantoor
+
+Lunch with Mona thu 12:30 at De Kas
+Lunch met Mona do 12:30 bij De Kas
+
+{n} events
+one: {n} afspraak
+other: {n} afspraken
+
+That isn’t a time Datebook knows.
+Deze tijd kent Datebook niet.
+
+Return invites {}
+Met Enter nodigt u uit: {}
+
+Make it focus time
+Omzetten in focustijd
+
+Make it out of office
+Omzetten in afwezigheid
+
+Make it a working location
+Omzetten in werklocatie
+
+You’re free
+U bent vrij
+
+Overlaps {}
+Overlapt met {}
+
+Overlaps {} and {} more
+Overlapt met {} en nog {}
+
+Repeat
+Herhaling
+
+Guests
+Gasten
+
+Invite {}
+{} uitnodigen
+
+Add a guest
+Gast toevoegen
+
+Add another
+Nog iemand toevoegen
+
+Changes are off.
+Wijzigen staat uit.
+
+None of your calendars takes new events.
+Geen van uw agenda’s neemt nieuwe afspraken aan.
+
+Add Event
+Afspraak toevoegen
+
+Invite {n} People
+one: {n} uitnodigen
+other: {n} uitnodigen
+
+Save Without Mail
+Zonder e-mail
+
+Discard Change
+Wijziging verwerpen
+
+Google refused your change: {}
+Google weigerde uw wijziging: {}
+
+This was changed elsewhere too. At Google it says now:
+Dit is ook elders gewijzigd. Bij Google staat nu:
+
+no place
+geen locatie
+
+other notes
+andere notities
+
+no repeat
+geen herhaling
+
+Keep Google’s
+Google-versie behouden
+
+Keep Mine
+Mijn versie behouden
+
+Send Without Mail
+Zonder e-mail versturen
+
+Send and Tell
+Versturen en melden
+
+This event got guests meanwhile. May they hear of your change?
+Deze afspraak heeft intussen gasten. Wilt u uw wijziging aan hen melden?
+
+Move the Block
+Blok verplaatsen
+
+Shows an event in {} as busy
+Toont een afspraak in {} als bezet
+
+This shows you as busy for “{}”, which is at another time now.
+Dit blok houdt tijd bezet voor ‘{}’, maar die afspraak is nu op een ander moment.
+
+Shows an event as busy that isn’t in your calendars
+Toont een afspraak als bezet die niet in uw agenda’s staat
+
+{} shows you as busy at another time than this.
+In {} staat het blok op een ander moment.
+
+Shown as busy in {}
+Als bezet getoond in {}
+
+{} to {} in {}
+{} tot {} in {}
+
+{}, shown as free
+{}, als vrij getoond
+
+Quiet in Google Chat
+Niet storen in Google Chat
+
+Google Meet makes a link when this is saved
+Google Meet maakt een link zodra dit is opgeslagen
+
+More than {} guests
+Meer dan {} gasten
+
+{n} guests
+one: {n} gast
+other: {n} gasten
+
+Show All {} Guests
+Alle {} gasten tonen
+
+Show Fewer
+Minder tonen
+
+Invited by {}
+Uitgenodigd door {}
+
+Reminders are off
+Herinneringen staan uit
+
+Bold text and named links become plain when you change these notes.
+Vette tekst en links met een naam worden gewone tekst als u deze notities wijzigt.
+
+Also in {}
+Ook in {}
+
+not answered
+geen antwoord
+
+organiser
+organisator
+
+you
+u
+
+Remove Guest
+Gast verwijderen
+
+Guests who don’t use Google may not see the change.
+Gasten die Google niet gebruiken, zien de wijziging mogelijk niet.
+
+Send Changes
+Versturen
+
+Going?
+Gaat u?
+
+Add a note
+Notitie
+
+Change note
+Notitie
+
+Find a Time
+Moment zoeken
+
+{}, {}
+{}, {}
+
+Show on the Map
+Tonen op de kaart
+
+Join {}
+Deelnemen met {}
+
+Copy Meeting Link
+Vergaderlink kopiëren
+
+Remove Google Meet
+Google Meet verwijderen
+
+{} to {}
+{} tot {}
+
+{}, {} to {}, {}
+{}, {} tot {}, {}
+
+Where you work
+Waar u werkt
+
+every 2 weeks until june
+elke 2 weken tot juni
+
+What people who invite you hear
+Wat mensen lezen die u uitnodigen
+
+A few words with your answer
+Een paar woorden bij uw antwoord
+
+Change Place
+Locatie wijzigen
+
+Change Notes
+Notities wijzigen
+
+Change Time
+Tijd wijzigen
+
+Change Repeat
+Herhaling wijzigen
+
+Invite
+Uitnodigen
+
+Every so many days, weeks, months or years.
+Om de zoveel dagen, weken, maanden of jaren.
+
+That isn’t a repeat Datebook knows.
+Deze herhaling kent Datebook niet.
+
+People get this when their invitation is declined.
+Antwoord op een geweigerde uitnodiging.
+
+As the Calendar Has Them
+Zoals in de agenda ingesteld
+
+No Reminder
+Geen herinnering
+
+Custom…
+Aangepast…
+
+Move to Calendar
+Verplaatsen naar agenda
+
+Banana
+Banaan
+
+Basil
+Basilicum
+
+Blueberry
+Bosbes
+
+Flamingo
+Flamingo
+
+Grape
+Druif
+
+Graphite
+Grafiet
+
+Lavender
+Lavendel
+
+Peacock
+Pauw
+
+Sage
+Salie
+
+Tangerine
+Mandarijn
+
+Tomato
+Tomaat
+
+The Calendar’s Colour
+Kleur van de agenda
+
+Show as Busy In
+Als bezet tonen in
+
+Working Location
+Werklocatie
+
+Home
+Thuis
+
+Office
+Kantoor
+
+Another Place…
+Andere locatie…
+
+Change Message…
+Bericht wijzigen…
+
+Google Meet
+Google Meet
+
+Shown as Free
+Als vrij tonen
+
+Change Reminder
+Herinnering wijzigen
+
+Add Google Meet
+Google Meet toevoegen
+
+Asked by {}
+Van {}
+
+{n} more
+one: nog {n}
+other: nog {n}
+
+week {}
+week {}
+
+{} taken
+{} bezet
+
+This event takes whole days.
+Deze afspraak duurt hele dagen.
+
+This is yours alone, without guests.
+Dit is alleen van u, zonder gasten.
+
+No time in the next {n} weeks suits everyone.
+one: De komende {n} week is er geen moment dat iedereen uitkomt.
+other: De komende {n} weken is er geen moment dat iedereen uitkomt.
+
+not shared
+niet gedeeld
+
+Back to the Event, with This Time
+Terug naar de afspraak, met deze tijd
+
+Add someone
+Iemand toevoegen
+
+Everyone else is free
+Alle anderen zijn vrij
+
+Everyone is free
+Iedereen is vrij
+
+Asking Google…
+Google wordt gevraagd…
+
+No time in these two weeks.
+Geen moment in deze twee weken.
+
+Look Further
+Verder zoeken
+
+{} More
+Nog {}
+
+All but one
+Iedereen op één na
+
+You have “{}”
+U hebt ‘{}’
+
+You are busy
+U bent bezet
+
+{} has “{}”
+{} heeft ‘{}’
+
+{} is busy
+{} is bezet
+
+You don’t work then
+U werkt dan niet
+
+{} doesn’t work then
+{} werkt dan niet
+
+shares details with you
+deelt details met u
+
+shares busy times
+deelt bezette tijden
+
+doesn’t share busy times
+deelt geen bezette tijden
+
+New Event with {}…
+Nieuwe afspraak met {}…
+
+New Event with Them…
+Nieuwe afspraak met deze collega…
+
+Remove from the List
+Uit de lijst verwijderen
+
+{}: {}, {}
+{}: {}, {}
+
+{n} accounts
+one: {n} account
+other: {n} accounts
+
+This event isn’t there any more.
+Deze afspraak is er niet meer.
+
+This event repeats in a way that can’t follow to that day.
+De herhaling van deze afspraak kan niet mee naar die dag.
+
+Google didn’t send all guests of this event, so they can’t be changed here.
+Google stuurde niet alle gasten van deze afspraak mee. Daarom kunt u ze hier niet wijzigen.
+
+The disk is full. Nothing was changed.
+De schijf is vol. Er is niets gewijzigd.
+
+Nothing was changed: {}
+Er is niets gewijzigd: {}
+
+Tasks are changed in Tickbox.
+Taken wijzigt u in Tickbox.
+
+Changes are off for this calendar.
+Wijzigen staat uit voor deze agenda.
+
+You can only read {}.
+U kunt {} alleen lezen.
+
+Birthdays come from your contacts.
+Verjaardagen komen uit uw contacten.
+
+Google keeps this event as it is.
+Google laat deze afspraak niet wijzigen.
+
+Only {} can move this.
+Alleen {} kan dit verplaatsen.
+
+Only {} can change this.
+Alleen {} kan dit wijzigen.
+
+Stop Showing as Busy
+Niet meer als bezet tonen
+
+Show as Busy
+Als bezet tonen
+
+Move Block
+Blok verplaatsen
+
+Not Changed
+Niet gewijzigd
+
+“{}” repeats. Which of them do you want to change?
+‘{}’ herhaalt zich. Welke afspraken wilt u wijzigen?
+
+{n} days were changed by themselves. Those that move along become like the others again.
+one: {n} dag is apart gewijzigd. Als die meeverschuift, wordt hij weer gelijk aan de rest.
+other: {n} dagen zijn apart gewijzigd. Dagen die meeverschuiven, worden weer gelijk aan de rest.
+
+{n} later days were changed by themselves. “This and Following” makes them like the others again.
+one: {n} latere dag is apart gewijzigd. ‘Deze en volgende’ maakt die weer gelijk aan de rest.
+other: {n} latere dagen zijn apart gewijzigd. ‘Deze en volgende’ maakt ze weer gelijk aan de rest.
+
+All Events
+Alle afspraken
+
+This and Following
+Deze en volgende
+
+This Event
+Deze afspraak
+
+Repeating Event
+Terugkerende afspraak
+
+This event has {n} guests. Tell them that it moves out of {}?
+one: Deze afspraak heeft {n} gast. Wilt u melden dat de afspraak uit {} verdwijnt?
+other: Deze afspraak heeft {n} gasten. Wilt u melden dat de afspraak uit {} verdwijnt?
+
+Move Without Mail
+Zonder e-mail verplaatsen
+
+Move and Tell
+Verplaatsen en melden
+
+“{}” repeats. Which of them do you want to delete?
+‘{}’ herhaalt zich. Welke afspraken wilt u verwijderen?
+
+Remove “{}” from your calendar? {} hears that you aren’t coming.
+‘{}’ uit uw agenda verwijderen? {} krijgt bericht dat u niet komt.
+
+Remove “{}” from your calendar?
+‘{}’ uit uw agenda verwijderen?
+
+Delete “{}” and tell {n} guests?
+one: ‘{}’ verwijderen en dit aan {n} gast melden?
+other: ‘{}’ verwijderen en dit aan {n} gasten melden?
+
+Delete Without Mail
+Zonder e-mail verwijderen
+
+Delete and Tell
+Verwijderen en melden
+
+“{}” repeats. Which of them do you answer?
+‘{}’ herhaalt zich. Voor welke afspraken geldt uw antwoord?
+
+Turn changes on? What you change here then changes at Google too.
+Wijzigen inschakelen? Wat u hier wijzigt, verandert dan ook bij Google.
+
+Google says: {}
+Google meldt: {}
+
+It was changed elsewhere too.
+Dit is ook elders gewijzigd.
+
+“{}” isn’t changed at Google
+‘{}’ is niet gewijzigd bij Google
+
+Discard {n} changes?
+one: {n} wijziging verwerpen?
+other: {n} wijzigingen verwerpen?
+
+They were made for an account that left Olo, and never reached Google. Sign in to that account again under Integrations to send them.
+Ze horen bij een account dat niet meer in Olo staat en hebben Google nooit bereikt. Meld u onder Integraties weer aan bij dat account om ze te versturen.
+
+“{}” isn’t made yet.
+‘{}’ is nog niet gemaakt.
+
+Your changes to “{}” aren’t sent yet.
+Uw wijzigingen in ‘{}’ zijn nog niet verstuurd.
+
+{n} invitations to answer
+one: {n} open uitnodiging
+other: {n} open uitnodigingen
+
+Back to the Agenda
+Terug naar de planning
+
+One of a series
+Onderdeel van een reeks
+
+{} to “{}”
+{} op ‘{}’
+
+Copy: {}
+Kopie: {}
+
+In 5 Minutes
+Over 5 minuten
+
+Remind again:
+Opnieuw herinneren:
+
+1 Minute Before
+1 minuut van tevoren
+
+{}, in {}
+{}, over {}
+
+{}, now
+{}, nu
+
+{}, already begun
+{}, al begonnen
+
+{n} reminders while you were away
+one: {n} herinnering tijdens uw afwezigheid
+other: {n} herinneringen tijdens uw afwezigheid
+
+Snooze…
+Uitstellen…
+
+{} invites you: {}
+{} nodigt u uit: {}
+
+You’re invited: {}
+Uitnodiging: {}
+
+{}: your answer wasn’t kept
+{}: uw antwoord is niet opgeslagen
+
+{n} hours
+one: {n} uur
+other: {n} uur
+
+{n} minutes
+one: {n} minuut
+other: {n} minuten
+
+in {} min
+over {} min
+
+since {} min
+{} min bezig
+
+{n} weeks before
+one: {n} week van tevoren
+other: {n} weken van tevoren
+
+{n} days before
+one: {n} dag van tevoren
+other: {n} dagen van tevoren
+
+{n} hours before
+one: {n} uur van tevoren
+other: {n} uur van tevoren
+
+{n} minutes before
+one: {n} minuut van tevoren
+other: {n} minuten van tevoren
+
+{}, {} to {}
+{}, {} tot {}
+
+Overlaps {}, {}
+Overlapt met {}, {}
+
+Overlaps {} and {}
+Overlapt met {} en {}
+
+Focus time
+Focustijd
+
+Out of office
+Afwezig
+
+Working location
+Werklocatie
+
+Task
+Taak
+
+Declines nothing
+Weigert niets
+
+Declines new invitations
+Weigert nieuwe uitnodigingen
+
+Declines new and earlier invitations
+Weigert nieuwe en eerdere uitnodigingen
+
+I’m out of the office at that time.
+Ik ben op dat moment afwezig.
+
+I’ve kept this time free to work by myself.
+Ik heb deze tijd vrijgehouden om ongestoord te werken.
+
+No title
+Geen titel
+
+Repeats
+Herhaalt zich
+
+Every {n} days
+one: Elke {n} dag
+other: Elke {n} dagen
+
+Every {n} weeks
+one: Elke {n} week
+other: Elke {n} weken
+
+{} on {}
+{} op {}
+
+Every {n} months
+one: Elke {n} maand
+other: Elke {n} maanden
+
+{} on the {} {}
+{} op de {} {}
+
+{} on the last day
+{} op de laatste dag
+
+{} on day {}
+{} op dag {}
+
+Every {n} years
+one: Elk {n} jaar
+other: Elke {n} jaar
+
+{n} times
+one: {n} keer
+other: {n} keer
+
+first
+eerste
+
+second
+tweede
+
+third
+derde
+
+fourth
+vierde
+
+fifth
+vijfde
+
+last
+laatste
+
+Open in Tickbox
+Openen in Tickbox
+
+{} couldn’t be opened.
+{} kon niet worden geopend.
+
+Getting its calendars…
+De agenda’s worden opgehaald…
+
+{n} calendars
+one: {n} agenda
+other: {n} agenda’s
+
+The Google Calendar API is off for this account.
+De Google Calendar API staat uit voor dit account.
+
+Your Google calendars, side by side
+Uw Google-agenda’s, naast elkaar
+
+Datebook uses the Google accounts you sign in to under Integrations. Sign in there and allow Calendar.
+Datebook gebruikt de Google-accounts waarmee u zich onder Integraties aanmeldt. Meld u daar aan en sta Agenda toe.
+
+Your Google accounts
+Uw Google-accounts
+
+Datebook uses the accounts you signed in to under Integrations. You don’t need to sign in again.
+Datebook gebruikt de accounts waarmee u zich onder Integraties hebt aangemeld. U hoeft zich niet opnieuw aan te melden.
+
+Turn On… opens Google’s page for that account in your browser. Click Enable there. If Google asks for a project, choose “Olo Desktop”. Datebook checks again when you come back.
+‘Inschakelen…’ opent de pagina van Google voor dat account in uw browser. Klik daar op ‘Enable’. Vraagt Google om een project, kies dan ‘Olo Desktop’. Datebook controleert het opnieuw als u terugkomt.
+
+Olo’s Calendar reminds you of these accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
+De agenda van Olo herinnert u ook aan afspraken in deze accounts. Elke herinnering zou dus dubbel komen. Vink Agenda voor deze accounts uit onder Integraties, dan doet Datebook het alleen.
+
+Changes are off. Datebook shows your calendars and changes nothing in them. You can turn this off in the Calendar menu.
+Wijzigen staat uit. Datebook toont uw agenda’s en verandert er niets in. U kunt dit uitzetten in het menu Agenda.
+
+Open Datebook
+Datebook openen
+
+Busy
+Bezet
+
+Private
+Privé
+
+Join
+Deelnemen
+
+At the start
+Bij het begin
+
+At the Start
+Bij het begin
+
+The calendar that shows now goes in it.
+De agenda die nu te zien is, komt erin.
+
+No time in the next week suits everyone.
+Er is de komende week geen tijd die iedereen schikt.
+
+A working location for whole days repeats by weekday, not by date.
+Een werklocatie voor hele dagen herhaalt op weekdag, niet op datum.
+
+{n} yes
+one: {n} ja
+other: {n} ja
+
+{n} maybe
+one: {n} misschien
+other: {n} misschien
+
+{n} waiting
+one: {n} onbeantwoord
+other: {n} onbeantwoord
+
+{n} no
+one: {n} nee
+other: {n} nee
+
+{n} tasks
+one: {n} taak
+other: {n} taken
+
+Length
+Duur
+
+{0} to {1}
+{0} t/m {1}
+
+Agenda
+Planning

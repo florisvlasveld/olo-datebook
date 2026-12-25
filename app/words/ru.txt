@@ -1,0 +1,1298 @@
+# Datebook in ru: the words that aren't in Olo's own catalog, or mean something else here. The format: app/src/words.rs.
+
+Titles, places, guests and notes
+Названия, места, гости и заметки
+
+Main calendar
+Основной календарь
+
+This event was deleted elsewhere, and your changes to it with it.
+Это событие удалили в другом месте, а с ним и ваши изменения.
+
+New Event from Anywhere
+Новое событие из любого приложения
+
+You said no to these keys. Choose them again to be asked again.
+Вы отказались от этого сочетания. Выберите его снова, чтобы запрос появился ещё раз.
+
+Another app has these keys.
+Это сочетание занято другим приложением.
+
+Copy Booking Link
+Копировать ссылку на бронирование
+
+Add a Page…
+Добавить страницу…
+
+New From Template
+Создать по шаблону
+
+Single Keys…
+Одиночные клавиши…
+
+New Status
+Новый статус
+
+Focus Time…
+Время для концентрации…
+
+Out of Office…
+Нет на работе…
+
+Working Location…
+Место работы…
+
+New Calendar…
+Новый календарь…
+
+Copy Booking Link…
+Копировать ссылку на бронирование…
+
+Accounts…
+Учётные записи…
+
+Invitations
+Приглашения
+
+Find a Time…
+Найти время…
+
+Save as Template…
+Сохранить как шаблон…
+
+Copy as Text
+Копировать как текст
+
+Open in Google Calendar
+Открыть в Google Календаре
+
+Go to Date…
+Перейти к дате…
+
+Next Meeting
+Следующая встреча
+
+Unanswered Invitations
+Приглашения без ответа
+
+Next Free Time
+Следующее свободное время
+
+Year
+Год
+
+Days
+Дни
+
+{n} Days
+one: {n} день
+few: {n} дня
+many: {n} дней
+
+Start on Today
+Начинать с сегодняшнего дня
+
+Hide Weekends
+Скрыть выходные
+
+Declined Events
+Отклонённые события
+
+declined
+отклонено
+
+Tasks from Tickbox
+Задачи из Tickbox
+
+Side by Side
+Календари рядом
+
+Colleague…
+Коллега…
+
+Time Zone…
+Часовой пояс…
+
+Usual Text Size
+Обычный размер текста
+
+{} Points
+{} пт
+
+Compact
+Компактные
+
+Roomy
+Просторные
+
+Hour Height
+Высота часа
+
+Taller Hours
+Увеличить высоту
+
+Shorter Hours
+Уменьшить высоту
+
+Usual Hour Height
+Обычная высота
+
+Animations
+Анимация
+
+Sets
+Наборы
+
+New Set…
+Новый набор…
+
+Remove This Set
+Удалить этот набор
+
+busy
+занято
+
+Change Colour
+Изменить цвет
+
+Show Only This
+Показать только этот
+
+New Events Go Here
+Новые события сюда
+
+Open Day
+Открыть день
+
+maybe
+возможно
+
+Rename Calendar
+Переименовать календарь
+
+Open Integrations
+Открыть «Интеграции»
+
+sign in again and allow Calendar.
+войдите снова и разрешите доступ к Календарю.
+
+Google can’t be reached. Trying again in {n} minutes.
+one: Google недоступен. Повтор через {n} минуту.
+few: Google недоступен. Повтор через {n} минуты.
+many: Google недоступен. Повтор через {n} минут.
+
+Try Now
+Повторить сейчас
+
+Google can’t be reached.
+Google недоступен.
+
+Google asked Datebook to wait.
+Google просит Datebook подождать.
+
+sign in again.
+войдите снова.
+
+Turn On…
+Включить…
+
+the Google Calendar API is off.
+Google Calendar API выключен.
+
+Google refused: {}
+Google отклонил: {}
+
+Offline.
+Нет сети.
+
+{n} changes go to Google when you’re back.
+one: {n} изменение уйдёт в Google, когда связь появится.
+few: {n} изменения уйдут в Google, когда связь появится.
+many: {n} изменений уйдут в Google, когда связь появится.
+
+Last synced at {}.
+Последняя синхронизация: {}.
+
+{} events were changed elsewhere too.
+События, изменённые и в другом месте: {}.
+
+“{}” was changed elsewhere too.
+«{}»: изменено и в другом месте.
+
+“{}” has guests now. May they hear of your change?
+«{}»: теперь есть гости. Сообщить им о вашем изменении?
+
+Google refused {n} changes.
+one: Google отклонил {n} изменение.
+few: Google отклонил {n} изменения.
+many: Google отклонил {n} изменений.
+
+Discard…
+Отбросить…
+
+{n} changes wait for an account that left Olo.
+one: {n} изменение ждёт учётную запись, которой больше нет в Olo.
+few: {n} изменения ждут учётную запись, которой больше нет в Olo.
+many: {n} изменений ждут учётную запись, которой больше нет в Olo.
+
+Reminders aren’t running.
+Напоминания не работают.
+
+Getting your events from Google…
+Загрузка ваших событий из Google…
+
+Read-only. Changes are off.
+Только чтение. Изменения отключены.
+
+Turn Off…
+Разрешить…
+
+Week {}
+Неделя {}
+
+Weeks {} to {}
+Недели {} - {}
+
+Open {}
+Открыть: {}
+
+A newer Datebook made this copy
+Эту копию создала более новая версия Datebook
+
+Install the newest release to open it again. Your calendars are safe at Google.
+Установите последнюю версию, чтобы снова открыть её. Ваши календари в сохранности в Google.
+
+Datebook needs some room for its copy of your calendars.
+Для копии ваших календарей Datebook нужно немного места.
+
+The disk is full
+Диск заполнен
+
+The copy on this computer can’t be used
+Копию на этом компьютере нельзя использовать
+
+Go to Date
+Перейти к дате
+
+That isn’t a date Datebook knows.
+Datebook не понимает такую дату.
+
+14 jan, 2027-03-01 or tomorrow
+14 jan, 2027-03-01 или tomorrow
+
+Type a day, with or without its month and year.
+Введите день, можно с месяцем и годом.
+
+{}, today
+{}, сегодня
+
+{}, tomorrow
+{}, завтра
+
+in {n} days
+one: через {n} день
+few: через {n} дня
+many: через {n} дней
+
+{n} days ago
+one: {n} день назад
+few: {n} дня назад
+many: {n} дней назад
+
+The {n} calendars that show now go in it.
+one: В него войдёт {n} календарь, который сейчас показан.
+few: В него войдут {n} календаря, которые сейчас показаны.
+many: В него войдут {n} календарей, которые сейчас показаны.
+
+New Set
+Новый набор
+
+There is one with this name.
+Набор с таким именем уже есть.
+
+Make Set
+Создать набор
+
+Work, Family or Sport
+Работа, Семья или Спорт
+
+Save as Template
+Сохранить как шаблон
+
+This takes the place of the one with this name.
+Он заменит шаблон с таким же именем.
+
+Everything is kept but the day: the time, place, guests and notes. It is in Calendar ▸ New From Template.
+Сохраняется всё, кроме дня: время, место, гости и заметки. Шаблон появится в меню «Календарь ▸ Создать по шаблону».
+
+Booking Page
+Страница бронирования
+
+It is called “{}” in the menu.
+В меню она называется «{}».
+
+There is no link in this. It begins with https://.
+Здесь нет ссылки. Она начинается с https://.
+
+Keep and Copy
+Сохранить и копировать
+
+Paste the link of a booking page you made in Google Calendar. Words before it become its name.
+Вставьте ссылку на страницу бронирования, которую вы создали в Google Календаре. Слова перед ссылкой станут именем страницы.
+
+The name of {} in Datebook. Empty: its address.
+Имя учётной записи {} в Datebook. Если оставить пустым, будет виден её адрес.
+
+Rename Account
+Переименовать учётную запись
+
+Google shows this name to you alone. Others keep theirs.
+Это имя Google показывает только вам. У других остаётся своё.
+
+No Second Time Zone
+Без второго часового пояса
+
+Find a city
+Найти город
+
+No time zone with this name
+Нет часового пояса с таким названием
+
+Second Time Zone
+Второй часовой пояс
+
+Add a Colleague
+Добавить коллегу
+
+Name or address
+Имя или адрес
+
+Nobody with this name in your meetings. An address works too.
+На ваших встречах нет никого с таким именем. Можно ввести и адрес.
+
+Open the event
+Открыть событие
+
+Find a time
+Найти время
+
+Unanswered invitations
+Приглашения без ответа
+
+From event to event
+От события к событию
+
+Show a set of calendars
+Показать набор календарей
+
+These keys work while you aren’t typing.
+Эти клавиши работают, пока вы не вводите текст.
+
+Single Keys
+Одиночные клавиши
+
+A calendar on top of Google Calendar. Neither Google nor the makers of Olo made it.
+Календарь поверх Google Календаря. Его создали не Google и не авторы Olo.
+
+Its calendars aren’t here yet
+Календари ещё не загружены
+
+Its calendars can’t be read
+Не удаётся прочитать календари
+
+This Datebook can’t read its tasks
+Эта версия Datebook не может прочитать задачи Tickbox
+
+Colleagues
+Коллеги
+
+To come
+Впереди
+
+Not answered yet
+Ответа ещё нет
+
+The Month Before
+Предыдущий месяц
+
+The Month After
+Следующий месяц
+
+Nothing planned
+Ничего не запланировано
+
+Tasks
+Задачи
+
+Calendars shown
+Показанные календари
+
+Stop Finding
+Закончить поиск
+
+Everything is answered
+Вы ответили на всё
+
+New invitations come here.
+Новые приглашения появятся здесь.
+
+No event has “{}”.
+Нет событий с текстом «{}».
+
+By its title, place, guests or notes, in all calendars.
+По названию, месту, гостям или заметкам, во всех календарях.
+
+Find an event
+Найти событие
+
+fri 9-10:30 or for 2 hours
+fri 9-10:30 или for 2 hours
+
+A room, an address or a link
+Переговорная, адрес или ссылка
+
+A name or a mail address
+Имя или адрес эл. почты
+
+Guest
+Гость
+
+Focus time fri 10-12
+Время для концентрации fri 10-12
+
+Out of office mon to wed
+Нет на работе mon to wed
+
+home tomorrow, or office every monday
+home tomorrow или office every monday
+
+Lunch with Mona thu 12:30 at De Kas
+Обед с Моной thu 12:30 at De Kas
+
+{n} events
+one: {n} событие
+few: {n} события
+many: {n} событий
+
+That isn’t a time Datebook knows.
+Datebook не понимает такое время.
+
+Return invites {}
+Return пригласит: {}
+
+Make it focus time
+Отметить как время для концентрации
+
+Make it out of office
+Отметить как «Нет на работе»
+
+Make it a working location
+Отметить как место работы
+
+You’re free
+Вы свободны
+
+Overlaps {}
+Пересекается с «{}»
+
+Overlaps {} and {} more
+Пересекается с «{}» и ещё {}
+
+Repeat
+Повтор
+
+Guests
+Гости
+
+Invite {}
+Пригласить: {}
+
+Add a guest
+Добавить гостя
+
+Add another
+Добавить ещё
+
+Changes are off.
+Изменения отключены.
+
+None of your calendars takes new events.
+Ни в один из ваших календарей нельзя добавить событие.
+
+Add Event
+Добавить событие
+
+Invite {n} People
+one: Пригласить {n} гостя
+few: Пригласить {n} гостей
+many: Пригласить {n} гостей
+
+Save Without Mail
+Без письма
+
+Discard Change
+Отбросить изменение
+
+Google refused your change: {}
+Google отклонил ваше изменение: {}
+
+This was changed elsewhere too. At Google it says now:
+Это событие изменили и в другом месте. Сейчас в Google указано:
+
+no place
+без места
+
+other notes
+другие заметки
+
+no repeat
+без повтора
+
+Keep Google’s
+Оставить из Google
+
+Keep Mine
+Оставить моё
+
+Send Without Mail
+Без письма
+
+Send and Tell
+Сообщить
+
+This event got guests meanwhile. May they hear of your change?
+Тем временем у события появились гости. Сообщить им о вашем изменении?
+
+Move the Block
+Переместить блок
+
+Shows an event in {} as busy
+Показывает событие из календаря «{}» как «Занято»
+
+This shows you as busy for “{}”, which is at another time now.
+Этот блок «Занято» относится к событию «{}», но оно теперь в другое время.
+
+Shows an event as busy that isn’t in your calendars
+Показывает как «Занято» событие, которого нет в ваших календарях
+
+{} shows you as busy at another time than this.
+{}: время блока «Занято» не совпадает с этим событием.
+
+Shown as busy in {}
+Показано как «Занято»: {}
+
+{} to {} in {}
+{2}: {0} - {1}
+
+{}, shown as free
+{}, показано как «Свободно»
+
+Quiet in Google Chat
+Без уведомлений в Google Chat
+
+Google Meet makes a link when this is saved
+После сохранения Google Meet создаст ссылку
+
+More than {} guests
+Гостей: больше {}
+
+{n} guests
+one: {n} гость
+few: {n} гостя
+many: {n} гостей
+
+Show All {} Guests
+Показать всех гостей ({})
+
+Show Fewer
+Показать меньше
+
+Invited by {}
+Вас приглашает {}
+
+Reminders are off
+Напоминания выключены
+
+Bold text and named links become plain when you change these notes.
+Если изменить эти заметки, жирный шрифт и ссылки с названиями станут обычным текстом.
+
+Also in {}
+Также в: {}
+
+not answered
+нет ответа
+
+organiser
+организатор
+
+you
+вы
+
+Remove Guest
+Удалить гостя
+
+Guests who don’t use Google may not see the change.
+Гости, у которых нет Google, могут не увидеть изменение.
+
+Send Changes
+Отправить
+
+Going?
+Идёте?
+
+Add a note
+Заметка
+
+Change note
+Заметка
+
+Find a Time
+Найти время
+
+{}, {}
+{}, {}
+
+Show on the Map
+Показать на карте
+
+Join {}
+Присоединиться: {}
+
+Copy Meeting Link
+Копировать ссылку на встречу
+
+Remove Google Meet
+Удалить Google Meet
+
+{} to {}
+{} - {}
+
+{}, {} to {}, {}
+{}, {} - {}, {}
+
+Where you work
+Где вы работаете
+
+every 2 weeks until june
+every 2 weeks until june
+
+What people who invite you hear
+Что получат те, кто вас приглашает
+
+A few words with your answer
+Пара слов к вашему ответу
+
+Change Place
+Изменить место
+
+Change Notes
+Изменить заметки
+
+Change Time
+Изменить время
+
+Change Repeat
+Изменить повтор
+
+Invite
+Пригласить
+
+Every so many days, weeks, months or years.
+Раз в несколько дней, недель, месяцев или лет.
+
+That isn’t a repeat Datebook knows.
+Datebook не понимает такой повтор.
+
+People get this when their invitation is declined.
+Это получат те, чьё приглашение отклонено.
+
+As the Calendar Has Them
+Как в календаре
+
+No Reminder
+Без напоминания
+
+Custom…
+Другой…
+
+Move to Calendar
+Переместить в календарь
+
+Banana
+Банан
+
+Basil
+Базилик
+
+Blueberry
+Черника
+
+Flamingo
+Фламинго
+
+Grape
+Виноград
+
+Graphite
+Графит
+
+Lavender
+Лаванда
+
+Peacock
+Павлин
+
+Sage
+Шалфей
+
+Tangerine
+Мандарин
+
+Tomato
+Помидор
+
+The Calendar’s Colour
+Цвет календаря
+
+Show as Busy In
+Показывать как «Занято» в
+
+Working Location
+Место работы
+
+Home
+Дом
+
+Office
+Офис
+
+Another Place…
+Другое место…
+
+Change Message…
+Изменить сообщение…
+
+Google Meet
+Google Meet
+
+Shown as Free
+Показывать как «Свободно»
+
+Change Reminder
+Изменить напоминание
+
+Add Google Meet
+Добавить Google Meet
+
+Asked by {}
+От: {}
+
+{n} more
+one: ещё {n}
+few: ещё {n}
+many: ещё {n}
+
+week {}
+неделя {}
+
+{} taken
+занято: {}
+
+This event takes whole days.
+Это событие занимает целые дни.
+
+This is yours alone, without guests.
+Это только для вас, без гостей.
+
+No time in the next {n} weeks suits everyone.
+one: За {n} неделю вперёд нет времени, удобного всем.
+few: За {n} недели вперёд нет времени, удобного всем.
+many: За {n} недель вперёд нет времени, удобного всем.
+
+not shared
+нет доступа
+
+Back to the Event, with This Time
+Выбрать это время и вернуться к событию
+
+Add someone
+Добавить гостя
+
+Everyone else is free
+Все остальные свободны
+
+Everyone is free
+Все свободны
+
+Asking Google…
+Запрос к Google…
+
+No time in these two weeks.
+В эти две недели подходящего времени нет.
+
+Look Further
+Искать дальше
+
+{} More
+Ещё {}
+
+All but one
+Все, кроме одного
+
+You have “{}”
+У вас «{}»
+
+You are busy
+Вы заняты
+
+{} has “{}”
+{}: «{}»
+
+{} is busy
+{}: занято
+
+You don’t work then
+Вы в это время не работаете
+
+{} doesn’t work then
+{} в это время не работает
+
+shares details with you
+показывает вам подробности
+
+shares busy times
+показывает занятое время
+
+doesn’t share busy times
+не показывает занятое время
+
+New Event with {}…
+Новое событие, гость: {}…
+
+New Event with Them…
+Новое событие с ними…
+
+Remove from the List
+Удалить из списка
+
+{}: {}, {}
+{}: {}, {}
+
+{n} accounts
+one: {n} учётная запись
+few: {n} учётные записи
+many: {n} учётных записей
+
+This event isn’t there any more.
+Этого события больше нет.
+
+This event repeats in a way that can’t follow to that day.
+Событие повторяется так, что его нельзя перенести на этот день.
+
+Google didn’t send all guests of this event, so they can’t be changed here.
+Google прислал не всех гостей этого события, поэтому здесь их нельзя изменить.
+
+The disk is full. Nothing was changed.
+Диск заполнен. Ничего не изменено.
+
+Nothing was changed: {}
+Ничего не изменено: {}
+
+Tasks are changed in Tickbox.
+Задачи можно изменить в Tickbox.
+
+Changes are off for this calendar.
+Для этого календаря изменения отключены.
+
+You can only read {}.
+Календарь «{}» доступен только для чтения.
+
+Birthdays come from your contacts.
+Дни рождения берутся из ваших контактов.
+
+Google keeps this event as it is.
+Google не позволяет менять это событие.
+
+Only {} can move this.
+Перенести это может только {}.
+
+Only {} can change this.
+Изменить это может только {}.
+
+Stop Showing as Busy
+Не показывать как «Занято»
+
+Show as Busy
+Показывать как «Занято»
+
+Move Block
+Переместить блок
+
+Not Changed
+Не изменено
+
+“{}” repeats. Which of them do you want to change?
+«{}» повторяется. Какие события изменить?
+
+{n} days were changed by themselves. Those that move along become like the others again.
+one: {n} день был изменён отдельно. Если он сдвинется вместе с остальными, то снова станет таким же.
+few: {n} дня были изменены отдельно. Те, что сдвинутся вместе с остальными, снова станут такими же.
+many: {n} дней были изменены отдельно. Те, что сдвинутся вместе с остальными, снова станут такими же.
+
+{n} later days were changed by themselves. “This and Following” makes them like the others again.
+one: {n} более поздний день был изменён отдельно. «Это и следующие» снова сделает его таким же, как остальные.
+few: {n} более поздних дня были изменены отдельно. «Это и следующие» снова сделает их такими же, как остальные.
+many: {n} более поздних дней были изменены отдельно. «Это и следующие» снова сделает их такими же, как остальные.
+
+All Events
+Все события
+
+This and Following
+Это и следующие
+
+This Event
+Это событие
+
+Repeating Event
+Повторяющееся событие
+
+This event has {n} guests. Tell them that it moves out of {}?
+one: У этого события {n} гость. Сообщить, что оно уходит из календаря «{}»?
+few: У этого события {n} гостя. Сообщить им, что оно уходит из календаря «{}»?
+many: У этого события {n} гостей. Сообщить им, что оно уходит из календаря «{}»?
+
+Move Without Mail
+Переместить без письма
+
+Move and Tell
+Переместить и сообщить
+
+“{}” repeats. Which of them do you want to delete?
+«{}» повторяется. Какие события удалить?
+
+Remove “{}” from your calendar? {} hears that you aren’t coming.
+Удалить «{}» из вашего календаря? {} узнает, что вы не придёте.
+
+Remove “{}” from your calendar?
+Удалить «{}» из вашего календаря?
+
+Delete “{}” and tell {n} guests?
+one: Удалить «{}» и сообщить {n} гостю?
+few: Удалить «{}» и сообщить {n} гостям?
+many: Удалить «{}» и сообщить {n} гостям?
+
+Delete Without Mail
+Удалить без письма
+
+Delete and Tell
+Удалить и сообщить
+
+“{}” repeats. Which of them do you answer?
+«{}» повторяется. На какие события вы отвечаете?
+
+Turn changes on? What you change here then changes at Google too.
+Включить изменения? Тогда всё, что вы меняете здесь, изменится и в Google.
+
+Google says: {}
+Ответ Google: {}
+
+It was changed elsewhere too.
+Это изменили и в другом месте.
+
+“{}” isn’t changed at Google
+«{}»: в Google не изменено
+
+Discard {n} changes?
+one: Отбросить {n} изменение?
+few: Отбросить {n} изменения?
+many: Отбросить {n} изменений?
+
+They were made for an account that left Olo, and never reached Google. Sign in to that account again under Integrations to send them.
+Они сделаны для учётной записи, которой больше нет в Olo, и не дошли до Google. Чтобы отправить их, снова войдите в неё в разделе «Интеграции».
+
+“{}” isn’t made yet.
+«{}»: событие ещё не создано.
+
+Your changes to “{}” aren’t sent yet.
+«{}»: ваши изменения ещё не отправлены.
+
+{n} invitations to answer
+one: Ждут ответа: {n}
+few: Ждут ответа: {n}
+many: Ждут ответа: {n}
+
+Back to the Agenda
+Назад к расписанию
+
+One of a series
+Одно из серии
+
+{} to “{}”
+Ответить «{}» на «{}»
+
+Copy: {}
+Копия: {}
+
+In 5 Minutes
+Через 5 минут
+
+Remind again:
+Напомнить снова:
+
+1 Minute Before
+За 1 минуту
+
+{}, in {}
+{}, до начала {}
+
+{}, now
+{}, сейчас
+
+{}, already begun
+{}, уже началось
+
+{n} reminders while you were away
+one: {n} напоминание, пока вас не было
+few: {n} напоминания, пока вас не было
+many: {n} напоминаний, пока вас не было
+
+Snooze…
+Отложить…
+
+{} invites you: {}
+{} приглашает вас: {}
+
+You’re invited: {}
+Вас приглашают: {}
+
+{}: your answer wasn’t kept
+{}: ваш ответ не сохранён
+
+{n} hours
+one: {n} час
+few: {n} часа
+many: {n} часов
+
+{n} minutes
+one: {n} минута
+few: {n} минуты
+many: {n} минут
+
+in {} min
+через {} мин
+
+since {} min
+уже {} мин
+
+{n} weeks before
+one: За {n} неделю
+few: За {n} недели
+many: За {n} недель
+
+{n} days before
+one: За {n} день
+few: За {n} дня
+many: За {n} дней
+
+{n} hours before
+one: За {n} час
+few: За {n} часа
+many: За {n} часов
+
+{n} minutes before
+one: За {n} минуту
+few: За {n} минуты
+many: За {n} минут
+
+{}, {} to {}
+{}, {} - {}
+
+Overlaps {}, {}
+Пересекается с «{}», {}
+
+Overlaps {} and {}
+Пересекается с «{}» и «{}»
+
+Focus time
+Время для концентрации
+
+Out of office
+Нет на работе
+
+Working location
+Место работы
+
+Task
+Задача
+
+Declines nothing
+Ничего не отклоняет
+
+Declines new invitations
+Отклоняет новые приглашения
+
+Declines new and earlier invitations
+Отклоняет новые и прежние приглашения
+
+I’m out of the office at that time.
+В это время меня нет на работе.
+
+I’ve kept this time free to work by myself.
+Это время отведено для моей самостоятельной работы.
+
+No title
+Без названия
+
+Repeats
+Повторяется
+
+Every {n} days
+one: Раз в {n} день
+few: Каждые {n} дня
+many: Каждые {n} дней
+
+Every {n} weeks
+one: Раз в {n} неделю
+few: Каждые {n} недели
+many: Каждые {n} недель
+
+{} on {}
+{}: {}
+
+Every {n} months
+one: Раз в {n} месяц
+few: Каждые {n} месяца
+many: Каждые {n} месяцев
+
+{} on the {} {}
+{0}: {2}, {1} такой день в месяце
+
+{} on the last day
+{}, в последний день
+
+{} on day {}
+{}, {}-го числа
+
+Every {n} years
+one: Раз в {n} год
+few: Каждые {n} года
+many: Каждые {n} лет
+
+{n} times
+one: {n} раз
+few: {n} раза
+many: {n} раз
+
+first
+первый
+
+second
+второй
+
+third
+третий
+
+fourth
+четвёртый
+
+fifth
+пятый
+
+last
+последний
+
+Open in Tickbox
+Открыть в Tickbox
+
+{} couldn’t be opened.
+Не удалось открыть {}.
+
+Getting its calendars…
+Загрузка календарей…
+
+{n} calendars
+one: {n} календарь
+few: {n} календаря
+many: {n} календарей
+
+The Google Calendar API is off for this account.
+Для этой учётной записи Google Calendar API выключен.
+
+Your Google calendars, side by side
+Все ваши календари Google рядом
+
+Datebook uses the Google accounts you sign in to under Integrations. Sign in there and allow Calendar.
+Datebook использует учётные записи Google, в которые вы вошли в разделе «Интеграции». Войдите там и разрешите доступ к Календарю.
+
+Your Google accounts
+Ваши учётные записи Google
+
+Datebook uses the accounts you signed in to under Integrations. You don’t need to sign in again.
+Datebook использует учётные записи, в которые вы вошли в разделе «Интеграции». Входить ещё раз не нужно.
+
+Turn On… opens Google’s page for that account in your browser. Click Enable there. If Google asks for a project, choose “Olo Desktop”. Datebook checks again when you come back.
+«Включить…» открывает в браузере страницу Google для этой учётной записи. Нажмите там «Включить». Если Google спросит о проекте, выберите «Olo Desktop». Когда вы вернётесь, Datebook проверит снова.
+
+Olo’s Calendar reminds you of these accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
+Календарь Olo тоже напоминает о событиях этих учётных записей, поэтому каждое напоминание приходило бы дважды. Снимите для них флажок «Календарь» в разделе «Интеграции», и напоминать будет только Datebook.
+
+Changes are off. Datebook shows your calendars and changes nothing in them. You can turn this off in the Calendar menu.
+Изменения отключены. Datebook показывает ваши календари и ничего в них не меняет. Отключить «Только чтение» можно в меню «Календарь».
+
+Open Datebook
+Открыть Datebook
+
+Busy
+Занято
+
+Private
+Личное
+
+Join
+Войти
+
+At the start
+В момент начала
+
+At the Start
+В момент начала
+
+The calendar that shows now goes in it.
+В него войдёт календарь, который сейчас показан.
+
+No time in the next week suits everyone.
+На неделю вперёд нет времени, удобного всем.
+
+A working location for whole days repeats by weekday, not by date.
+Место работы на весь день повторяется по дням недели, а не по датам.
+
+{n} yes
+one: да: {n}
+few: да: {n}
+many: да: {n}
+
+{n} maybe
+one: возможно: {n}
+few: возможно: {n}
+many: возможно: {n}
+
+{n} waiting
+one: без ответа: {n}
+few: без ответа: {n}
+many: без ответа: {n}
+
+{n} no
+one: нет: {n}
+few: нет: {n}
+many: нет: {n}
+
+{n} tasks
+one: {n} задача
+few: {n} задачи
+many: {n} задач
+
+Length
+Длительность
+
+{0} to {1}
+{0} - {1}

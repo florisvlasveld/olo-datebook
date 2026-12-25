@@ -1,0 +1,1226 @@
+//! What a person changes, as the queue keeps it: which parts of an event,
+//! what each becomes and what it was. The parts are laid over what Google
+//! last said, so an answer of Google's can never undo one that waits.
+//!
+//! Most parts are fields of Google's event by their own names ("summary",
+//! "location"). Four are put together here:
+//!
+//! - "when": start and end, which change as one.
+//! - "guests": who comes on the list and who goes off it. The others'
+//!   answers stay as Google has them.
+//! - "reply": the person's own answer.
+//! - "meet": the video meeting.
+
+use jiff::{
+    Span, ToSpan as _,
+    civil::{Date, DateTime},
+    tz::TimeZone,
+};
+use olo_calendar::{
+    event::{self, When},
+    ical::Line,
+    rrule::{Freq, Rule, Until, civil_text},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::{
+    Store,
+    book::{as_google, is_past},
+    days::Happening,
+    model::{CalId, Id, Reply, text, when, yes},
+    status,
+    store::Trouble,
+};
+
+/// A deletion waits this long before it goes to Google, so that undo can
+/// take it back without a trace.
+pub const DELETE_WAIT: i64 = 10;
+
+/// Who Google mails about a change. Google's own standard is never used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Mail {
+    All,
+    Nobody,
+}
+
+/// Parts of an event and their values. Null: it goes.
+pub type Parts = Map<String, Value>;
+
+/// Which day of a series an event is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Day {
+    pub series: String,
+    /// When the series has it: Google's `originalStartTime`.
+    pub original: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "kebab-case")]
+pub enum Do {
+    /// A new event, whole, with an ID Datebook chose.
+    Make { event: Value },
+    /// Parts of an event, and what each was.
+    Edit {
+        to: Parts,
+        was: Parts,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        day: Option<Day>,
+        /// Days that were changed by themselves, or taken out, and that
+        /// Google drops when their series ends sooner or moves. Undo has
+        /// them from here.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        lost: Vec<Value>,
+    },
+    Delete {
+        title: String,
+        /// The same for a series that goes: when it comes back, Google puts
+        /// the days back that were taken out.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        lost: Vec<Value>,
+        /// The person's answer, when it is someone else's event. Removing
+        /// it says No, and an answer is what brings it back.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reply: Option<Value>,
+    },
+    /// To another calendar of the same account.
+    Move {
+        to: String,
+        title: String,
+    },
+    /// A calendar's own name or colour in this account's list.
+    List { to: Parts, was: Parts },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Change {
+    pub calendar: CalId,
+    /// Empty for a change of the calendar itself.
+    pub event: String,
+    pub what: Do,
+    /// Who hears of it. None: nobody was asked, because it has no guests.
+    pub mail: Option<Mail>,
+    /// Not sent before then.
+    #[serde(default)]
+    pub after: i64,
+    /// Which other change of the same act has to be done first.
+    #[serde(default)]
+    pub needs: Option<usize>,
+}
+
+/// What one step of the person changes: all of it is undone at once.
+pub type Act = Vec<Change>;
+
+/// How much of a series a change is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Which {
+    This,
+    Following,
+    All,
+}
+
+/// Why a change can't be made.
+#[derive(Debug, Clone, PartialEq)]
+pub enum No {
+    /// It isn't there any more.
+    Gone,
+    /// The series can't follow to that day: its rule names others. Or it
+    /// is someone else's, and only they can end it or split it.
+    Rule,
+    /// Google didn't send all its guests, so its list can't be changed.
+    Guests,
+    /// Changes are off, or off for this calendar.
+    Off,
+    Store(Trouble),
+}
+
+impl From<Trouble> for No {
+    fn from(t: Trouble) -> No {
+        No::Store(t)
+    }
+}
+
+impl std::fmt::Display for No {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            No::Gone => f.write_str("this event isn't there any more"),
+            No::Rule => f.write_str("this event repeats in a way that can't follow to that day"),
+            No::Guests => f.write_str("this event has more guests than Google sends"),
+            No::Off => f.write_str("changes are off"),
+            No::Store(t) => t.fmt(f),
+        }
+    }
+}
+
+/// An ID of our own: 32 of the characters Google allows in one.
+pub fn new_id() -> String {
+    event::new_uid().chars().filter(char::is_ascii_hexdigit).collect()
+}
+
+/// A time as Google writes it.
+pub fn written(w: &When) -> Value {
+    match w {
+        When::Date(d) => json!({ "date": d.to_string() }),
+        When::Floating(t) => written(&When::Zoned(w.moment(&TimeZone::system()).with().time(t.time()).build().unwrap_or_else(|_| w.moment(&TimeZone::UTC)))),
+        When::Zoned(z) => {
+            let mut v = json!({ "dateTime": z.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string() });
+            if let Some(name) = z.time_zone().iana_name() {
+                v["timeZone"] = json!(name);
+            }
+            v
+        }
+    }
+}
+
+/// The part "when".
+pub fn span(start: &When, end: &When) -> Value {
+    json!({ "start": written(start), "end": written(end) })
+}
+
+fn same_time(a: &Value, b: &Value) -> bool {
+    match (when(Some(a), None), when(Some(b), None)) {
+        (Some(When::Zoned(x)), Some(When::Zoned(y))) => x.timestamp() == y.timestamp(),
+        (Some(x), Some(y)) => x == y,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn address(v: &Value) -> String {
+    text(v, "email").to_lowercase()
+}
+
+fn guests(event: &Value) -> impl Iterator<Item = &Value> {
+    event.get("attendees").and_then(Value::as_array).into_iter().flatten()
+}
+
+/// Whether anyone else is invited: people, and not rooms.
+pub fn has_guests(event: &Value) -> bool {
+    guests(event).any(|g| !yes(g, "self") && !yes(g, "resource"))
+}
+
+/// Someone else's event, that the person was invited to.
+pub fn is_theirs(event: &Value) -> bool {
+    event.get("organizer").is_some_and(|o| !yes(o, "self")) && guests(event).any(|g| yes(g, "self"))
+}
+
+/// The person's answer to someone else's event.
+fn answer_to(event: &Value) -> Option<Value> {
+    Some(part(event, "reply")).filter(|r| is_theirs(event) && !r.is_null())
+}
+
+fn list<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    v.get(key).and_then(Value::as_array).into_iter().flatten()
+}
+
+/// Reminders written in one way: Google leaves an empty list out, and
+/// has an order of its own.
+fn plain_reminders(v: &Value) -> Value {
+    if v.is_null() || yes(v, "useDefault") {
+        return json!({ "useDefault": true });
+    }
+    let mut all: Vec<Value> = list(v, "overrides").cloned().collect();
+    all.sort_by_key(|o| (o["minutes"].as_i64(), text(o, "method").to_owned()));
+    json!({ "useDefault": false, "overrides": all })
+}
+
+/// The lines of a series in one order and one writing: Google puts the
+/// days left out before the rule.
+fn plain_lines(v: &Value) -> Vec<String> {
+    let mut all = Vec::new();
+    for text in v.as_array().into_iter().flatten().filter_map(Value::as_str) {
+        match Line::parse(text) {
+            Some(l) if l.name == "RRULE" => {
+                let mut parts: Vec<String> = l.value.split(';').map(str::to_ascii_uppercase).filter(|p| !p.is_empty()).collect();
+                parts.sort();
+                all.push(parts.join(";"));
+            }
+            Some(l) if matches!(&*l.name, "EXDATE" | "RDATE") => all.extend(l.value.split(',').map(|day| match When::read(&Line { value: day.trim().to_owned(), ..l.clone() }) {
+                Some(When::Zoned(z)) => format!("{} {}", l.name, z.timestamp()),
+                _ => format!("{} {day}", l.name),
+            })),
+            _ => all.push(text.to_owned()),
+        }
+    }
+    all.sort();
+    all
+}
+
+/// What a part of an event is now, as an edit says what it was.
+pub fn part(event: &Value, name: &str) -> Value {
+    match name {
+        "when" => json!({ "start": event.get("start"), "end": event.get("end") }),
+        "guests" => json!({}),
+        "reply" => guests(event)
+            .find(|g| yes(g, "self"))
+            .map_or(Value::Null, |g| json!({ "responseStatus": text(g, "responseStatus"), "comment": text(g, "comment") })),
+        "meet" => match event.get("conferenceData") {
+            Some(c) => json!({ "data": c, "link": event.get("hangoutLink") }),
+            None => Value::Null,
+        },
+        "reminders" => plain_reminders(event.get("reminders").unwrap_or(&Value::Null)),
+        "status" => json!(Some(text(event, "status")).filter(|s| !s.is_empty()).unwrap_or("confirmed")),
+        _ => event.get(name).cloned().unwrap_or(Value::Null),
+    }
+}
+
+/// Puts a part into an event.
+pub fn lay(event: &mut Value, name: &str, to: &Value) {
+    let Some(of) = event.as_object_mut() else { return };
+    match name {
+        "when" => {
+            of.insert("start".into(), to["start"].clone());
+            of.insert("end".into(), to["end"].clone());
+        }
+        "guests" => {
+            let gone: Vec<String> = list(to, "remove").map(address).collect();
+            let mut now: Vec<Value> = guests(&Value::Object(of.clone())).filter(|g| !gone.contains(&address(g))).cloned().collect();
+            for g in list(to, "add") {
+                if !now.iter().any(|x| address(x) == address(g)) {
+                    now.push(g.clone());
+                }
+            }
+            of.insert("attendees".into(), Value::Array(now));
+        }
+        "reply" => {
+            for g in of.get_mut("attendees").and_then(Value::as_array_mut).into_iter().flatten().filter(|g| yes(g, "self")) {
+                g["responseStatus"] = to["responseStatus"].clone();
+                match text(to, "comment") {
+                    "" => _ = g.as_object_mut().map(|g| g.remove("comment")),
+                    words => g["comment"] = json!(words),
+                }
+            }
+        }
+        "meet" => {
+            of.remove("conferenceData");
+            of.remove("hangoutLink");
+            if let Some(id) = to.get("new") {
+                of.insert("conferenceData".into(), json!({ "createRequest": { "requestId": id, "conferenceSolutionKey": { "type": "hangoutsMeet" } } }));
+            } else if let Some(data) = to.get("data") {
+                of.insert("conferenceData".into(), data.clone());
+                if let Some(link) = to.get("link").filter(|l| l.is_string()) {
+                    of.insert("hangoutLink".into(), link.clone());
+                }
+            }
+        }
+        _ if to.is_null() => _ = of.remove(name),
+        _ => _ = of.insert(name.to_owned(), to.clone()),
+    }
+}
+
+/// Whether Google's event has the part as it was to become: nothing is
+/// left to send.
+pub fn is_done(event: &Value, name: &str, to: &Value) -> bool {
+    match name {
+        "when" => same_time(&event["start"], &to["start"]) && same_time(&event["end"], &to["end"]),
+        "guests" => {
+            let on = |g: &Value| guests(event).any(|x| address(x) == address(g));
+            list(to, "add").all(on) && !list(to, "remove").any(on)
+        }
+        "meet" => match to.get("new") {
+            Some(_) => event.get("conferenceData").is_some(),
+            None => part(event, name).get("data") == to.get("data"),
+        },
+        "reminders" => part(event, name) == plain_reminders(to),
+        n if status::is_part(n) => status::plain(n, &event[n]) == status::plain(n, to),
+        "recurrence" => plain_lines(&event[name]) == plain_lines(to),
+        _ => part(event, name) == *to,
+    }
+}
+
+/// Whether someone else changed the same part meanwhile. Lists of guests
+/// and answers have no such thing: each person is by themselves.
+pub fn clashes(event: &Value, name: &str, was: &Value, to: &Value) -> bool {
+    match name {
+        "guests" | "reply" | "meet" | "status" => false,
+        "when" => !(same_time(&event["start"], &was["start"]) && same_time(&event["end"], &was["end"])) && !is_done(event, name, to),
+        "reminders" => part(event, name) != plain_reminders(was) && !is_done(event, name, to),
+        "recurrence" => plain_lines(&event[name]) != plain_lines(was) && !is_done(event, name, to),
+        n if status::is_part(n) => status::plain(n, &event[n]) != status::plain(n, was) && !is_done(event, name, to),
+        _ => part(event, name) != *was && !is_done(event, name, to),
+    }
+}
+
+/// What is sent for these parts: the fields of the event with the parts
+/// laid in, and null for what goes.
+pub fn body(event: &Value, parts: &Parts) -> Value {
+    let mut out = Map::new();
+    let field = |k: &str| event.get(k).cloned().unwrap_or(Value::Null);
+    for name in parts.keys() {
+        match name.as_str() {
+            "when" => {
+                // (A day that becomes an hour leaves its date behind, unless
+                // it is told to go.)
+                for k in ["start", "end"] {
+                    let v = field(k);
+                    let of = |f: &str| v.get(f).cloned().unwrap_or(Value::Null);
+                    out.insert(k.into(), json!({ "date": of("date"), "dateTime": of("dateTime"), "timeZone": of("timeZone") }));
+                }
+            }
+            "guests" => _ = out.insert("attendees".into(), field("attendees")),
+            "reply" if yes(event, "attendeesOmitted") => {
+                out.insert("attendeesOmitted".into(), json!(true));
+                out.insert("attendees".into(), guests(event).filter(|g| yes(g, "self")).cloned().collect());
+            }
+            "reply" => _ = out.insert("attendees".into(), field("attendees")),
+            "meet" => _ = out.insert("conferenceData".into(), field("conferenceData")),
+            n if status::is_part(n) => _ = out.insert(name.clone(), status::sent(n, &field(n))),
+            other => _ = out.insert(other.into(), field(other)),
+        }
+    }
+    Value::Object(out)
+}
+
+/// Two changes of a guest list as one.
+pub fn joined(a: &Value, b: &Value) -> Value {
+    let all = |v: &Value, k: &str| list(v, k).cloned().collect::<Vec<_>>();
+    let without = |l: Vec<Value>, of: &[Value]| l.into_iter().filter(|g| !of.iter().any(|x| address(x) == address(g))).collect::<Vec<_>>();
+    let (mut add, mut remove) = (without(all(a, "add"), &all(b, "remove")), without(all(a, "remove"), &all(b, "add")));
+    add.extend(all(b, "add"));
+    remove.extend(all(b, "remove"));
+    json!({ "add": add, "remove": remove })
+}
+
+/// Parts that are the person's alone: nobody else sees them, so nobody
+/// is asked who may hear of it.
+pub fn is_private(name: &str) -> bool {
+    matches!(name, "colorId" | "reminders")
+}
+
+impl Change {
+    pub fn is_edit(&self) -> bool {
+        matches!(self.what, Do::Edit { .. })
+    }
+
+    /// The series the event is a day of.
+    pub fn series(&self) -> Option<&str> {
+        match &self.what {
+            Do::Edit { day: Some(d), .. } => Some(&d.series),
+            _ => None,
+        }
+    }
+
+    /// Whether it is the person's answer, and nothing else.
+    pub(crate) fn answers(&self) -> bool {
+        matches!(&self.what, Do::Edit { to, .. } if to.len() == 1 && to.contains_key("reply"))
+    }
+
+    /// The change that takes this one back, once Google has it.
+    pub fn inverse(&self) -> Change {
+        let (mut calendar, mut event) = (self.calendar.clone(), self.event.clone());
+        let what = match &self.what {
+            Do::Make { event: e } => {
+                event = text(e, "id").to_owned();
+                gone(text(e, "summary"))
+            }
+            // (Google keeps a deleted event for a while, and it comes back
+            // when it is said to be confirmed.)
+            Do::Delete { reply, .. } => {
+                let (mut to, mut was) = (one("status", json!("confirmed")), one("status", json!("cancelled")));
+                if let Some(r) = reply {
+                    to.insert("reply".into(), r.clone());
+                    was.insert("reply".into(), json!({ "responseStatus": "declined", "comment": "" }));
+                }
+                Do::Edit { to, was, day: None, lost: Vec::new() }
+            }
+            Do::Edit { to, was, day, .. } => {
+                let mut back = was.clone();
+                if let Some(g) = to.get("guests") {
+                    back.insert("guests".into(), json!({ "add": g.get("remove"), "remove": g.get("add") }));
+                }
+                let mut from = to.clone();
+                if from.contains_key("guests") {
+                    from.insert("guests".into(), json!({}));
+                }
+                Do::Edit { to: back, was: from, day: day.clone(), lost: Vec::new() }
+            }
+            Do::Move { to, title } => {
+                calendar = CalId { account: calendar.account.clone(), id: to.as_str().into() };
+                Do::Move { to: self.calendar.id.to_string(), title: title.clone() }
+            }
+            Do::List { to, was } => Do::List { to: was.clone(), was: to.clone() },
+        };
+        Change { calendar, event, what, mail: self.mail, after: 0, needs: None }
+    }
+}
+
+/// The days that go with a change of their series.
+pub(crate) fn lost(c: &Change) -> &[Value] {
+    match &c.what {
+        Do::Edit { lost, .. } | Do::Delete { lost, .. } => lost,
+        _ => &[],
+    }
+}
+
+/// The changes that make those days as they were, once the series is.
+/// They don't say what each part was: Google can have the day as an
+/// ordinary one again, and that is no change by anyone else.
+pub(crate) fn found_again(c: &Change) -> Vec<Change> {
+    const OWN: [&str; 9] = ["status", "when", "summary", "location", "description", "colorId", "reminders", "transparency", "visibility"];
+    let again = |v: &Value| {
+        let parts = match text(v, "status") {
+            "cancelled" => &OWN[..1],
+            // (Of someone else's event only this is the person's.)
+            _ if is_theirs(v) => &["status", "reply", "colorId", "reminders"],
+            _ => &OWN[..],
+        };
+        let to: Parts = parts.iter().map(|k| ((*k).to_owned(), part(v, k))).collect();
+        let day = Day { series: text(v, "recurringEventId").to_owned(), original: v["originalStartTime"].clone() };
+        Change { event: text(v, "id").to_owned(), what: Do::Edit { was: Parts::new(), to, day: Some(day), lost: Vec::new() }, after: 0, needs: None, ..c.clone() }
+    };
+    lost(c).iter().map(again).collect()
+}
+
+fn one(name: &str, value: Value) -> Parts {
+    Parts::from_iter([(name.to_owned(), value)])
+}
+
+// Series.
+
+/// The ID Google gives to a day of a series.
+pub fn day_id(series: &str, original: &When) -> String {
+    match original {
+        When::Zoned(z) => format!("{series}_{}Z", civil_text(z.with_time_zone(TimeZone::UTC).datetime(), false)),
+        other => format!("{series}_{}", civil_text(other.local(), true)),
+    }
+}
+
+/// A day of a series as an event of its own, as Google would send it.
+pub fn day_of(series: &Value, original: &Value) -> Value {
+    let mut v = series.clone();
+    let Some(at) = when(Some(original), when_zone(series).as_ref()) else { return v };
+    let (Some(start), Some(end)) = (when(series.get("start"), None), when(series.get("end"), None)) else { return v };
+    let id = day_id(text(series, "id"), &at);
+    if let Some(o) = v.as_object_mut() {
+        for k in ["recurrence", "etag", "sequence"] {
+            o.remove(k);
+        }
+    }
+    v["recurringEventId"] = json!(text(series, "id"));
+    v["id"] = json!(id);
+    v["originalStartTime"] = original.clone();
+    lay(&mut v, "when", &span(&at, &after(&at, &start, &end)));
+    v
+}
+
+fn when_zone(event: &Value) -> Option<TimeZone> {
+    event.pointer("/start/timeZone").and_then(Value::as_str).and_then(event::zone)
+}
+
+/// The end of an event that starts `at` and lasts from `start` to `end`.
+pub fn after(at: &When, start: &When, end: &When) -> When {
+    match (at, start, end) {
+        (When::Zoned(z), When::Zoned(a), When::Zoned(b)) => {
+            let long = b.timestamp().as_second() - a.timestamp().as_second();
+            let there = z.saturating_add(Span::new().seconds(long));
+            // (Its end can be on another clock: a flight.)
+            When::Zoned(if b.time_zone() == a.time_zone() { there } else { there.with_time_zone(b.time_zone().clone()) })
+        }
+        _ => at.at(at.local().saturating_add(end.local().since(start.local()).unwrap_or_default())),
+    }
+}
+
+/// An event as the person points at it: which one, and which day of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spot {
+    pub calendar: CalId,
+    pub id: Id,
+    /// For a day of a series: the series, and when that has it.
+    pub day: Option<(Id, When)>,
+}
+
+impl Spot {
+    pub fn of(h: &Happening) -> Spot {
+        let e = &h.event;
+        let day = match (&e.series, &e.original) {
+            (Some(s), Some(o)) => Some((s.clone(), o.clone())),
+            _ if !e.repeat.is_empty() => Some((
+                e.id.clone(),
+                match &e.start {
+                    When::Zoned(z) => When::Zoned(h.start.with_time_zone(z.time_zone().clone())),
+                    other => other.at(h.start.datetime()),
+                },
+            )),
+            _ => None,
+        };
+        let id = match &day {
+            Some((series, original)) if e.series.is_none() => day_id(series, original).into(),
+            _ => e.id.clone(),
+        };
+        Spot { calendar: e.calendar.clone(), id, day }
+    }
+
+    /// The event as it is now: that day of it, for a series.
+    pub fn read(&self, store: &Store) -> Result<Value, No> {
+        if let Some(v) = store.event(&self.calendar, &self.id)? {
+            return Ok(v);
+        }
+        let (_, series, original) = self.series(store)?.ok_or(No::Gone)?;
+        Ok(day_of(&series, &written(&original)))
+    }
+
+    /// The series it is a day of, if that is here: someone can be invited
+    /// to one day alone.
+    pub(crate) fn series(&self, store: &Store) -> Result<Option<(Id, Value, When)>, No> {
+        let Some((id, original)) = &self.day else { return Ok(None) };
+        Ok(store.event(&self.calendar, id)?.filter(|v| text(v, "status") != "cancelled").map(|v| (id.clone(), v, original.clone())))
+    }
+
+    /// Whether the person has to say how much of the series they mean.
+    pub fn asks(&self, store: &Store) -> bool {
+        matches!(self.series(store), Ok(Some(_)))
+    }
+}
+
+/// The value of a series's rule, and the other lines as they are.
+fn rule_of(series: &Value) -> (Option<String>, Vec<String>) {
+    let (mut rule, mut rest) = (None, Vec::new());
+    for l in list(series, "recurrence").filter_map(Value::as_str) {
+        match Line::parse(l).filter(|p| p.name == "RRULE") {
+            Some(p) if rule.is_none() => rule = Some(p.value),
+            _ => rest.push(l.to_owned()),
+        }
+    }
+    (rule, rest)
+}
+
+/// The rule with an UNTIL, whatever other parts it has.
+fn ending(rule: &str, until: &str) -> String {
+    let mut parts: Vec<&str> = rule.split(';').filter(|p| !matches!(p.split('=').next().map(str::to_ascii_uppercase).as_deref(), Some("UNTIL" | "COUNT") | None) && !p.is_empty()).collect();
+    let last = format!("UNTIL={until}");
+    parts.push(&last);
+    parts.join(";")
+}
+
+/// The rule for a series that moves from one day to another.
+fn follow(rule: &Rule, from: Date, to: Date) -> Option<Rule> {
+    let mut r = rule.clone();
+    let days = to.since(from).ok()?.get_days();
+    if days == 0 {
+        return Some(r);
+    }
+    if !r.by_set_pos.is_empty() {
+        return None;
+    }
+    let nth = |old: Option<i8>| match old {
+        Some(-1) if to.day() > to.days_in_month() - 7 => Some(-1),
+        Some(n) if n > 0 => Some((to.day() - 1) / 7 + 1),
+        _ => None,
+    };
+    match r.freq {
+        Freq::Daily if r.by_day.is_empty() && r.by_month_day.is_empty() && r.by_month.is_empty() => {}
+        Freq::Weekly if r.by_month_day.is_empty() && r.by_month.is_empty() => {
+            for d in &mut r.by_day {
+                d.1 = d.1.wrapping_add(i64::from(days));
+            }
+        }
+        Freq::Monthly if r.by_month.is_empty() => match (r.by_day.as_slice(), r.by_month_day.as_slice()) {
+            ([], []) => {}
+            ([], [d]) if *d == from.day() => r.by_month_day = vec![to.day()],
+            ([(n, wd)], []) if *wd == from.weekday() => r.by_day = vec![(Some(nth(*n)?), to.weekday())],
+            _ => return None,
+        },
+        Freq::Yearly if r.by_day.is_empty() => {
+            match r.by_month.as_slice() {
+                [] => {}
+                [m] if *m == from.month() => r.by_month = vec![to.month()],
+                _ => return None,
+            }
+            match r.by_month_day.as_slice() {
+                [] => {}
+                [d] if *d == from.day() => r.by_month_day = vec![to.day()],
+                _ => return None,
+            }
+        }
+        _ => return None,
+    }
+    Some(r)
+}
+
+/// A series that moves along with one of its days: new start and end of
+/// the series, and its lines.
+fn moved(series: &Value, original: &When, to: &Value) -> Result<(Value, Vec<String>), No> {
+    let home = when_zone(series);
+    let first = when(series.get("start"), home.as_ref()).ok_or(No::Gone)?;
+    let (start, end) = (when(to.get("start"), home.as_ref()).ok_or(No::Gone)?, when(to.get("end"), home.as_ref()).ok_or(No::Gone)?);
+    let days = start.local().date().since(original.local().date()).map_err(|_| No::Rule)?.get_days();
+    // Its first day moves by as many days, to the same time of the day.
+    let day = first.local().date().saturating_add(i64::from(days).days());
+    let new = start.at(day.to_datetime(start.local().time()));
+    let when_new = span(&new, &after(&new, &start, &end));
+    let (rule, rest) = rule_of(series);
+    let shifted = |at: DateTime| -> DateTime {
+        let to = at.date().saturating_add(i64::from(days).days());
+        // (A line for the old time of the day is for the new one.)
+        if at.time() == first.local().time() { to.to_datetime(start.local().time()) } else { to.to_datetime(at.time()) }
+    };
+    let mut lines = Vec::new();
+    if let Some(text) = rule {
+        let read = Rule::parse(&text);
+        let mut r = match &read {
+            Some(r) => follow(r, original.local().date(), start.local().date()).ok_or(No::Rule)?,
+            // A rule we can't work out stays as it is while its days do.
+            None if days == 0 && first.is_date() == new.is_date() => {
+                lines.push(format!("RRULE:{text}"));
+                lines.extend(rest);
+                return Ok((when_new, lines));
+            }
+            None => return Err(No::Rule),
+        };
+        r.until = match (r.until, &new) {
+            (None, _) => None,
+            (Some(Until::Date(d)), When::Date(_)) => Some(Until::Date(d.saturating_add(i64::from(days).days()))),
+            (Some(u), _) => {
+                let last = match u {
+                    Until::Date(d) => d.at(23, 59, 59, 0),
+                    Until::Local(t) => t,
+                    Until::Instant(s) => jiff::Timestamp::from_second(s).map(|t| t.to_zoned(home.clone().unwrap_or(TimeZone::UTC)).datetime()).unwrap_or(DateTime::MAX),
+                };
+                // (The whole of its last day: the time of the day can move
+                // past the old limit. A limit before that time is for the
+                // day before: "this and following" ends a series so.)
+                let last = if last.time() < first.local().time() { last.saturating_sub(1.day()) } else { last };
+                let last = last.date().saturating_add(i64::from(days).days());
+                Some(match &new {
+                    When::Date(_) => Until::Date(last),
+                    other => Until::Instant(other.at(last.at(23, 59, 59, 0)).moment(&TimeZone::UTC).timestamp().as_second()),
+                })
+            }
+        };
+        lines.push(format!("RRULE:{}", r.write()));
+    }
+    for l in rest {
+        let times = Line::parse(&l).filter(|p| matches!(p.name.as_str(), "EXDATE" | "RDATE")).map(|p| {
+            let read: Vec<When> = p.value.split(',').filter_map(|v| When::read(&Line { value: v.trim().to_owned(), ..p.clone() })).collect();
+            read.iter().map(|w| new.at(shifted(match (w, &first) { (When::Zoned(z), When::Zoned(f)) => z.with_time_zone(f.time_zone().clone()).datetime(), _ => w.local() })).line(&p.name).write().trim_end().to_owned()).collect::<Vec<_>>()
+        });
+        match times {
+            Some(t) => lines.extend(t),
+            None => lines.push(l),
+        }
+    }
+    Ok((when_new, lines))
+}
+
+/// How many times a series happens before `original`.
+fn before(series: &Value, rule: &Rule, original: &When) -> u32 {
+    let Some(first) = when(series.get("start"), when_zone(series).as_ref()) else { return 0 };
+    let (start, stop) = (first.local(), original.local());
+    rule.starts(start, |_| false).take_while(|t| *t < stop).count() as u32
+}
+
+/// The series that ends before `original`.
+fn cut(series: &Value, original: &When) -> Vec<String> {
+    let (rule, rest) = rule_of(series);
+    let until = match original {
+        When::Zoned(z) => format!("{}Z", civil_text(z.with_time_zone(TimeZone::UTC).datetime().saturating_sub(1.second()), false)),
+        other => civil_text(other.local().saturating_sub(1.day()), true),
+    };
+    let mut lines: Vec<String> = rule.iter().map(|r| format!("RRULE:{}", ending(r, &until))).collect();
+    lines.extend(rest);
+    lines
+}
+
+/// When a series has a day that was changed by itself.
+fn original_of(day: &Value, series: &Value) -> Option<When> {
+    when(day.get("originalStartTime"), when_zone(series).as_ref())
+}
+
+/// Whether a series has a day at this time. Google keeps what was changed
+/// about one day for as long as this is so, and drops it otherwise.
+pub(crate) fn has_day(series: &Value, original: &When) -> bool {
+    let Some(first) = when(series.get("start"), when_zone(series).as_ref()) else { return false };
+    let at = match (&first, original) {
+        (When::Zoned(f), When::Zoned(o)) => o.with_time_zone(f.time_zone().clone()).datetime(),
+        (When::Zoned(_), _) | (_, When::Zoned(_)) => return false,
+        _ => original.local(),
+    };
+    match rule_of(series).0.map(|text| Rule::parse(&text)) {
+        None => at == first.local(),
+        // (One we can't work out: it stays as it is, and so do its days.)
+        Some(None) => true,
+        Some(Some(r)) => {
+            let r = as_google(r, &first);
+            !is_past(&r, original) && r.starts_from(first.local(), at, |t| t > at).any(|t| t == at)
+        }
+    }
+}
+
+/// The days of a series that aren't as the series has them, without what
+/// Google dropped before: changed ones, and those taken out.
+pub(crate) fn own_days(store: &Store, cal: &CalId, series: &Value) -> Result<Vec<Value>, No> {
+    let live = |v: &Value| text(v, "status") != "cancelled" || original_of(v, series).is_some_and(|o| has_day(series, &o));
+    Ok(store.days_of(cal, text(series, "id"))?.into_iter().filter(live).collect())
+}
+
+/// Lines that keep days out of a series that moves, or of a new one. Each
+/// is at its time in the series as it is before that.
+pub(crate) fn kept_out<'a>(series: &Value, days: impl Iterator<Item = &'a Value>) -> Vec<String> {
+    let home = when_zone(series);
+    let days = days.filter(|v| text(v, "status") == "cancelled").filter_map(|v| original_of(v, series));
+    days.map(|o| match (o, &home) {
+        (When::Zoned(z), Some(home)) => When::Zoned(z.with_time_zone(home.clone())),
+        (o, _) => o,
+    })
+    .map(|o| o.line("EXDATE").write().trim_end().to_owned())
+    .collect()
+}
+
+pub(crate) fn with_lines(series: &Value, lines: Vec<String>) -> Value {
+    let mut v = series.clone();
+    if let Some(all) = v.get_mut("recurrence").and_then(Value::as_array_mut) {
+        all.extend(lines.into_iter().map(Value::String));
+    }
+    v
+}
+
+/// The change that leaves one day out of a series, by a line of its own.
+fn without(cal: &CalId, series: &Value, original: &When) -> Change {
+    let line = original.line("EXDATE").write().trim_end().to_owned();
+    edit(cal, series, one("recurrence", with_lines(series, vec![line])["recurrence"].clone()), None, None)
+}
+
+/// The change that ends a series before `original`.
+fn cutting(store: &Store, cal: &CalId, series: &Value, original: &When, mail: Option<Mail>) -> Result<Change, No> {
+    let mut c = edit(cal, series, one("recurrence", json!(cut(series, original))), None, mail);
+    let from = original.moment(&TimeZone::UTC);
+    let after = |v: &Value| original_of(v, series).is_some_and(|o| o.moment(&TimeZone::UTC) >= from);
+    if let Do::Edit { lost, .. } = &mut c.what {
+        *lost = own_days(store, cal, series)?.into_iter().filter(after).collect();
+    }
+    Ok(c)
+}
+
+/// An event's JSON for making it anew: without what only Google writes.
+pub fn anew(event: &Value) -> Value {
+    let mut v = event.clone();
+    if let Some(o) = v.as_object_mut() {
+        for k in ["etag", "iCalUID", "htmlLink", "created", "updated", "creator", "organizer", "sequence", "kind", "recurringEventId", "originalStartTime", "privateCopy", "locked", "attendeesOmitted"] {
+            o.remove(k);
+        }
+    }
+    v["id"] = json!(new_id());
+    v["status"] = json!("confirmed");
+    v
+}
+
+/// The same with a Meet of its own, if it had one: Google warns against
+/// two events with one meeting.
+fn own_meet(v: &mut Value) {
+    if part(v, "meet").pointer("/data/conferenceSolution/key/type").and_then(Value::as_str) == Some("hangoutsMeet") || v.get("hangoutLink").is_some() {
+        lay(v, "meet", &json!({ "new": new_id() }));
+    } else {
+        lay(v, "meet", &Value::Null);
+    }
+}
+
+/// The deletion of an event of the person's own, of which nothing else goes.
+fn gone(title: &str) -> Do {
+    Do::Delete { title: title.to_owned(), lost: Vec::new(), reply: None }
+}
+
+fn change(calendar: &CalId, event: &str, what: Do, mail: Option<Mail>) -> Change {
+    Change { calendar: calendar.clone(), event: event.to_owned(), what, mail, after: 0, needs: None }
+}
+
+pub(crate) fn edit(calendar: &CalId, now: &Value, to: Parts, day: Option<Day>, mail: Option<Mail>) -> Change {
+    let was = to.keys().map(|k| (k.clone(), part(now, k))).collect();
+    change(calendar, text(now, "id"), Do::Edit { to, was, day, lost: Vec::new() }, mail)
+}
+
+/// The change of some parts. Those that are as they were are left out,
+/// and nothing at all is an empty act.
+pub fn alter(store: &Store, spot: &Spot, mut to: Parts, which: Which, mail: Option<Mail>) -> Result<Act, No> {
+    let now = spot.read(store)?;
+    to.retain(|k, v| !is_done(&now, k, v));
+    if to.contains_key("guests") && yes(&now, "attendeesOmitted") {
+        return Err(No::Guests);
+    }
+    if to.is_empty() {
+        return Ok(Vec::new());
+    }
+    status::along(&now, &mut to);
+    let cal = &spot.calendar;
+    let Some((_, series, original)) = spot.series(store)? else {
+        if status::is_another(&now, &to, false).ok_or(No::Rule)? {
+            let mut new = anew(&now);
+            to.iter().for_each(|(k, v)| lay(&mut new, k, v));
+            return Ok(instead(cal, new, change(cal, &spot.id, gone(text(&now, "summary")), None)));
+        }
+        return Ok(vec![edit(cal, &now, to, None, mail)]);
+    };
+    let first = when(series.get("start"), when_zone(&series).as_ref()).ok_or(No::Gone)?;
+    match which {
+        Which::This => {
+            let day = Day { series: text(&series, "id").to_owned(), original: written(&original) };
+            to.remove("recurrence");
+            if status::is_another(&now, &to, true).ok_or(No::Rule)? {
+                let mut new = anew(&now);
+                to.iter().for_each(|(k, v)| lay(&mut new, k, v));
+                let old = if status::is_whole_place(&series) { without(cal, &series, &original) } else { edit(cal, &now, one("status", json!("cancelled")), Some(day), None) };
+                return Ok(instead(cal, new, old));
+            }
+            Ok(if to.is_empty() { Vec::new() } else { vec![edit(cal, &now, to, Some(day), mail)] })
+        }
+        Which::Following if !event::same(&first, &original, &TimeZone::UTC) => {
+            if is_theirs(&series) {
+                return Err(No::Rule);
+            }
+            let mut old = cutting(store, cal, &series, &original, mail)?;
+            // (What was taken out stays out of the new one.)
+            let mut new = anew(&with_lines(&series, kept_out(&series, lost(&old).iter())));
+            for g in new.get_mut("attendees").and_then(Value::as_array_mut).into_iter().flatten().filter(|g| !yes(g, "self") && !yes(g, "organizer")) {
+                g["responseStatus"] = json!("needsAction");
+                _ = g.as_object_mut().map(|g| g.remove("comment"));
+            }
+            own_meet(&mut new);
+            let end = when(series.get("end"), None).ok_or(No::Gone)?;
+            lay(&mut new, "when", &span(&original, &after(&original, &first, &end)));
+            // What is left of a number of times.
+            let (rule, rest) = rule_of(&new);
+            if let Some(mut r) = rule.as_deref().and_then(Rule::parse)
+                && let Some(n) = r.count
+            {
+                r.count = Some(n.saturating_sub(before(&series, &r, &original)).max(1));
+                let mut lines = vec![format!("RRULE:{}", r.write())];
+                lines.extend(rest);
+                new["recurrence"] = json!(lines);
+            }
+            if let Some(at) = to.get("when").cloned() {
+                let (when_new, lines) = moved(&new, &original, &at)?;
+                lay(&mut new, "when", &when_new);
+                new["recurrence"] = json!(lines);
+            }
+            for (k, v) in to.iter().filter(|(k, _)| *k != "when") {
+                lay(&mut new, k, v);
+            }
+            let id = text(&new, "id").to_owned();
+            // (First the new one: a crash halfway leaves a day double, and
+            // never lost.)
+            old.needs = Some(0);
+            Ok(vec![change(cal, &id, Do::Make { event: new }, mail), old])
+        }
+        _ => {
+            let own = if ["when", "recurrence"].iter().any(|k| to.contains_key(*k)) { own_days(store, cal, &series)? } else { Vec::new() };
+            let stays = |v: &Value, in_: &Value| original_of(v, &series).is_some_and(|o| has_day(in_, &o));
+            let with = |to: &Parts| {
+                let mut v = series.clone();
+                to.iter().for_each(|(k, x)| lay(&mut v, k, x));
+                v
+            };
+            if let Some(at) = to.get("when").cloned() {
+                let (when_new, mut lines) = moved(&series, &original, &at)?;
+                to.insert("when".into(), when_new);
+                if !to.contains_key("recurrence") {
+                    to.insert("recurrence".into(), json!(lines));
+                    // Google puts a day that was taken out back when the
+                    // series leaves its time. At the new one it stays out.
+                    let new = with(&to);
+                    let out = kept_out(&series, own.iter().filter(|v| !stays(v, &new)));
+                    if !out.is_empty() {
+                        lines = moved(&with_lines(&series, out), &original, &at)?.1;
+                        to.insert("recurrence".into(), json!(lines));
+                    }
+                }
+            }
+            let answers = answered(store, cal, &series, to.get("reply"), mail)?;
+            to.retain(|k, v| !is_done(&series, k, v));
+            if to.is_empty() {
+                return Ok(answers);
+            }
+            let new = with(&to);
+            if status::is_another(&series, &to, false).ok_or(No::Rule)? {
+                return Ok(instead(cal, anew(&new), change(cal, text(&series, "id"), Do::Delete { title: text(&series, "summary").to_owned(), lost: own_days(store, cal, &series)?, reply: None }, None)));
+            }
+            let mut c = edit(cal, &series, to, None, mail);
+            if let Do::Edit { lost, .. } = &mut c.what {
+                *lost = own.into_iter().filter(|v| !stays(v, &new)).collect();
+            }
+            let mut act = vec![c];
+            act.extend(answers.into_iter().map(|a| Change { needs: Some(0), ..a }));
+            Ok(act)
+        }
+    }
+}
+
+/// An answer for a whole series, for the days that have one of their own.
+/// Google does the same with them, and then nothing is left to send. Undo
+/// has here what each was. (What is over stays as it was answered.)
+fn answered(store: &Store, cal: &CalId, series: &Value, to: Option<&Value>, mail: Option<Mail>) -> Result<Act, No> {
+    let Some(to) = to else { return Ok(Vec::new()) };
+    let now = crate::clock::seconds();
+    let comes = |v: &Value| text(v, "status") != "cancelled" && when(v.get("start"), None).is_some_and(|s| s.moment(&TimeZone::UTC).timestamp().as_second() > now);
+    let day = |v: &Value| Day { series: text(series, "id").to_owned(), original: v["originalStartTime"].clone() };
+    let days = own_days(store, cal, series)?.into_iter().filter(|v| comes(v) && !part(v, "reply").is_null() && !is_done(v, "reply", to));
+    Ok(days.map(|v| edit(cal, &v, one("reply", to.clone()), Some(day(&v)), mail)).collect())
+}
+
+/// A new event in the place of one that Google doesn't change so. (First
+/// the new one: a crash halfway leaves a day double, and never lost.)
+fn instead(cal: &CalId, new: Value, mut old: Change) -> Act {
+    let mut all = make(cal, new, None);
+    old.needs = Some(0);
+    all.push(old);
+    all
+}
+
+/// Takes an event away, or a part of its series.
+pub fn delete(store: &Store, spot: &Spot, which: Which, mail: Option<Mail>, now: i64) -> Result<Act, No> {
+    let event = spot.read(store)?;
+    let cal = &spot.calendar;
+    let whole = |v: &Value, lost: Vec<Value>| change(cal, text(v, "id"), Do::Delete { title: text(v, "summary").to_owned(), lost, reply: answer_to(v) }, mail);
+    let mut c = match spot.series(store)? {
+        None => whole(&event, Vec::new()),
+        Some((_, series, original)) => {
+            let first = when(series.get("start"), when_zone(&series).as_ref()).ok_or(No::Gone)?;
+            match which {
+                Which::This if status::is_whole_place(&series) => without(cal, &series, &original),
+                Which::This => {
+                    let day = Day { series: text(&series, "id").to_owned(), original: written(&original) };
+                    let mut c = edit(cal, &event, one("status", json!("cancelled")), Some(day), mail);
+                    if let (Do::Edit { was, .. }, Some(r)) = (&mut c.what, answer_to(&event)) {
+                        was.insert("reply".into(), r);
+                    }
+                    c
+                }
+                Which::Following if !event::same(&first, &original, &TimeZone::UTC) => {
+                    if is_theirs(&series) {
+                        return Err(No::Rule);
+                    }
+                    cutting(store, cal, &series, &original, mail)?
+                }
+                _ => whole(&series, own_days(store, cal, &series)?),
+            }
+        }
+    };
+    c.after = now + DELETE_WAIT;
+    Ok(vec![c])
+}
+
+/// The same event once more at another time. It has no guests, so that a
+/// copy never mails anyone.
+pub fn copy(store: &Store, spot: &Spot, at: Option<Value>, into: &CalId) -> Result<Act, No> {
+    let mut new = anew(&spot.read(store)?);
+    if let Some(o) = new.as_object_mut() {
+        o.remove("attendees");
+        o.remove("recurrence");
+        // (Focus time and the like are for an account's own calendar. In
+        // another one, and a birthday anywhere, it becomes an event.)
+        if into.id != into.account || o.get("eventType").and_then(Value::as_str) == Some("birthday") {
+            o.remove("eventType");
+            for k in ["focusTimeProperties", "outOfOfficeProperties", "workingLocationProperties", "birthdayProperties"] {
+                o.remove(k);
+            }
+        }
+    }
+    own_meet(&mut new);
+    crate::busy::plain(&mut new);
+    if let Some(at) = at {
+        lay(&mut new, "when", &at);
+    }
+    let id = text(&new, "id").to_owned();
+    Ok(vec![change(into, &id, Do::Make { event: new }, None)])
+}
+
+/// To another calendar: a series as a whole. In another account it is
+/// made there first and then taken away here, and that isn't for one
+/// with guests: they would get a cancellation.
+pub fn transfer(store: &Store, spot: &Spot, to: &CalId, mail: Option<Mail>) -> Result<Act, No> {
+    let cal = &spot.calendar;
+    let event = match spot.series(store)? {
+        Some((_, series, _)) => series,
+        None => spot.read(store)?,
+    };
+    let (id, title) = (text(&event, "id").to_owned(), text(&event, "summary").to_owned());
+    if *cal == *to {
+        return Ok(Vec::new());
+    }
+    if cal.account == to.account {
+        return Ok(vec![change(cal, &id, Do::Move { to: to.id.to_string(), title }, mail)]);
+    }
+    if has_guests(&event) {
+        return Err(No::Guests);
+    }
+    let mut new = anew(&event);
+    new.as_object_mut().map(|o| o.remove("attendees"));
+    own_meet(&mut new);
+    let made = text(&new, "id").to_owned();
+    Ok(vec![change(to, &made, Do::Make { event: new }, None), Change { needs: Some(0), ..change(cal, &id, gone(&title), None) }])
+}
+
+/// The person's answer. The organiser hears of it.
+pub fn reply(store: &Store, spot: &Spot, answer: Reply, words: &str, which: Which) -> Result<Act, No> {
+    let status = match answer {
+        Reply::Yes => "accepted",
+        Reply::Maybe => "tentative",
+        Reply::No => "declined",
+        Reply::Waiting => "needsAction",
+    };
+    // (An answer for the days from here on would split the organiser's
+    // series, so it is for this day or for all.)
+    let which = if which == Which::Following { Which::All } else { which };
+    alter(store, spot, one("reply", json!({ "responseStatus": status, "comment": words.trim() })), which, Some(Mail::All))
+}
+
+/// A calendar's own name or colour, for this account alone.
+pub fn list_entry(store: &Store, id: &CalId, to: Parts) -> Result<Act, No> {
+    let now = store.calendar_json(id)?.ok_or(No::Gone)?;
+    let was = to.keys().map(|k| (k.clone(), now.get(k).cloned().unwrap_or(Value::Null))).collect();
+    Ok(vec![change(id, "", Do::List { to, was }, None)])
+}
+
+/// A new event, as New Event and `--add` fill it in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Draft {
+    pub calendar: CalId,
+    pub title: String,
+    pub start: When,
+    pub end: When,
+    pub place: String,
+    pub notes: String,
+    /// Address, and the name if it is known.
+    pub guests: Vec<(String, String)>,
+    /// None: as the calendar has it.
+    pub reminders: Option<Vec<i64>>,
+    /// An RRULE's value.
+    pub repeat: Option<String>,
+    pub meet: bool,
+}
+
+impl Draft {
+    pub fn new(calendar: CalId, start: When, end: When) -> Draft {
+        Draft { calendar, title: String::new(), start, end, place: String::new(), notes: String::new(), guests: Vec::new(), reminders: None, repeat: None, meet: false }
+    }
+
+    /// The new event as Google writes one.
+    pub fn event(&self) -> Value {
+        let mut v = json!({ "id": new_id(), "status": "confirmed", "summary": self.title.trim(), "start": written(&self.start), "end": written(&self.end), "eventType": "default",
+            "reminders": reminders(self.reminders.as_deref()) });
+        for (k, words) in [("location", &self.place), ("description", &self.notes)] {
+            if !words.trim().is_empty() {
+                v[k] = json!(words.trim());
+            }
+        }
+        // (As Google's own calendar has it: whole days are free time.)
+        if matches!(self.start, When::Date(_)) {
+            v["transparency"] = json!("transparent");
+        }
+        if let Some(r) = &self.repeat {
+            v["recurrence"] = json!([format!("RRULE:{r}")]);
+        }
+        if self.meet {
+            lay(&mut v, "meet", &json!({ "new": new_id() }));
+        }
+        if !self.guests.is_empty() {
+            v["attendees"] = self.guests.iter().map(|(a, n)| guest(a, n)).collect();
+        }
+        v
+    }
+
+    /// `mail` only counts when there are guests.
+    pub fn act(&self, mail: Option<Mail>) -> Act {
+        make(&self.calendar, self.event(), mail)
+    }
+}
+
+/// A new event in a calendar. The person who invites others is on the
+/// list themselves, as Google has it.
+pub fn make(calendar: &CalId, event: Value, mail: Option<Mail>) -> Act {
+    let all = status::apart(&event).unwrap_or_else(|| vec![event]);
+    all.into_iter().map(|e| make_one(calendar, e, mail)).collect()
+}
+
+fn make_one(calendar: &CalId, mut event: Value, mail: Option<Mail>) -> Change {
+    let others = has_guests(&event);
+    event["organizer"] = json!({ "email": &*calendar.id, "self": true });
+    if let Some(of) = event.as_object_mut() {
+        let mut all: Vec<Value> = of.remove("attendees").and_then(|a| a.as_array().cloned()).unwrap_or_default();
+        all.retain(|g| !yes(g, "self"));
+        if others && calendar.id == calendar.account {
+            all.insert(0, json!({ "email": &*calendar.account, "responseStatus": "accepted", "organizer": true, "self": true }));
+        }
+        if !all.is_empty() {
+            of.insert("attendees".into(), Value::Array(all));
+        }
+    }
+    let id = text(&event, "id").to_owned();
+    change(calendar, &id, Do::Make { event }, mail.filter(|_| others))
+}
+
+pub fn guest(address: &str, name: &str) -> Value {
+    let mut v = json!({ "email": address, "responseStatus": "needsAction" });
+    if !name.is_empty() {
+        v["displayName"] = json!(name);
+    }
+    v
+}
+
+/// The reminders of an event: its own, or as its calendar has them.
+pub fn reminders(own: Option<&[i64]>) -> Value {
+    match own {
+        None => json!({ "useDefault": true }),
+        Some(m) => json!({ "useDefault": false, "overrides": m.iter().map(|m| json!({ "method": "popup", "minutes": m })).collect::<Vec<_>>() }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(s: &str) -> When {
+        When::Zoned(s.parse().unwrap())
+    }
+
+    fn series(rule: &str, start: &str, end: &str) -> Value {
+        json!({ "id": "s", "summary": "Rowing", "start": written(&at(start)), "end": written(&at(end)), "recurrence": [format!("RRULE:{rule}")] })
+    }
+
+    #[test]
+    fn a_series_follows_one_of_its_days() {
+        let s = series("FREQ=WEEKLY;UNTIL=20270201T170000Z;BYDAY=MO,WE", "2027-01-04T18:00:00+01:00[Europe/Amsterdam]", "2027-01-04T19:30:00+01:00[Europe/Amsterdam]");
+        let to = span(&at("2027-01-14T19:00:00+01:00[Europe/Amsterdam]"), &at("2027-01-14T20:00:00+01:00[Europe/Amsterdam]"));
+        let (new, lines) = moved(&s, &at("2027-01-13T18:00:00+01:00[Europe/Amsterdam]"), &to).unwrap();
+        assert_eq!(new["start"]["dateTime"], "2027-01-05T19:00:00+01:00");
+        assert_eq!(new["end"]["dateTime"], "2027-01-05T20:00:00+01:00");
+        // Its days and its last one move along, and none falls off the end.
+        assert_eq!(lines, ["RRULE:FREQ=WEEKLY;UNTIL=20270202T225959Z;BYDAY=TU,TH"]);
+        // One that was cut off just before a day doesn't get that day back.
+        let s = series("FREQ=WEEKLY;UNTIL=20270125T165959Z", "2027-01-04T18:00:00+01:00[Europe/Amsterdam]", "2027-01-04T19:30:00+01:00[Europe/Amsterdam]");
+        let later = span(&at("2027-01-11T19:00:00+01:00[Europe/Amsterdam]"), &at("2027-01-11T20:30:00+01:00[Europe/Amsterdam]"));
+        assert_eq!(moved(&s, &at("2027-01-11T18:00:00+01:00[Europe/Amsterdam]"), &later).unwrap().1, ["RRULE:FREQ=WEEKLY;UNTIL=20270124T225959Z"]);
+        // The second Wednesday of the month becomes the third Thursday.
+        let s = series("FREQ=MONTHLY;BYDAY=2WE", "2027-01-13T18:00:00+01:00[Europe/Amsterdam]", "2027-01-13T19:00:00+01:00[Europe/Amsterdam]");
+        let to = span(&at("2027-01-21T18:00:00+01:00[Europe/Amsterdam]"), &at("2027-01-21T19:00:00+01:00[Europe/Amsterdam]"));
+        assert_eq!(moved(&s, &at("2027-01-13T18:00:00+01:00[Europe/Amsterdam]"), &to).unwrap().1, ["RRULE:FREQ=MONTHLY;BYDAY=3TH"]);
+        // One that names more than we understand doesn't go to another day.
+        let s = series("FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1", "2027-01-29T18:00:00+01:00[Europe/Amsterdam]", "2027-01-29T19:00:00+01:00[Europe/Amsterdam]");
+        assert_eq!(moved(&s, &at("2027-01-29T18:00:00+01:00[Europe/Amsterdam]"), &to), Err(No::Rule));
+    }
+
+    #[test]
+    fn a_series_keeps_its_hour_through_the_change_of_the_clocks() {
+        // A day in winter moves a series that began in summer.
+        let s = series("FREQ=WEEKLY", "2026-07-06T10:00:00+02:00[Europe/Amsterdam]", "2026-07-06T11:00:00+02:00[Europe/Amsterdam]");
+        let to = span(&at("2027-01-11T09:00:00+01:00[Europe/Amsterdam]"), &at("2027-01-11T10:00:00+01:00[Europe/Amsterdam]"));
+        let (new, _) = moved(&s, &at("2027-01-11T10:00:00+01:00[Europe/Amsterdam]"), &to).unwrap();
+        assert_eq!(new["start"]["dateTime"], "2026-07-06T09:00:00+02:00");
+    }
+
+    #[test]
+    fn guests_come_and_go_without_touching_the_others() {
+        let mut e = json!({ "attendees": [{ "email": "Mona@harbour.example", "responseStatus": "accepted" }, { "email": "joost@harbour.example", "responseStatus": "tentative" }] });
+        let to = json!({ "add": [guest("eva@harbour.example", "Eva"), guest("mona@harbour.example", "")], "remove": [{ "email": "joost@harbour.example" }] });
+        lay(&mut e, "guests", &to);
+        assert_eq!(e["attendees"], json!([{ "email": "Mona@harbour.example", "responseStatus": "accepted" }, { "email": "eva@harbour.example", "displayName": "Eva", "responseStatus": "needsAction" }]));
+        assert!(is_done(&e, "guests", &to));
+    }
+
+    #[test]
+    fn a_day_that_becomes_an_hour_leaves_nothing_behind() {
+        let mut e = json!({ "start": { "date": "2027-01-13" }, "end": { "date": "2027-01-14" } });
+        let to = one("when", span(&at("2027-01-13T09:00:00+01:00[Europe/Amsterdam]"), &at("2027-01-13T10:00:00+01:00[Europe/Amsterdam]")));
+        lay(&mut e, "when", &to["when"]);
+        assert_eq!(body(&e, &to)["start"], json!({ "date": null, "dateTime": "2027-01-13T09:00:00+01:00", "timeZone": "Europe/Amsterdam" }));
+    }
+}

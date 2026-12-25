@@ -1,0 +1,1266 @@
+# Datebook in hi: the words that aren't in Olo's own catalog, or mean something else here. The format: app/src/words.rs.
+
+Titles, places, guests and notes
+शीर्षक, स्थान, अतिथि और नोट
+
+Main calendar
+मुख्य कैलेंडर
+
+This event was deleted elsewhere, and your changes to it with it.
+यह इवेंट कहीं और मिटा दिया गया, और इसके साथ आपके बदलाव भी।
+
+New Event from Anywhere
+कहीं से भी नया इवेंट
+
+You said no to these keys. Choose them again to be asked again.
+आपने इन कुंजियों की अनुमति नहीं दी थी। दोबारा पूछे जाने के लिए इन्हें फिर चुनें।
+
+Another app has these keys.
+ये कुंजियाँ कोई दूसरा ऐप इस्तेमाल कर रहा है।
+
+Copy Booking Link
+बुकिंग लिंक कॉपी करें
+
+Add a Page…
+पेज जोड़ें…
+
+New From Template
+टेम्पलेट से नया इवेंट
+
+Single Keys…
+अकेली कुंजियाँ…
+
+New Status
+नई स्थिति
+
+Focus Time…
+फ़ोकस टाइम…
+
+Out of Office…
+ऑफ़िस से बाहर…
+
+Working Location…
+काम की जगह…
+
+New Calendar…
+नया कैलेंडर…
+
+Copy Booking Link…
+बुकिंग लिंक कॉपी करें…
+
+Accounts…
+खाते…
+
+Invitations
+निमंत्रण
+
+Find a Time…
+समय खोजें…
+
+Save as Template…
+टेम्पलेट के रूप में सहेजें…
+
+Copy as Text
+टेक्स्ट के रूप में कॉपी करें
+
+Open in Google Calendar
+Google Calendar में खोलें
+
+Go to Date…
+तारीख पर जाएँ…
+
+Next Meeting
+अगली मीटिंग
+
+Unanswered Invitations
+बिना जवाब वाले निमंत्रण
+
+Next Free Time
+अगला खाली समय
+
+Year
+साल
+
+Days
+दिन
+
+{n} Days
+one: {n} दिन
+other: {n} दिन
+
+Start on Today
+आज से शुरू करें
+
+Hide Weekends
+सप्ताहांत छिपाएँ
+
+Declined Events
+अस्वीकृत इवेंट
+
+declined
+अस्वीकृत
+
+Tasks from Tickbox
+Tickbox के कार्य
+
+Side by Side
+साथ-साथ
+
+Colleague…
+सहकर्मी…
+
+Time Zone…
+समय क्षेत्र…
+
+Usual Text Size
+टेक्स्ट का सामान्य आकार
+
+{} Points
+{} पॉइंट
+
+Compact
+कॉम्पैक्ट
+
+Roomy
+खुला
+
+Hour Height
+घंटे की ऊँचाई
+
+Taller Hours
+घंटे ऊँचे करें
+
+Shorter Hours
+घंटे छोटे करें
+
+Usual Hour Height
+घंटे की सामान्य ऊँचाई
+
+Animations
+ऐनिमेशन
+
+Sets
+सेट
+
+New Set…
+नया सेट…
+
+Remove This Set
+यह सेट हटाएँ
+
+busy
+व्यस्त
+
+Change Colour
+रंग बदलना
+
+Show Only This
+केवल यही दिखाएँ
+
+New Events Go Here
+नए इवेंट यहाँ जोड़ें
+
+Open Day
+यह दिन खोलें
+
+maybe
+शायद
+
+Rename Calendar
+कैलेंडर का नाम बदलना
+
+Open Integrations
+एकीकरण खोलें
+
+sign in again and allow Calendar.
+फिर से लॉगिन करें और कैलेंडर की अनुमति दें।
+
+Google can’t be reached. Trying again in {n} minutes.
+one: Google से संपर्क नहीं हो रहा। {n} मिनट में फिर कोशिश होगी।
+other: Google से संपर्क नहीं हो रहा। {n} मिनट में फिर कोशिश होगी।
+
+Try Now
+अभी कोशिश करें
+
+Google can’t be reached.
+Google से संपर्क नहीं हो रहा।
+
+Google asked Datebook to wait.
+Google ने Datebook से थोड़ा रुकने को कहा है।
+
+sign in again.
+फिर से लॉगिन करें।
+
+Turn On…
+चालू करें…
+
+the Google Calendar API is off.
+Google Calendar API बंद है।
+
+Google refused: {}
+Google ने अस्वीकार किया: {}
+
+Offline.
+ऑफ़लाइन।
+
+{n} changes go to Google when you’re back.
+one: नेटवर्क लौटने पर {n} बदलाव Google को जाएगा।
+other: नेटवर्क लौटने पर {n} बदलाव Google को जाएँगे।
+
+Last synced at {}.
+पिछला सिंक: {}।
+
+{} events were changed elsewhere too.
+{} इवेंट कहीं और भी बदले गए।
+
+“{}” was changed elsewhere too.
+“{}” में कहीं और भी बदलाव हुआ है।
+
+“{}” has guests now. May they hear of your change?
+“{}” में अब अतिथि हैं। उन्हें अपने बदलाव के बारे में बताएँ?
+
+Google refused {n} changes.
+one: Google ने {n} बदलाव अस्वीकार किया।
+other: Google ने {n} बदलाव अस्वीकार किए।
+
+Discard…
+त्यागें…
+
+{n} changes wait for an account that left Olo.
+one: Olo से हटाए गए खाते का {n} बदलाव रुका हुआ है।
+other: Olo से हटाए गए खाते के {n} बदलाव रुके हुए हैं।
+
+Reminders aren’t running.
+रिमाइंडर नहीं चल रहे।
+
+Getting your events from Google…
+Google से आपके इवेंट लाए जा रहे हैं…
+
+Read-only. Changes are off.
+केवल पढ़ने के लिए। बदलाव बंद हैं।
+
+Turn Off…
+बंद करें…
+
+Week {}
+हफ़्ता {}
+
+Weeks {} to {}
+हफ़्ते {} से {}
+
+Open {}
+{} खोलें
+
+A newer Datebook made this copy
+यह प्रति Datebook के नए संस्करण ने बनाई है
+
+Install the newest release to open it again. Your calendars are safe at Google.
+इसे फिर खोलने के लिए सबसे नया संस्करण इंस्टॉल करें। आपके कैलेंडर Google पर सुरक्षित हैं।
+
+Datebook needs some room for its copy of your calendars.
+आपके कैलेंडर की प्रति रखने के लिए Datebook को कुछ खाली जगह चाहिए।
+
+The disk is full
+डिस्क भरी है
+
+The copy on this computer can’t be used
+इस कंप्यूटर की प्रति काम में नहीं ली जा सकती
+
+Go to Date
+तारीख पर जाएँ
+
+That isn’t a date Datebook knows.
+Datebook यह तारीख नहीं पहचानता।
+
+14 jan, 2027-03-01 or tomorrow
+14 jan, 2027-03-01 या tomorrow
+
+Type a day, with or without its month and year.
+दिन लिखें। महीना और साल लिखना ज़रूरी नहीं है।
+
+{}, today
+{}, आज
+
+{}, tomorrow
+{}, कल
+
+in {n} days
+one: {n} दिन बाद
+other: {n} दिन बाद
+
+{n} days ago
+one: {n} दिन पहले
+other: {n} दिन पहले
+
+The {n} calendars that show now go in it.
+one: अभी दिख रहा {n} कैलेंडर इसमें जाएगा।
+other: अभी दिख रहे {n} कैलेंडर इसमें जाएँगे।
+
+New Set
+नया सेट
+
+There is one with this name.
+इस नाम का एक सेट पहले से है।
+
+Make Set
+सेट बनाएँ
+
+Work, Family or Sport
+काम, परिवार या खेल
+
+Save as Template
+टेम्पलेट के रूप में सहेजें
+
+This takes the place of the one with this name.
+यह इसी नाम के टेम्पलेट की जगह ले लेगा।
+
+Everything is kept but the day: the time, place, guests and notes. It is in Calendar ▸ New From Template.
+दिन को छोड़कर सब कुछ सहेजा जाता है: समय, स्थान, अतिथि और नोट। यह “कैलेंडर” ▸ “टेम्पलेट से नया इवेंट” में मिलेगा।
+
+Booking Page
+बुकिंग पेज
+
+It is called “{}” in the menu.
+मेनू में इसका नाम “{}” होगा।
+
+There is no link in this. It begins with https://.
+इसमें कोई लिंक नहीं है। लिंक https:// से शुरू होता है।
+
+Keep and Copy
+सहेजें और कॉपी करें
+
+Paste the link of a booking page you made in Google Calendar. Words before it become its name.
+Google Calendar में बनाए अपने बुकिंग पेज का लिंक चिपकाएँ। लिंक से पहले लिखे शब्द उसका नाम बन जाते हैं।
+
+The name of {} in Datebook. Empty: its address.
+Datebook में {} का नाम। खाली छोड़ने पर पता दिखेगा।
+
+Rename Account
+खाते का नाम बदलना
+
+Google shows this name to you alone. Others keep theirs.
+Google यह नाम सिर्फ़ आपको दिखाता है। दूसरों को पुराना नाम ही दिखेगा।
+
+No Second Time Zone
+कोई दूसरा समय क्षेत्र नहीं
+
+Find a city
+शहर खोजें
+
+No time zone with this name
+इस नाम का कोई समय क्षेत्र नहीं
+
+Second Time Zone
+दूसरा समय क्षेत्र
+
+Add a Colleague
+सहकर्मी जोड़ें
+
+Name or address
+नाम या पता
+
+Nobody with this name in your meetings. An address works too.
+आपकी मीटिंग में इस नाम का कोई नहीं है। आप पता भी लिख सकते हैं।
+
+Open the event
+इवेंट खोलें
+
+Find a time
+समय खोजें
+
+Unanswered invitations
+बिना जवाब वाले निमंत्रण
+
+From event to event
+एक इवेंट से दूसरे पर जाएँ
+
+Show a set of calendars
+कैलेंडर का सेट दिखाएँ
+
+These keys work while you aren’t typing.
+जब आप टाइप नहीं कर रहे हों तब ये कुंजियाँ काम करती हैं।
+
+Single Keys
+अकेली कुंजियाँ
+
+A calendar on top of Google Calendar. Neither Google nor the makers of Olo made it.
+Google Calendar पर चलने वाला कैलेंडर। इसे न Google ने बनाया है, न Olo बनाने वालों ने।
+
+Its calendars aren’t here yet
+इसके कैलेंडर अभी यहाँ नहीं हैं
+
+Its calendars can’t be read
+इसके कैलेंडर पढ़े नहीं जा सकते
+
+This Datebook can’t read its tasks
+यह Datebook इसके कार्य नहीं पढ़ सकता
+
+Colleagues
+सहकर्मी
+
+To come
+आने वाले
+
+Not answered yet
+अभी जवाब नहीं दिया
+
+The Month Before
+पिछला महीना
+
+The Month After
+अगला महीना
+
+Nothing planned
+कुछ तय नहीं
+
+Tasks
+कार्य
+
+Calendars shown
+दिखाए जा रहे कैलेंडर
+
+Stop Finding
+खोज बंद करें
+
+Everything is answered
+सभी के जवाब दे दिए गए हैं
+
+New invitations come here.
+नए निमंत्रण यहाँ आते हैं।
+
+No event has “{}”.
+किसी इवेंट में “{}” नहीं है।
+
+By its title, place, guests or notes, in all calendars.
+सभी कैलेंडर में, शीर्षक, स्थान, अतिथि या नोट से।
+
+Find an event
+इवेंट खोजें
+
+fri 9-10:30 or for 2 hours
+fri 9-10:30 या for 2 hours
+
+A room, an address or a link
+कमरा, पता या लिंक
+
+A name or a mail address
+नाम या ईमेल पता
+
+Guest
+अतिथि
+
+Focus time fri 10-12
+Focus time fri 10-12
+
+Out of office mon to wed
+Out of office mon to wed
+
+home tomorrow, or office every monday
+home tomorrow या office every monday
+
+Lunch with Mona thu 12:30 at De Kas
+Mona के साथ लंच thu 12:30 at De Kas
+
+{n} events
+one: {n} इवेंट
+other: {n} इवेंट
+
+That isn’t a time Datebook knows.
+Datebook यह समय नहीं पहचानता।
+
+Return invites {}
+Return दबाने पर {} को निमंत्रण
+
+Make it focus time
+इसे फ़ोकस टाइम बनाएँ
+
+Make it out of office
+इसे ऑफ़िस से बाहर का समय बनाएँ
+
+Make it a working location
+इसे काम की जगह बनाएँ
+
+You’re free
+आप खाली हैं
+
+Overlaps {}
+इसी समय: {}
+
+Overlaps {} and {} more
+इसी समय: {} और {} अन्य
+
+Repeat
+दोहराव
+
+Guests
+अतिथि
+
+Invite {}
+{} को निमंत्रण दें
+
+Add a guest
+अतिथि जोड़ें
+
+Add another
+एक और जोड़ें
+
+Changes are off.
+बदलाव बंद हैं।
+
+None of your calendars takes new events.
+आपके किसी कैलेंडर में नया इवेंट नहीं जोड़ा जा सकता।
+
+Add Event
+इवेंट जोड़ें
+
+Invite {n} People
+one: {n} व्यक्ति को निमंत्रण दें
+other: {n} लोगों को निमंत्रण दें
+
+Save Without Mail
+ईमेल के बिना सहेजें
+
+Discard Change
+बदलाव त्यागें
+
+Google refused your change: {}
+Google ने आपका बदलाव अस्वीकार किया: {}
+
+This was changed elsewhere too. At Google it says now:
+इसमें कहीं और भी बदलाव हुआ है। Google पर अब यह है:
+
+no place
+कोई स्थान नहीं
+
+other notes
+दूसरे नोट
+
+no repeat
+कोई दोहराव नहीं
+
+Keep Google’s
+Google वाला रखें
+
+Keep Mine
+मेरा रखें
+
+Send Without Mail
+ईमेल के बिना भेजें
+
+Send and Tell
+भेजें और बताएँ
+
+This event got guests meanwhile. May they hear of your change?
+इस बीच इस इवेंट में अतिथि जुड़ गए हैं। उन्हें अपने बदलाव के बारे में बताएँ?
+
+Move the Block
+व्यस्त समय ठीक करें
+
+Shows an event in {} as busy
+{} के एक इवेंट को व्यस्त दिखाता है
+
+This shows you as busy for “{}”, which is at another time now.
+यह “{}” के लिए आपको व्यस्त दिखाता है, पर उसका समय अब बदल गया है।
+
+Shows an event as busy that isn’t in your calendars
+ऐसे इवेंट को व्यस्त दिखाता है जो आपके कैलेंडर में नहीं है
+
+{} shows you as busy at another time than this.
+{} में आप किसी और समय पर व्यस्त दिखते हैं।
+
+Shown as busy in {}
+{} में व्यस्त दिखता है
+
+{} to {} in {}
+{2} में {0} से {1}
+
+{}, shown as free
+{}, खाली दिखता है
+
+Quiet in Google Chat
+Google Chat की सूचनाएँ बंद
+
+Google Meet makes a link when this is saved
+सहेजने पर Google Meet का लिंक बनेगा
+
+More than {} guests
+{} से ज़्यादा अतिथि
+
+{n} guests
+one: {n} अतिथि
+other: {n} अतिथि
+
+Show All {} Guests
+सभी {} अतिथि दिखाएँ
+
+Show Fewer
+कम दिखाएँ
+
+Invited by {}
+{} की ओर से निमंत्रण
+
+Reminders are off
+रिमाइंडर बंद हैं
+
+Bold text and named links become plain when you change these notes.
+इन नोट को बदलने पर मोटे अक्षर और नाम वाले लिंक सादे टेक्स्ट बन जाते हैं।
+
+Also in {}
+{} में भी
+
+not answered
+जवाब नहीं दिया
+
+organiser
+आयोजक
+
+you
+आप
+
+Remove Guest
+अतिथि हटाएँ
+
+Guests who don’t use Google may not see the change.
+जो अतिथि Google इस्तेमाल नहीं करते, उन्हें बदलाव शायद न दिखे।
+
+Send Changes
+बदलाव भेजें
+
+Going?
+आएँगे?
+
+Add a note
+नोट जोड़ें
+
+Change note
+नोट बदलें
+
+Find a Time
+समय खोजें
+
+{}, {}
+{}, {}
+
+Show on the Map
+नक्शे पर दिखाएँ
+
+Join {}
+{} से जुड़ें
+
+Copy Meeting Link
+मीटिंग लिंक कॉपी करें
+
+Remove Google Meet
+Google Meet हटाएँ
+
+{} to {}
+{} से {}
+
+{}, {} to {}, {}
+{}, {} से {}, {}
+
+Where you work
+आपके काम करने की जगह
+
+every 2 weeks until june
+every 2 weeks until june
+
+What people who invite you hear
+निमंत्रण देने वालों के लिए संदेश
+
+A few words with your answer
+जवाब के साथ कुछ शब्द
+
+Change Place
+स्थान बदलना
+
+Change Notes
+नोट बदलना
+
+Change Time
+समय बदलना
+
+Change Repeat
+दोहराव बदलना
+
+Invite
+निमंत्रण देना
+
+Every so many days, weeks, months or years.
+लिखें कि कितने दिन, हफ़्ते, महीने या साल में दोहराना है।
+
+That isn’t a repeat Datebook knows.
+Datebook यह दोहराव नहीं पहचानता।
+
+People get this when their invitation is declined.
+निमंत्रण अस्वीकार होने पर उसे भेजने वाले को यह संदेश मिलता है।
+
+As the Calendar Has Them
+कैलेंडर की सेटिंग के अनुसार
+
+No Reminder
+कोई रिमाइंडर नहीं
+
+Custom…
+अन्य…
+
+Move to Calendar
+दूसरे कैलेंडर में ले जाएँ
+
+Banana
+केला
+
+Basil
+तुलसी
+
+Blueberry
+ब्लूबेरी
+
+Flamingo
+फ़्लेमिंगो
+
+Grape
+अंगूर
+
+Graphite
+ग्रेफ़ाइट
+
+Lavender
+लैवेंडर
+
+Peacock
+मोर
+
+Sage
+सेज
+
+Tangerine
+संतरा
+
+Tomato
+टमाटर
+
+The Calendar’s Colour
+कैलेंडर का रंग
+
+Show as Busy In
+इसमें व्यस्त दिखाएँ
+
+Working Location
+काम की जगह
+
+Home
+घर
+
+Office
+ऑफ़िस
+
+Another Place…
+दूसरी जगह…
+
+Change Message…
+संदेश बदलें…
+
+Google Meet
+Google Meet
+
+Shown as Free
+खाली दिखाएँ
+
+Change Reminder
+रिमाइंडर बदलना
+
+Add Google Meet
+Google Meet जोड़ना
+
+Asked by {}
+{} की ओर से
+
+{n} more
+one: {n} और
+other: {n} और
+
+week {}
+हफ़्ता {}
+
+{} taken
+{} व्यस्त
+
+This event takes whole days.
+यह पूरे दिन का इवेंट है।
+
+This is yours alone, without guests.
+यह सिर्फ़ आपका है, इसमें अतिथि नहीं होते।
+
+No time in the next {n} weeks suits everyone.
+one: अगले {n} हफ़्ते में सबके लिए कोई समय नहीं मिला।
+other: अगले {n} हफ़्तों में सबके लिए कोई समय नहीं मिला।
+
+not shared
+साझा नहीं
+
+Back to the Event, with This Time
+इसी समय के साथ इवेंट पर लौटें
+
+Add someone
+किसी को जोड़ें
+
+Everyone else is free
+बाकी सब खाली हैं
+
+Everyone is free
+सब खाली हैं
+
+Asking Google…
+Google से पूछा जा रहा है…
+
+No time in these two weeks.
+इन दो हफ़्तों में कोई समय नहीं मिला।
+
+Look Further
+और आगे खोजें
+
+{} More
+{} और दिखाएँ
+
+All but one
+एक को छोड़कर सब
+
+You have “{}”
+आप “{}” में व्यस्त हैं
+
+You are busy
+आप व्यस्त हैं
+
+{} has “{}”
+{} “{}” में व्यस्त हैं
+
+{} is busy
+{} व्यस्त हैं
+
+You don’t work then
+आप उस समय काम पर नहीं हैं
+
+{} doesn’t work then
+{} उस समय काम पर नहीं हैं
+
+shares details with you
+विवरण साझा
+
+shares busy times
+व्यस्त समय साझा
+
+doesn’t share busy times
+व्यस्त समय साझा नहीं
+
+New Event with {}…
+{} के साथ नया इवेंट…
+
+New Event with Them…
+इनके साथ नया इवेंट…
+
+Remove from the List
+सूची से हटाएँ
+
+{}: {}, {}
+{}: {}, {}
+
+{n} accounts
+one: {n} खाता
+other: {n} खाते
+
+This event isn’t there any more.
+यह इवेंट अब नहीं है।
+
+This event repeats in a way that can’t follow to that day.
+इस इवेंट का दोहराव ऐसा है कि इसे उस दिन पर नहीं ले जाया जा सकता।
+
+Google didn’t send all guests of this event, so they can’t be changed here.
+Google ने इस इवेंट के सभी अतिथि नहीं भेजे, इसलिए उन्हें यहाँ बदला नहीं जा सकता।
+
+The disk is full. Nothing was changed.
+डिस्क भरी है। कुछ नहीं बदला।
+
+Nothing was changed: {}
+कुछ नहीं बदला: {}
+
+Tasks are changed in Tickbox.
+कार्य Tickbox में बदले जाते हैं।
+
+Changes are off for this calendar.
+इस कैलेंडर के लिए बदलाव बंद हैं।
+
+You can only read {}.
+{} को केवल पढ़ा जा सकता है।
+
+Birthdays come from your contacts.
+जन्मदिन आपके संपर्कों से आते हैं।
+
+Google keeps this event as it is.
+Google इस इवेंट को बदलने नहीं देता।
+
+Only {} can move this.
+केवल {} को इसका समय बदलने की अनुमति है।
+
+Only {} can change this.
+केवल {} को इसे बदलने की अनुमति है।
+
+Stop Showing as Busy
+व्यस्त दिखाना बंद करना
+
+Show as Busy
+व्यस्त दिखाना
+
+Move Block
+व्यस्त समय ठीक करना
+
+Not Changed
+बदलाव नहीं हुआ
+
+“{}” repeats. Which of them do you want to change?
+“{}” दोहराने वाला इवेंट है। इनमें से किसे बदलना है?
+
+{n} days were changed by themselves. Those that move along become like the others again.
+one: {n} दिन अलग से बदला गया था। साथ ले जाने पर वह फिर बाकी दिनों जैसा हो जाएगा।
+other: {n} दिन अलग से बदले गए थे। साथ ले जाने पर वे फिर बाकी दिनों जैसे हो जाएँगे।
+
+{n} later days were changed by themselves. “This and Following” makes them like the others again.
+one: इसके बाद का {n} दिन अलग से बदला गया था। “यह और इसके बाद के” चुनने पर वह फिर बाकी दिनों जैसा हो जाएगा।
+other: इसके बाद के {n} दिन अलग से बदले गए थे। “यह और इसके बाद के” चुनने पर वे फिर बाकी दिनों जैसे हो जाएँगे।
+
+All Events
+सभी इवेंट
+
+This and Following
+यह और इसके बाद के
+
+This Event
+यह इवेंट
+
+Repeating Event
+दोहराने वाला इवेंट
+
+This event has {n} guests. Tell them that it moves out of {}?
+one: इस इवेंट में {n} अतिथि है। उसे बताएँ कि यह {} से हट रहा है?
+other: इस इवेंट में {n} अतिथि हैं। उन्हें बताएँ कि यह {} से हट रहा है?
+
+Move Without Mail
+ईमेल के बिना ले जाएँ
+
+Move and Tell
+ले जाएँ और बताएँ
+
+“{}” repeats. Which of them do you want to delete?
+“{}” दोहराने वाला इवेंट है। इनमें से किसे मिटाना है?
+
+Remove “{}” from your calendar? {} hears that you aren’t coming.
+“{}” को अपने कैलेंडर से हटाएँ? {} को आपके न आने की सूचना मिलेगी।
+
+Remove “{}” from your calendar?
+“{}” को अपने कैलेंडर से हटाएँ?
+
+Delete “{}” and tell {n} guests?
+one: “{}” मिटाएँ और {n} अतिथि को बताएँ?
+other: “{}” मिटाएँ और {n} अतिथियों को बताएँ?
+
+Delete Without Mail
+ईमेल के बिना मिटाएँ
+
+Delete and Tell
+मिटाएँ और बताएँ
+
+“{}” repeats. Which of them do you answer?
+“{}” दोहराने वाला इवेंट है। इनमें से किसका जवाब देना है?
+
+Turn changes on? What you change here then changes at Google too.
+बदलाव चालू करें? फिर यहाँ किया गया हर बदलाव Google पर भी होगा।
+
+Google says: {}
+Google का जवाब: {}
+
+It was changed elsewhere too.
+इसमें कहीं और भी बदलाव हुआ है।
+
+“{}” isn’t changed at Google
+“{}” का बदलाव Google पर नहीं हुआ
+
+Discard {n} changes?
+one: {n} बदलाव त्यागें?
+other: {n} बदलाव त्यागें?
+
+They were made for an account that left Olo, and never reached Google. Sign in to that account again under Integrations to send them.
+ये Olo से हटाए गए खाते के बदलाव हैं और Google तक नहीं पहुँचे। इन्हें भेजने के लिए “एकीकरण” में उस खाते से फिर लॉगिन करें।
+
+“{}” isn’t made yet.
+“{}” अभी बना नहीं है।
+
+Your changes to “{}” aren’t sent yet.
+“{}” के बदलाव अभी भेजे नहीं गए हैं।
+
+{n} invitations to answer
+one: {n} निमंत्रण का जवाब बाकी
+other: {n} निमंत्रणों का जवाब बाकी
+
+Back to the Agenda
+कार्यसूची पर लौटें
+
+One of a series
+दोहराने वाले इवेंट में से एक
+
+{} to “{}”
+“{1}” का जवाब: {0}
+
+Copy: {}
+कॉपी: {}
+
+In 5 Minutes
+5 मिनट में
+
+Remind again:
+फिर याद दिलाएँ:
+
+1 Minute Before
+1 मिनट पहले
+
+{}, in {}
+{}, {} में
+
+{}, now
+{}, अभी
+
+{}, already begun
+{}, शुरू हो चुका है
+
+{n} reminders while you were away
+one: आपकी अनुपस्थिति में {n} रिमाइंडर
+other: आपकी अनुपस्थिति में {n} रिमाइंडर
+
+Snooze…
+बाद में…
+
+{} invites you: {}
+{} की ओर से निमंत्रण: {}
+
+You’re invited: {}
+आपको निमंत्रण मिला है: {}
+
+{}: your answer wasn’t kept
+{}: आपका जवाब सहेजा नहीं जा सका
+
+{n} hours
+one: {n} घंटा
+other: {n} घंटे
+
+{n} minutes
+one: {n} मिनट
+other: {n} मिनट
+
+in {} min
+{} मिनट में
+
+since {} min
+{} मिनट से
+
+{n} weeks before
+one: {n} हफ़्ते पहले
+other: {n} हफ़्ते पहले
+
+{n} days before
+one: {n} दिन पहले
+other: {n} दिन पहले
+
+{n} hours before
+one: {n} घंटे पहले
+other: {n} घंटे पहले
+
+{n} minutes before
+one: {n} मिनट पहले
+other: {n} मिनट पहले
+
+{}, {} to {}
+{}, {} से {}
+
+Overlaps {}, {}
+इसी समय: {}, {}
+
+Overlaps {} and {}
+इसी समय: {} और {}
+
+Focus time
+फ़ोकस टाइम
+
+Out of office
+ऑफ़िस से बाहर
+
+Working location
+काम की जगह
+
+Task
+कार्य
+
+Declines nothing
+कोई निमंत्रण अस्वीकार नहीं
+
+Declines new invitations
+नए निमंत्रण अस्वीकार
+
+Declines new and earlier invitations
+नए और पुराने निमंत्रण अस्वीकार
+
+I’m out of the office at that time.
+मैं उस समय ऑफ़िस से बाहर हूँ।
+
+I’ve kept this time free to work by myself.
+मैंने यह समय अकेले ध्यान से काम करने के लिए रखा है।
+
+No title
+बिना शीर्षक
+
+Repeats
+दोहराया जाता है
+
+Every {n} days
+one: हर {n} दिन
+other: हर {n} दिन
+
+Every {n} weeks
+one: हर {n} हफ़्ते
+other: हर {n} हफ़्ते
+
+{} on {}
+{} {} को
+
+Every {n} months
+one: हर {n} महीने
+other: हर {n} महीने
+
+{} on the {} {}
+{} {} {} को
+
+{} on the last day
+{} आख़िरी दिन
+
+{} on day {}
+{} {} तारीख को
+
+Every {n} years
+one: हर {n} साल
+other: हर {n} साल
+
+{n} times
+one: {n} बार
+other: {n} बार
+
+first
+पहले
+
+second
+दूसरे
+
+third
+तीसरे
+
+fourth
+चौथे
+
+fifth
+पाँचवें
+
+last
+आख़िरी
+
+Open in Tickbox
+Tickbox में खोलें
+
+{} couldn’t be opened.
+{} को खोला नहीं जा सका।
+
+Getting its calendars…
+इसके कैलेंडर लाए जा रहे हैं…
+
+{n} calendars
+one: {n} कैलेंडर
+other: {n} कैलेंडर
+
+The Google Calendar API is off for this account.
+इस खाते के लिए Google Calendar API बंद है।
+
+Your Google calendars, side by side
+आपके Google कैलेंडर, साथ-साथ
+
+Datebook uses the Google accounts you sign in to under Integrations. Sign in there and allow Calendar.
+Datebook वे Google खाते इस्तेमाल करता है जिनसे आप “एकीकरण” में लॉगिन करते हैं। वहाँ लॉगिन करें और कैलेंडर की अनुमति दें।
+
+Your Google accounts
+आपके Google खाते
+
+Datebook uses the accounts you signed in to under Integrations. You don’t need to sign in again.
+Datebook वे खाते इस्तेमाल करता है जिनसे आपने “एकीकरण” में लॉगिन किया है। फिर से लॉगिन करने की ज़रूरत नहीं है।
+
+Turn On… opens Google’s page for that account in your browser. Click Enable there. If Google asks for a project, choose “Olo Desktop”. Datebook checks again when you come back.
+“चालू करें…” आपके ब्राउज़र में उस खाते का Google पेज खोलता है। वहाँ “Enable” पर क्लिक करें। अगर Google प्रोजेक्ट पूछे, तो “Olo Desktop” चुनें। आपके लौटने पर Datebook फिर जाँच करता है।
+
+Olo’s Calendar reminds you of these accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
+Olo का कैलेंडर भी इन खातों के इवेंट की याद दिलाता है, इसलिए हर रिमाइंडर दो बार आएगा। “एकीकरण” में इन खातों के लिए “कैलेंडर” से निशान हटा दें, फिर केवल Datebook याद दिलाएगा।
+
+Changes are off. Datebook shows your calendars and changes nothing in them. You can turn this off in the Calendar menu.
+बदलाव बंद हैं। Datebook आपके कैलेंडर दिखाता है और उनमें कुछ नहीं बदलता। इसे “कैलेंडर” मेनू में बंद किया जा सकता है।
+
+Open Datebook
+Datebook खोलें
+
+Busy
+व्यस्त
+
+Private
+निजी
+
+Join
+शामिल हों
+
+At the start
+शुरू होने पर
+
+At the Start
+शुरू होने पर
+
+The calendar that shows now goes in it.
+अभी दिख रहा कैलेंडर इसमें जाएगा।
+
+No time in the next week suits everyone.
+अगले हफ़्ते में सबके लिए कोई समय नहीं मिला।
+
+A working location for whole days repeats by weekday, not by date.
+पूरे दिन की काम की जगह हफ़्ते के दिन से दोहराई जाती है, तारीख से नहीं।
+
+{n} yes
+one: {n} हाँ
+other: {n} हाँ
+
+{n} maybe
+one: {n} शायद
+other: {n} शायद
+
+{n} waiting
+one: {n} के जवाब बाकी
+other: {n} के जवाब बाकी
+
+{n} no
+one: {n} नहीं
+other: {n} नहीं
+
+{n} tasks
+one: {n} कार्य
+other: {n} कार्य
+
+{} at {}
+{}, {}
+
+New Event…
+नया इवेंट…
+
+Length
+अवधि
+
+{0} to {1}
+{0} से {1} तक

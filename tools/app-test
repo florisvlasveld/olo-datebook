@@ -1,0 +1,1957 @@
+#!/usr/bin/python3
+"""Tests of the whole program: datebook itself, on headless Olo desktops,
+against the stand-in Google. Each test is a fault a person would meet.
+
+  tools/app-test [--jobs N] [--list] [NAME...]
+
+Run tools/build TAG first, and build Olo's own programs for the desktop in
+the same checkout: cargo build -p app_server -p olo-bus -p olo-session
+-p olo-notifications. Each test has a desktop, a home, a bus and a
+stand-in of its own (see tools/desk), so several run at once.
+
+A wait looks for what should have happened and gives up after its
+deadline. How long something took is never a result.
+"""
+import concurrent.futures, contextlib, importlib.machinery, importlib.util, io, json, os, re, shutil, signal, sqlite3, subprocess, sys, time, traceback, urllib.parse, urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+loader = importlib.machinery.SourceFileLoader("desk", str(HERE / "tools/desk"))
+desk = importlib.util.module_from_spec(importlib.util.spec_from_loader("desk", loader))
+loader.exec_module(desk)
+ENTER, ESC, DOWN, UP, LEFT, RIGHT, CTRL, SHIFT, ALT, META = 28, 1, 108, 103, 105, 106, 29, 42, 56, 125
+T_, J, K, D, W, M, E, SLASH, ONE = 20, 36, 37, 32, 17, 50, 18, 53, 2
+# (The service is off in the other tests.)
+RINGS = ("--set", '{"background": true}')
+PRIVATE, STUDIO = "sam@example.com", "sam@harbour.example"
+TEAM = "studio@group.calendar.google.com"
+
+
+def clock(time, day="13"):
+    """That time in the week of the stand-in's events."""
+    return f"2027-01-{day}T{time}+01:00[Europe/Amsterdam]"
+
+
+class T:
+    """A desktop with the app, and what a test asks of it."""
+
+    def __init__(self, name, *start, now=None, size="2560x1600", motion=None):
+        """`motion`: so many times slower does everything move, that a look
+        can find it on its way."""
+        self.name, self.d, self.now, self.motion = "t-" + name, desk.Desk("t-" + name), now, motion
+        r = subprocess.run([HERE / "tools/desk", "start", self.name, size, "--light", "--scale", "2", *start], env={**os.environ, **({"DATEBOOK_NOW": now} if now else {})}, capture_output=True, text=True, timeout=90)
+        assert r.returncode == 0, r.stdout + r.stderr
+        self.procs = []
+        # (No held keys: on a busy computer a key is let go late, and "the"
+        # was typed as "tthe".)
+        kept = json.loads(self.ts("ipc", '{"type":"get_settings"}'))["settings"]
+        kept["keyboard"]["repeat_rate_hz"] = 0
+        self.ts("ipc", json.dumps({"type": "set_settings", "settings": kept}))
+
+    # What it starts.
+
+    def env(self):
+        e = self.d.env()
+        if self.now:
+            e["DATEBOOK_NOW"] = self.now
+        if self.motion is not None:
+            e["DATEBOOK_MOTION"] = str(self.motion)
+        return e
+
+    def start(self, *args, now=None, exe=None, cut_off=False):
+        """`cut_off`: in a network of its own, which leads nowhere."""
+        if now:
+            self.now = now
+        log = open(self.d.dir / "datebook.log", "a")
+        alone = ["unshare", "--user", "--map-current-user", "--net"] if cut_off else []
+        p = subprocess.Popen([*alone, exe or desk.BIN / "datebook", *args], env=self.env(), stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
+        self.procs.append(p)
+        return p
+
+    def app(self, exe=None, cut_off=False):
+        p = self.start(exe=exe, cut_off=cut_off)
+        self.wait("the window", lambda: self.d.window() and self.node("Button", "Month"))
+        return p
+
+    def cli(self, *args, ok=True):
+        r = subprocess.run([desk.BIN / "datebook", *args], env=self.env(), capture_output=True, text=True, timeout=60)
+        assert (r.returncode == 0) == ok, f"{args}: {r.returncode} {r.stdout}{r.stderr}"
+        assert "standin-" not in r.stdout + r.stderr
+        return r.stdout + r.stderr
+
+    def ts(self, *args):
+        r = desk.ts(args[0], self.name, *args[1:], capture_output=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+        return r.stdout
+
+    # What it sees.
+
+    def wait(self, what, read, seconds=20):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            with contextlib.suppress(OSError, StopIteration, ValueError):
+                if found := read():
+                    return found
+            time.sleep(0.05)
+        raise AssertionError(f"{what} didn't come")
+
+    def nodes(self, title=""):
+        w = self.d.window(title)
+        if not w:
+            return []
+        return [n for t in self.d.ask(w["pid"], {"tree": True}) if t["title"] == w["title"] for n in t["nodes"]]
+
+    def menu(self):
+        """What the menu that is open offers."""
+        w = self.d.window("Datebook")
+        return [n["name"] for t in self.d.ask(w["pid"], {"tree": True}) if t["title"] != w["title"] for n in t["nodes"] if n["role"] == "MenuItem"]
+
+    def node(self, role, name, title=""):
+        return next((n for n in self.nodes(title) if n["role"] == role and name in (n.get("name") or "")), None)
+
+    def text(self, title=""):
+        return "\n".join(f"{n.get('name') or ''} {n.get('value') or ''}" for n in self.nodes(title))
+
+    def sees(self, *words, title=""):
+        for said in words:
+            self.wait(f"“{said}”", lambda: said in self.text(title))
+
+    def misses(self, said, title=""):
+        self.wait(f"an end to “{said}”", lambda: said not in self.text(title))
+
+    def still(self, what, read):
+        """What `read` finds, once two looks in a row find it in one place."""
+        last = [None]
+        def look():
+            n = read()
+            same, last[0] = n and last[0] and (n["x"], n["y"]) == (last[0]["x"], last[0]["y"]), n
+            time.sleep(0.1)
+            return n if same else None
+        return self.wait(what, look)
+
+    def frames(self):
+        """How many frames the app has drawn since this was last asked."""
+        return sum(w["frames"] for w in self.d.ask(self.d.window("Datebook")["pid"], {"frames": True}))
+
+    def colour(self, x, y):
+        """Red, green and blue at a place in the window."""
+        from PIL import Image  # (Olo's own pictures need it too.)
+        w = self.d.window("Datebook")
+        c = next(v for v in json.loads(self.ts("ipc", '{"type":"list_windows"}'))["windows"] if v["id"] == w["id"])["content"]
+        self.ts("shot", self.d.dir / "dot.png", c["x"] + x, c["y"] + y, 1, 1)
+        return Image.open(self.d.dir / "dot.png").convert("RGB").getpixel((0, 0))
+
+    def dark(self, n):
+        """Whether the chosen event is drawn at a node's place: right of
+        its words, half its height down."""
+        return sum(self.colour(n["x"] + n["width"] - 12, n["y"] + n["height"] / 2)) < 400
+
+    # What a person does.
+
+    def do(self, command, title="", ok=True):
+        w = self.wait("the window", lambda: self.d.window(title))
+        r = self.d.ask(w["pid"], {"invoke_in": {"surface": w["surface"], "command": command}})
+        assert r.get("ok") or not ok, f"{command}: {r}"
+        return r
+
+    def drawn(self, w):
+        """A window answers before it has its place, and before its first
+        picture is on the screen (a second before, on a busy computer). A
+        click then goes past it."""
+        placed = lambda: not next(v for v in json.loads(self.ts("ipc", json.dumps({"type": "list_windows"})))["windows"] if v["id"] == w["id"]).get("unplaced")
+        self.wait("the window's place", placed)
+        self.wait("the window's picture", lambda: self.d.ask(w["pid"], {"window_picture": w["surface"]}).get("ready"))
+
+    def click(self, n, title=""):
+        w = self.d.window(title)
+        self.drawn(w)
+        self.ts("ipc", json.dumps({"type": "activate", "id": w["id"]}))
+        self.wait("the window in front", lambda: self.d.window(title)["focused"])
+        f = json.loads(self.ts("ipc", json.dumps({"type": "list_windows"})))
+        c = next(v for v in f["windows"] if v["id"] == w["id"])["content"]
+        self.ts("click", c["x"] + n["x"] + n["width"] / 2, c["y"] + n["y"] + n["height"] / 2)
+
+    def drag(self, a, b, title=""):
+        """From the middle of the node `a` to the place `b` in the window."""
+        w = self.d.window(title)
+        self.drawn(w)
+        c = next(v for v in json.loads(self.ts("ipc", json.dumps({"type": "list_windows"})))["windows"] if v["id"] == w["id"])["content"]
+        self.ts("drag", c["x"] + a["x"] + min(a["width"] / 2, 80), c["y"] + a["y"] + a["height"] / 2, c["x"] + b[0], c["y"] + b[1])
+
+    def press(self, role, name, title=""):
+        self.drawn(self.wait("the window", lambda: self.d.window(title)))
+        self.click(self.still(f"{role} {name}", lambda: self.node(role, name, title)), title)
+
+    def type(self, text):
+        self.ts("type", text)
+
+    def key(self, *codes):
+        self.ts("key", *codes)
+
+    # What Google has.
+
+    def tell(self, **what):
+        url = self.env()["OLO_GOOGLE_API"] + "/standin"
+        return json.load(urllib.request.urlopen(url, json.dumps(what).encode(), timeout=10))
+
+    def put(self, account, calendar, **event):
+        """An event that somebody makes or changes on the web."""
+        self.tell(put={"account": account, "calendar": calendar, "event": event})
+
+    def sync(self):
+        """A round of the open app, and its end."""
+        n = len(self.asked())
+        self.do("sync")
+        self.wait("the round", lambda: len(self.asked()) > n)
+
+    def asked(self):
+        return self.tell(asked=True)
+
+    def changes(self):
+        """What it asked Google to change: the method, the end of the path
+        without what follows the "?", what follows it, and the body."""
+        # (Asking when people are busy changes nothing.)
+        said = [a for a in self.asked() if a["method"] != "GET" and not a["path"].endswith("/freeBusy")]
+        assert all(a["clean"] for a in said), said
+        return [(a["method"], urllib.parse.unquote(a["path"].split("?")[0]).split("/calendars/")[-1], urllib.parse.unquote(a["path"].partition("?")[2]), a["body"]) for a in said]
+
+    def google(self, title, account=PRIVATE, calendar=None, gone=False):
+        """The events with this title that Google has."""
+        all = self.tell(events={"account": account, "calendar": calendar or account})
+        return [e for e in all if e.get("summary") == title and (e.get("status") == "cancelled") == gone]
+
+    def at_google(self, title, true, account=PRIVATE, calendar=None):
+        """Waits until Google has the event like this."""
+        return self.wait(f"“{title}” at Google", lambda: next((e for e in self.google(title, account, calendar) if true(e)), None), 30)
+
+    def key_of(self, title, day="2027-01-13"):
+        """The key of an event, for "event:KEY"."""
+        return next((e["key"] for e in json.loads(self.cli("--print", day if len(day) > 2 else f"2027-01-{day}")) if e["title"] == title), None)
+
+    def meta(self):
+        """What the copy keeps of itself."""
+        db = sqlite3.connect(f"file:{next((Path(self.d.own()['XDG_DATA_HOME']) / 'datebook').rglob('*.db'))}?mode=ro", uri=True)
+        with contextlib.closing(db):
+            return dict(db.execute("SELECT key, value FROM meta"))
+
+    def settings(self):
+        return json.loads((Path(self.d.own()["XDG_CONFIG_HOME"]) / "datebook/settings.json").read_text())
+
+    def put_off(self):
+        """The reminders that are written down to ring again."""
+        db = sqlite3.connect(f"file:{next((Path(self.d.own()['XDG_DATA_HOME']) / 'datebook').rglob('*.db'))}?mode=ro", uri=True)
+        with contextlib.closing(db):
+            return db.execute("SELECT key FROM rang WHERE until IS NOT NULL").fetchall()
+
+    def answer_alert(self, word):
+        """Presses a button of the question that is asked."""
+        title = self.wait("a question", lambda: next((w["title"] for w in self.d.windows() if w["title"] not in ("Datebook", "New Event")), None))
+        self.press("Button", word, title)
+
+    def mail(self):
+        return self.tell(mail=True)
+
+    # The week.
+
+    def slab(self, title, when=""):
+        """An event where the week draws it."""
+        return next((n for n in self.nodes("Datebook") if n["role"] == "ListItem" and n["x"] > 240 and n.get("name") == title and when in (n.get("value") or "")), None)
+
+    def spot(self, day, time):
+        """Where a time is in the window, going by two events that don't
+        move: Saturday 9:30 and Sunday 11:00."""
+        a, b = self.wait("the weekend", lambda: (lambda x: x if all(x) else None)((self.slab("Rowing", "Saturday"), self.slab("Walk in the dunes"))))
+        hour, step = (b["y"] - a["y"]) / 1.5, b["x"] - a["x"]
+        h, m = map(int, time.split(":"))
+        return a["x"] + (day - 16) * step + step / 2, a["y"] + (h + m / 60 - 9.5) * hour
+
+    def pull(self, a, b, title="Datebook"):
+        """A drag from one place in the window to another."""
+        w = self.d.window(title)
+        self.drawn(w)
+        c = next(v for v in json.loads(self.ts("ipc", json.dumps({"type": "list_windows"})))["windows"] if v["id"] == w["id"])["content"]
+        self.ts("drag", c["x"] + a[0], c["y"] + a[1], c["x"] + b[0], c["y"] + b[1])
+
+    def notifications(self):
+        """Starts Olo's notification server here."""
+        bus = self.d.own()["DBUS_SESSION_BUS_ADDRESS"]
+        self.ts("run", desk.BIN / "olo-notifications", "--bus", bus)
+        self.wait("the notification server", lambda: self.noted() is not None)
+
+    def noted(self):
+        bus = self.d.own()["DBUS_SESSION_BUS_ADDRESS"]
+        r = subprocess.run([desk.BIN / "olo-notifications", "--bus", bus, "--list", "--json"], env=self.env(), capture_output=True, text=True, timeout=20)
+        with contextlib.suppress(ValueError):
+            return json.loads(r.stdout)
+        return None
+
+    def rang(self, title):
+        return json.dumps(self.noted() or {}, ensure_ascii=False).count(json.dumps(title, ensure_ascii=False))
+
+    def answer(self, word):
+        """Presses a button of the notification that shows. (By its name:
+        a card may be sliding in or out under a pointer.)"""
+        def find():
+            for n in self.noted()["notifications"]:
+                for key, said in n["actions"]:
+                    if n["shown"] and said == word:
+                        return n["id"], key
+        id, key = self.wait(f"the button {word}", find)
+        bus = self.d.own()["DBUS_SESSION_BUS_ADDRESS"]
+        subprocess.run([desk.BIN / "olo-notifications", "--bus", bus, "--invoke", str(id), key], env=self.env(), capture_output=True, timeout=20, check=True)
+
+    def end(self):
+        for p in self.procs:
+            with contextlib.suppress(ProcessLookupError):
+                p.kill()
+            p.wait(10)
+        subprocess.run([HERE / "tools/desk", "stop", self.name], capture_output=True, timeout=60)
+
+
+TESTS = {}
+
+
+def test(f):
+    TESTS[f.__name__.replace("_", "-")] = f
+    return f
+
+
+def at(time, day="13"):
+    return {"dateTime": f"2027-01-{day}T{time}:00+01:00", "timeZone": "Europe/Amsterdam"}
+
+
+@test
+def what_changes_on_the_web_comes_over():
+    t = yield T("web")
+    t.app()
+    t.sees("Dentist")
+    t.put(PRIVATE, PRIVATE, id="dentist2", summary="Dentist, moved", start=at("16:00"), end=at("17:00"))
+    t.put(PRIVATE, PRIVATE, id="plumber", summary="Plumber", start=at("09:00", "14"), end=at("10:00", "14"))
+    t.sync()
+    t.sees("Dentist, moved", "Today, 16:00 to 17:00", "Plumber")
+    t.tell(cancel={"account": PRIVATE, "calendar": PRIVATE, "id": "plumber"})
+    t.sync()
+    t.misses("Plumber")
+    # One that a list leaves out, without word that it was cancelled, stays.
+    t.tell(vanish={"account": PRIVATE, "calendar": PRIVATE, "id": "dentist2"})
+    t.sync()
+    t.tell(forget={"account": PRIVATE, "calendar": PRIVATE})
+    t.sync()
+    time.sleep(1)
+    t.sees("Design review")
+
+
+@test
+def offline_there_is_everything_but_what_is_new():
+    t = yield T("offline")
+    t.cli("--sync")
+    p = t.start("--print", cut_off=True)
+    assert p.wait(30) == 0
+    t.app(cut_off=True)
+    t.sees("Design review", "Dentist")
+    t.do("next-meeting")
+    t.sees("Overlaps Dentist", "Mona Visser")
+    t.wait("why it is old", lambda: "Offline." in t.text() or "Google can’t be reached." in t.text())
+
+
+@test
+def one_account_that_fails_leaves_the_other():
+    """The API is off for both of the accounts, then on for one. What to
+    do is said, and the page looks again by itself."""
+    t = yield T("off", "--accounts", "off", "--fresh")
+    t.app_started = t.start()
+    t.sees("The Google Calendar API is off for this account.", "Turn On…")
+    off = [n for n in t.nodes() if n["role"] == "Button" and "Turn On" in (n.get("name") or "")]
+    whose = [n["name"] for n in t.nodes() if n["role"] == "ListItem" and "is off" in (n.get("value") or "")]
+    assert len(off) == len(whose) >= 1, t.text()
+    t.tell(api={"account": whose[0].split()[-1], "on": True})
+    t.do("sync")
+    t.wait("its calendars", lambda: "calendars," in t.text())
+    t.do("welcomed")
+    t.sees("Stand-up" if STUDIO in whose[0] else "Dentist")
+
+
+def filling(name):
+    """A new copy, in which the work account answers last. It has what the
+    day begins with."""
+    t = T(name, now="2027-01-13T11:52:00+01:00[Europe/Amsterdam]")
+    t.tell(fault={"kind": "hang", "account": STUDIO, "always": True})
+    return t
+
+
+@test
+def the_first_events_show_whichever_calendar_is_first():
+    t = yield filling("filling")
+    t.app()
+    t.do("view:day", "Datebook")
+    late = t.still("the first account", lambda: not t.node("Heading", "14 January") and t.slab("Dentist"))["y"]
+    t.tell(clear=True)
+    t.wait("the second account", lambda: t.slab("Stand-up"), 60)
+    t.wait("the morning in view", lambda: t.slab("Dentist")["y"] > late and not t.slab("Stand-up").get("offscreen"))
+
+
+@test
+def who_scrolled_stays_there_when_events_come_in():
+    t = yield filling("filling2")
+    t.app()
+    t.do("view:day", "Datebook")
+    # (Of the day, not of the week that showed before it.)
+    n = t.still("the first account", lambda: not t.node("Heading", "14 January") and t.slab("Dentist"))
+    was, c = n["y"], t.d.window()["content"]
+    t.ts("move", c["x"] + n["x"] + 30, c["y"] + n["y"] + 10)
+    t.ts("scroll", 0, -260)
+    t.ts("scroll", 0, 0)
+    t.wait("the night", lambda: t.slab("Dentist")["y"] > was + 200)
+    t.tell(clear=True)
+    t.wait("the second account", lambda: t.slab("Stand-up"), 60)
+    t.sync()
+    assert t.slab("Dentist")["y"] > was + 200, t.slab("Dentist")
+
+
+@test
+def a_refused_sign_in_is_said_and_the_copy_stays():
+    t = yield T("refused")
+    t.app()
+    t.sees("Design review")
+    t.tell(**{"fault": {"kind": "status", "status": 401, "reason": "authError", "account": STUDIO, "always": True}, "end-tokens": True})
+    t.do("sync")
+    t.sees("sign in again.")
+    t.sees("Design review", "Dentist")
+
+
+@test
+def the_token_stays_where_it_is():
+    t = yield T("token")
+    t.app()
+    t.sees("Design review")
+    t.tell(**{"end-tokens": True})
+    t.sync()
+    t.sees("Design review")
+    own = t.d.own()
+    for root in (own["XDG_DATA_HOME"], own["XDG_CONFIG_HOME"], own.get("XDG_CACHE_HOME", own["XDG_DATA_HOME"])):
+        for f in Path(root).rglob("*"):
+            assert not f.is_file() or b"standin-" not in f.read_bytes(), f
+    assert "standin-" not in (t.d.dir / "datebook.log").read_text()
+    for p in t.procs:
+        assert b"standin-" not in Path(f"/proc/{p.pid}/cmdline").read_bytes() + Path(f"/proc/{p.pid}/environ").read_bytes()
+
+
+# Reminders.
+
+
+@test
+def a_reminder_rings_once():
+    t = yield T("rings", *RINGS, now=clock("13:49:56"))
+    t.cli("--sync")
+    t.notifications()
+    p = t.start("--service")
+    t.wait("the reminder", lambda: t.rang("Design review"))
+    assert "in 10 minutes. Room 2" in json.dumps(t.noted()), t.noted()
+    p.kill()
+    p.wait(10)
+    # Started again a little later: what rang doesn't ring again. One that
+    # is due now does, so the service did look.
+    t.start("--service", now=clock("14:19:56"))
+    t.wait("the next reminder", lambda: t.rang("Dentist"), 30)
+    assert t.rang("Design review") == 1
+
+
+@test
+def a_reminder_waits_until_the_start():
+    t = yield T("snooze", *RINGS, now=clock("13:49:57"))
+    t.cli("--sync")
+    t.notifications()
+    p = t.start("--service")
+    t.wait("the reminder", lambda: t.rang("Design review"))
+    t.answer("Snooze…")
+    t.answer("At the Start")
+    t.wait("the notification gone", lambda: not any(n["shown"] for n in t.noted()["notifications"]))
+    t.wait("the answer written down", t.put_off)
+    p.kill()
+    p.wait(10)
+    rang = t.rang("Design review")
+    t.start("--service", now=clock("13:59:55"))
+    t.wait("the reminder again", lambda: t.rang("Design review") > rang, 30)
+    assert "now. Room 2" in json.dumps(t.noted()), t.noted()
+
+
+@test
+def a_reminder_of_what_was_cancelled_goes():
+    t = yield T("cancelled", *RINGS, now=clock("14:19:57"))
+    t.cli("--sync")
+    t.notifications()
+    t.start("--service")
+    t.wait("the reminder", lambda: t.rang("Dentist"))
+    t.tell(cancel={"account": PRIVATE, "calendar": PRIVATE, "id": "dentist2"})
+    t.cli("--sync")
+    t.app()
+    t.sync()
+    t.wait("the notification gone", lambda: not any(n["shown"] and "Dentist" in json.dumps(n) for n in t.noted()["notifications"]))
+
+
+@test
+def a_reminder_opens_its_event():
+    t = yield T("shows", *RINGS, now=clock("14:19:57"))
+    t.cli("--sync")
+    t.notifications()
+    t.start("--service")
+    t.wait("the reminder", lambda: t.rang("Dentist"))
+    t.answer("Show")
+    t.wait("the window", lambda: t.d.window("Datebook"))
+    t.wait("its card", lambda: t.node("Dialog", "Dentist"))
+
+
+@test
+def many_missed_reminders_are_one_notification():
+    t = yield T("missed", *RINGS, now=clock("08:00:00"))
+    for n, title in enumerate(("Paint", "Glue", "Screws")):
+        t.put(PRIVATE, PRIVATE, id=f"missed{n}", summary=title, start=at("11:00"), end=at("18:00"))
+    t.cli("--sync")
+    t.notifications()
+    p = t.start("--service")
+    # (It writes down since when it reminds.)
+    meta = t.d.own()["XDG_DATA_HOME"]
+    t.wait("the service", lambda: subprocess.run(["grep", "-rqa", "reminds-since", meta]).returncode == 0)
+    p.kill()
+    p.wait(10)
+    t.start("--service", now=clock("14:10:00"))
+    t.wait("the notification", lambda: "while you were away" in json.dumps(t.noted()))
+    assert t.rang("Paint") == 0 and t.rang("Glue") == 0, t.noted()
+
+
+# The window.
+
+
+@test
+def the_keyboard_alone_is_enough():
+    t = yield T("keys")
+    t.app()
+    t.sees("Design review")
+    heading = lambda said: t.wait(said, lambda: t.node("Heading", said))
+    t.key(M)
+    t.wait("the month", lambda: t.node("Cell", "13 January"))
+    t.key(W)
+    t.key(J)
+    t.wait("the next week", lambda: t.node("Heading", "20 January") and not t.node("Heading", "13 January"))
+    t.key(K)
+    t.key(K)
+    t.wait("the week before", lambda: t.node("Heading", "6 January"))
+    t.key(T_)
+    heading("13 January")
+    t.key(DOWN)
+    t.key(ENTER)
+    first = t.wait("a card", lambda: t.node("Dialog", ""))["name"]
+    t.key(DOWN)
+    t.wait("the next event's card", lambda: (n := t.node("Dialog", "")) and n["name"] != first)
+    t.key(ESC)
+    t.wait("no card", lambda: not t.node("Dialog", ""))
+    t.key(D)
+    t.wait("the day", lambda: not t.node("Heading", "14 January"))
+    t.key(SLASH)
+    t.type("bergen")
+    t.sees("Walk in the dunes")
+    t.key(ESC)
+    t.wait("the agenda again", lambda: not t.node("Button", "Stop Finding"))
+
+
+@test
+def a_calendar_that_is_hidden_stays_hidden():
+    t = yield T("hidden")
+    p = t.app()
+    t.sees("Rowing")
+    t.do("tab:calendars")
+    t.press("CheckBox", "Rowing club")
+    t.wait("no rowing", lambda: not any(n["name"] == "Rowing" for n in t.nodes() if n["role"] == "ListItem"))
+    t.do("quit")
+    p.wait(20)
+    t.app()
+    t.sees("Dentist")
+    assert not any(n["name"] == "Rowing" for n in t.nodes() if n["role"] == "ListItem"), t.text()
+    assert "Rowing" not in t.cli("--print", "2027-01-16")
+    t.press("CheckBox", "Rowing club")
+    t.wait("rowing", lambda: any(n["name"] == "Rowing" for n in t.nodes() if n["role"] == "ListItem"))
+
+
+@test
+def days_dragged_over_are_the_days_that_show():
+    t = yield T("dragged")
+    t.app()
+    a = t.wait("the small month", lambda: t.node("Button", "19 January"))
+    b = t.node("Button", "21 January")
+    t.drag(a, (b["x"] + b["width"] / 2, b["y"] + b["height"] / 2))
+    # (The agenda has headings too, left of these.)
+    days = lambda: [n["name"] for n in t.nodes() if n["role"] == "Heading" and " January" in n["name"] and n["x"] > 220]
+    t.wait("three days", lambda: len(days()) == 3 and "19 January" in days()[0] and "21 January" in days()[2])
+
+
+@test
+def a_new_day_begins_at_midnight():
+    t = yield T("midnight", now=clock("23:59:50"))
+    t.app()
+    t.sees("Tomorrow, 20:00 to 21:00")
+    t.sees("Today, 20:00 to 21:00")
+
+
+@test
+def a_second_start_shows_the_first_window():
+    t = yield T("second")
+    p = t.app()
+    q = t.start("--show", "2027-01-20")
+    assert q.wait(20) == 0
+    t.wait("the day", lambda: t.node("Heading", "20 January"))
+    q = t.start()
+    assert q.wait(20) == 0
+    assert len(t.d.windows()) == 1 and p.poll() is None
+
+
+@test
+def an_upgrade_in_place_keeps_the_window():
+    """The program's file is replaced and Olo says so with SIGURG, as
+    olo-session does. The process becomes the new program."""
+    t = yield T("upgrade")
+    own, new = t.d.dir / "datebook", t.d.dir / "datebook.new"
+    shutil.copy2(desk.BIN / "datebook", own)
+    p = t.app(own)
+    t.do("goto:2027-01-20")
+    # (A search closes the card, so the search comes first.)
+    t.do("find")
+    t.type("ferry")
+    t.sees("Call with the ferry company")
+    t.press("ListItem", "Studio move")
+    t.wait("the card", lambda: t.node("Dialog", "Studio move"))
+    exe = Path(f"/proc/{p.pid}/exe")
+    shutil.copy2(desk.BIN / "datebook", new)
+    new.replace(own)
+    t.wait("the old file gone", lambda: os.readlink(exe) == f"{own} (deleted)")
+    p.send_signal(signal.SIGURG)
+    t.wait("the new program", lambda: os.readlink(exe) == str(own))
+    t.sees("Call with the ferry company")
+    t.wait("the day", lambda: t.node("Heading", "20 January"))
+    t.wait("the card", lambda: t.node("Dialog", "Studio move"))
+
+
+@test
+def the_command_line_works_alone():
+    """No window is open. What it says is what Google has."""
+    t = yield T("cli")
+    assert "2 calendars" in t.cli("--sync") or "calendars" in t.cli("--sync")
+    today = json.loads(t.cli("--print"))
+    assert [e["title"] for e in today if not e["all_day"]] == ["Stand-up", "Call with the ferry company", "Design review", "Dentist", "Parents’ evening"], today
+    review = next(e for e in today if e["title"] == "Design review")
+    assert (review["start"][:16], review["place"], review["reply"], review["account"]) == ("2027-01-13T14:00", "Room 2", "yes", STUDIO), review
+    # The lunch is in both accounts, and is one.
+    friday = json.loads(t.cli("--print", "15 jan"))
+    assert sum(e["title"] == "Team lunch" for e in friday) == 1 and next(e for e in friday if e["title"] == "Team lunch")["also_in"], friday
+    assert "isn’t a day" in t.cli("--print", "someday", ok=False)
+    assert "comes before" in t.cli("--print", "2027-01-14", "2027-01-13", ok=False)
+
+
+def clicks_land(t, look):
+    """In these sizes a click opens or ticks what is under it."""
+    size, spacing = look
+    t.app()
+    for c in (f"text-size:{size}", f"spacing:{spacing}"):
+        t.do(c)
+    # The sidebar is as much wider as the text is larger.
+    t.wait("the sidebar's width", lambda: abs(t.node("Button", "The Month After")["x"] - (208 * size / 12 - 32)) < 14)
+    grid = lambda name, value: next((n for n in sorted(t.nodes(), key=lambda n: -n["x"]) if n["role"] == "ListItem" and n["name"] == name and value in (n.get("value") or "")), None)
+    side = lambda name, value: next((n for n in sorted(t.nodes(), key=lambda n: n["x"]) if n["role"] == "ListItem" and n["name"] == name and value in (n.get("value") or "")), None)
+    card = lambda name: t.wait(f"the card of {name}", lambda: t.node("Dialog", name))
+    shut = lambda: (t.key(ESC), t.wait("no card", lambda: not t.node("Dialog", "")))
+    # In the hours: one that another lies over, the one that lies over it,
+    # and one of all days.
+    for name in ("Design review", "Dentist", "Trade fair, Utrecht"):
+        t.click(t.still(name, lambda: grid(name, "")))
+        card(name)
+        shut()
+    # In the agenda.
+    for name, when in (("Print proofs", "Tomorrow"), ("Dentist", "Today")):
+        t.click(t.still(name, lambda: side(name, when)))
+        card(name)
+        shut()
+    # In the calendars.
+    t.do("tab:calendars")
+    t.press("CheckBox", "Rowing club")
+    t.wait("no rowing", lambda: not grid("Rowing", ""))
+    # In the month.
+    t.do("view:month")
+    t.click(t.still("Studio move", lambda: grid("Studio move", "")))
+    card("Studio move")
+    shut()
+    t.click(t.still("Haircut", lambda: grid("Haircut", "")))
+    card("Haircut")
+    shut()
+    # In the small month.
+    t.do("view:day")
+    t.press("Button", "20 January")
+    t.wait("the day", lambda: t.node("Heading", "20 January"))
+
+
+@test
+def clicks_land_on_the_largest_rows():
+    t = yield T("large")
+    clicks_land(t, (16, "roomy"))
+
+
+@test
+def clicks_land_on_the_smallest_rows():
+    t = yield T("least")
+    clicks_land(t, (11, "compact"))
+
+
+@test
+def a_narrow_window_has_everything():
+    t = yield T("narrow", size="840x1200")
+    t.app()
+    t.sees("Design review")
+    t.press("Button", "14 January")
+    t.wait("tomorrow first", lambda: (r := [n for n in t.nodes() if n["role"] == "ListItem"]) and r[0]["name"] == "Trade fair, Utrecht")
+    t.press("ListItem", "Plan the spring fair")
+    t.wait("the card", lambda: t.node("Dialog", "Plan the spring fair"))
+    t.press("Button", "Close")
+    t.wait("the list", lambda: not t.node("Dialog", ""))
+    t.do("find")
+    t.type("bergen")
+    t.press("ListItem", "Walk in the dunes")
+    t.wait("the card", lambda: t.node("Dialog", "Walk in the dunes"))
+    # The year has its months under each other, and opens at this one.
+    t.do("view:year")
+    t.wait("the year", lambda: t.node("Heading", "2027") and t.node("Button", "January"))
+    t.do("view:week")
+    t.wait("the days", lambda: t.node("Button", "14 January"))
+    for _ in range(7):
+        t.do("next")
+    t.do("view:year")
+    # (What is a little out of view is in the tree too, above the window.)
+    top = lambda name: next((n["y"] for n in t.nodes() if n.get("name") == name), None)
+    t.wait("March at the top", lambda: top("March") and 60 < top("March") < 140)
+    assert top("January") is None or top("January") < 0, top("January")
+
+
+@test
+def a_low_window_still_has_its_lists():
+    t = yield T("low", size="2560x760")
+    t.app()
+    n = t.still("the first event", lambda: min((n for n in t.nodes() if n["role"] == "ListItem" and n["x"] < 100), key=lambda n: n["y"], default=None))
+    assert not n.get("offscreen"), n
+    t.press("Tab", "Calendars")
+    n = t.still("the calendars", lambda: t.node("CheckBox", "Family"))
+    t.click(n)
+    t.wait("no party", lambda: not t.node("ListItem", "Noor’s party"))
+
+
+@test
+def the_year_leads_to_a_week_and_a_month():
+    t = yield T("year")
+    t.app()
+    day = lambda said: next((n for n in t.nodes("Datebook") if n["role"] == "Button" and said in (n.get("name") or "") and n["x"] > 240), None)
+    t.do("view:year", "Datebook")
+    t.wait("the year", lambda: t.node("Heading", "2027") and t.node("Button", "December"))
+    # (The stand-up and the dinner: a quarter of an hour and three hours.)
+    n = t.still("a day in January", lambda: day("22 January"))
+    assert n["value"] == "3 hours 15 minutes taken", n
+    assert day("13 January")["selected"] and not n["selected"]
+    # The arrows go from day to day, Return to that day's week.
+    t.key(RIGHT), t.key(DOWN)
+    t.wait("the day after next week", lambda: day("21 January")["selected"])
+    t.key(ENTER)
+    t.wait("the week of the 21st", lambda: t.slab("Dinner at Eva’s"))
+    # Another year, and a day in it that is clicked.
+    t.do("view:year", "Datebook"), t.do("next", "Datebook")
+    t.wait("the next year", lambda: t.node("Heading", "2028"))
+    t.do("back", "Datebook")
+    t.click(t.still("a day in March", lambda: day("10 March")))
+    t.wait("the week of 10 March", lambda: t.node("Heading", "March 2027"))
+    # A month's name leads to the month.
+    t.do("view:year", "Datebook")
+    t.press("Button", "June", "Datebook")
+    t.wait("June", lambda: t.node("Heading", "June 2027") and t.node("Cell", "Tuesday, 15 June"))
+
+
+@test
+def the_command_line_finds_when_everyone_is_free():
+    t = yield T("free")
+    t.cli("--sync")
+    alone = json.loads(t.cli("--free", "1h"))["times"]
+    # (Wednesday: the review and the dentist until half past three.)
+    assert alone[0]["from"].startswith("2027-01-13T15:30"), alone[:3]
+    said = json.loads(t.cli("--free", "1h", "mona@harbour.example", "nobody@elsewhere.example"))
+    both = said["times"]
+    assert said["not_shared"] == ["nobody@elsewhere.example"], said["not_shared"]
+    assert both and all(any(a["from"] <= b["from"] and b["to"] <= a["to"] for a in alone) for b in both), both
+    assert both != alone
+    for words in (["soon"], ["1h", "mona"], ["0m"]):
+        t.cli("--free", *words, ok=False)
+    assert t.changes() == []
+
+
+@test
+def tickbox_tasks_stand_beside_the_events():
+    t = yield T("tasks", "--tickbox")
+    # A Tickbox that writes down what it is asked.
+    own = t.d.own()
+    asked = t.d.dir / "tickbox-was-asked"
+    fake = t.d.dir / "tickbox"
+    fake.write_text(f'#!/bin/sh\necho "$@" >> {asked}\n')
+    fake.chmod(0o755)
+    (Path(own["XDG_DATA_HOME"]) / "applications/io.github.florisvlasveld.Tickbox.desktop").write_text(f"[Desktop Entry]\nType=Application\nName=Tickbox\nExec={fake}\n")
+    t.app()
+    # Nothing of it shows before the person asks for it.
+    t.sees("Design review")
+    assert "Write the ferry story" not in t.text() and "tasks" not in t.text()
+    t.do("tasks")
+    t.wait("a task in the hours", lambda: t.slab("Write the ferry story", "15:30 to 17:00"))
+    t.sees("3 tasks", "Book the train to Bergen", "Call the framer")
+    assert t.settings()["tasks"] is True
+    # The three of today are a list, the most urgent first.
+    t.click(t.still("today's tasks", lambda: t.slab("3 tasks")))
+    t.wait("the list", lambda: t.menu() == ["Send the invoice to Harbour", "Order paper for the poster", "Water the plants"])
+    t.key(DOWN), t.key(DOWN), t.key(ENTER)
+    t.wait("Tickbox", lambda: asked.exists() and asked.read_text() == "--show t1\n")
+    # What Tickbox changes shows at once. One that is done goes.
+    desk.tickbox(own["XDG_DATA_HOME"], [desk.TASKS[3] | {"due": {"date": "2027-01-14T09:00:00"}}, desk.TASKS[1] | {"checked": True}])
+    t.wait("the task on Thursday", lambda: t.slab("Write the ferry story", "Thursday, 14 January, 09:00") or t.slab("Write the ferry story", "09:00 to 10:30"))
+    t.sees("2 tasks")
+    # It can't be dragged or deleted here: nothing goes to Google.
+    t.drag(t.slab("Write the ferry story"), t.spot(15, "15:30"))
+    t.do("delete", ok=False)
+    time.sleep(1)
+    assert t.slab("Write the ferry story", "09:00 to 10:30"), t.text()
+    assert t.changes() == [], t.changes()
+    t.do("tasks")
+    t.wait("no tasks", lambda: "Write the ferry story" not in t.text() and "2 tasks" not in t.text())
+
+
+@test
+def the_wheel_zooms_and_turns_and_scrolls():
+    t = yield T("wheel")
+    t.app()
+    n = t.still("the dentist", lambda: t.d.window() and max((n for n in t.nodes() if n["role"] == "ListItem" and n["name"] == "Dentist"), key=lambda n: n["x"], default=None))
+    high = lambda: max((n for n in t.nodes() if n["role"] == "ListItem" and n["name"] == "Dentist"), key=lambda n: n["x"])
+    c = json.loads(t.ts("ipc", json.dumps({"type": "list_windows"})))["windows"][0]["content"]
+    t.ts("move", c["x"] + n["x"] + 30, c["y"] + n["y"] + 10)
+    t.ts("scroll", 0, 60)
+    t.wait("the hours to move", lambda: abs(high()["y"] - n["y"]) > 20)
+    was = high()["height"]
+    t.do("hours:taller")
+    t.wait("taller hours", lambda: high()["height"] > was)
+    t.do("hours:usual")
+    t.wait("the usual hours", lambda: abs(high()["height"] - was) < 1)
+    t.ts("scroll", 400, 0)
+    t.ts("scroll", 0, 0)
+    t.wait("other days", lambda: not t.node("Heading", "11 January"))
+
+
+# What moves.
+
+
+@test
+def what_is_done_here_is_seen_to_move():
+    """Where an event stands is known at once, and what is clicked is there.
+    What is drawn goes there."""
+    t = yield T("glide", now=clock("13:52"), motion=300)
+    t.app()
+    t.do("select:" + t.wait("its key", lambda: t.key_of("Print proofs", "14")))
+    was = t.slab("Print proofs", "10:00 to 11:00")
+    t.wait("it chosen", lambda: t.dark(was))
+    t.do("nudge:1+180")
+    now = t.wait("its new place", lambda: t.slab("Print proofs", "Friday, 13:00") or t.slab("Print proofs", "13:00 to 14:00"))
+    assert t.dark(was) and not t.dark(now), "it is still on its way"
+    t.click(now)
+    t.sees("Friday, 15 January, 13:00 to 14:00")
+    t.do("close-card")
+    # Undo from there, and it goes.
+    t.do("undo")
+    n = t.wait("it back", lambda: t.slab("Print proofs", "10:00 to 11:00"))
+    assert (n["x"], n["y"]) == (was["x"], was["y"])
+    t.do("delete")
+    t.wait("it gone", lambda: not t.slab("Print proofs"))
+    assert t.dark(was), "it is still going"
+    # One that comes is there before it is drawn.
+    x, y = t.spot(14, "17:45")
+    ground = t.colour(x, y)
+    t.do("new-at:2027-01-14T17:00+60")
+    t.wait("the new one", lambda: t.slab("New Event"))
+    assert t.colour(x, y) == ground, "it is still coming"
+
+
+@test
+def the_days_that_come_can_be_used_while_they_slide():
+    t = yield T("slide", now=clock("13:52"), motion=3000)
+    t.app()
+    n = t.wait("Saturday", lambda: t.slab("Rowing", "Saturday"))
+    t.drawn(t.d.window())
+    at = n["x"] + n["width"] * 0.6, n["y"] + n["height"] * 0.8
+    seen = t.colour(*at)
+    t.do("next")
+    n = t.wait("the next week", lambda: t.node("Heading", "18 January") and t.slab("Supplier visit"))
+    assert t.colour(*at) == seen, "the week goes by"
+    t.click(n)
+    t.sees("Tuesday, 19 January, 14:00")
+    # Far away is there at once.
+    t.do("goto:2027-06-10")
+    t.wait("June", lambda: t.node("Heading", "10 June"))
+    t.wait("it in the picture", lambda: t.colour(*at) != seen)
+    # The month too.
+    t.do("today")
+    t.do("view:month")
+    n = t.wait("today", lambda: t.node("Cell", "13 January"))
+    # (Its ground isn't that of the day beside it.)
+    under = lambda x: t.colour(x, n["y"] + n["height"] - 3)
+    t.wait("the month in the picture", lambda: under(n["x"] + 4) != under(n["x"] - 4))
+    seen = under(n["x"] + 4)
+    t.do("next")
+    to = t.wait("February", lambda: t.node("Cell", "24 February") and next((n for n in t.nodes() if n["name"] == "Design review" and "24 February" in (n.get("value") or "")), None))
+    assert under(n["x"] + 4) == seen, "the month goes by"
+    t.click(to)
+    t.sees("Wednesday, 24 February, 14:00")
+
+
+@test
+def what_others_change_is_there_at_once():
+    """And so is everything with Animations off, also after the next start."""
+    t = yield T("at-once", now=clock("13:52"), motion=3000)
+    p = t.app()
+    key = t.wait("its key", lambda: t.key_of("Dentist"))
+    t.do("select:" + key)
+    was = t.slab("Dentist", "14:30")
+    t.wait("it chosen", lambda: t.dark(was))
+    e = t.google("Dentist")[0]
+    t.put(PRIVATE, PRIVATE, **{**e, "start": {**e["start"], "dateTime": "2027-01-13T16:30:00+01:00"}, "end": {**e["end"], "dateTime": "2027-01-13T17:30:00+01:00"}})
+    t.sync()
+    now = t.wait("its new place", lambda: t.slab("Dentist", "16:30 to 17:30"))
+    t.wait("an end to the old one", lambda: not t.dark(was))
+    t.do("select:" + t.key_of("Dentist"))
+    t.wait("it there", lambda: t.dark(now))
+    t.do("animations")
+    for again in (False, True):
+        if again:
+            t.do("quit")
+            p.wait(20)
+            t.app()
+            t.do("select:" + t.wait("its key", lambda: t.key_of("Dentist", "14")))
+        a = t.wait("Dentist", lambda: t.slab("Dentist"))
+        t.wait("it chosen", lambda: t.dark(a))
+        t.do("nudge:1+0")
+        b = t.wait("it moved", lambda: (n := t.slab("Dentist")) and n["x"] > a["x"] and n)
+        t.wait("it in the picture", lambda: t.dark(b) and not t.dark(a))
+    assert t.settings()["animations"] is False
+
+
+@test
+def a_window_rests_once_nothing_moves():
+    """No frame is drawn after a movement, nor once the light is out."""
+    t = yield T("rests", now=clock("13:52"))
+    t.app()
+    key = t.wait("its key", lambda: t.key_of("Print proofs", "14"))
+    def rests():
+        t.frames()
+        time.sleep(0.5)
+        return t.frames() == 0
+    for command in ("next", "back", f"event:{key}", "close-card", "nudge:0+60", "undo", "view:month", "next"):
+        t.do(command)
+        t.wait(f"an end to {command}", rests)
+
+
+# Changes.
+
+
+def starts(time, day="13"):
+    return lambda e: e["start"].get("dateTime", "").startswith(f"2027-01-{day}T{time}")
+
+
+@test
+def an_event_is_drawn_in_the_week():
+    t = yield T("draw")
+    t.app()
+    t.pull(t.spot(14, "17:05"), t.spot(14, "18:20"))
+    # The card asks for its title at once.
+    t.wait("the title's field", lambda: t.node("TextInput", "Title"))
+    t.type("Swim")
+    t.key(ENTER)
+    t.at_google("Swim", lambda e: starts("17:00", "14")(e) and e["end"]["dateTime"].startswith("2027-01-14T18:30"))
+    (method, path, query, body), = t.changes()
+    assert (method, path) == ("POST", f"{PRIVATE}/events") and "attendees" not in body and "sendUpdates=none" in query, (path, query, body)
+    t.wait("it in the week", lambda: t.slab("Swim", "17:00 to 18:30"))
+
+
+@test
+def an_event_that_was_only_begun_leaves_nothing():
+    t = yield T("begun")
+    t.app()
+    for end in (lambda: t.key(ESC), lambda: t.do("today")):
+        t.pull(t.spot(14, "17:00"), t.spot(14, "18:00"))
+        t.wait("the title's field", lambda: t.node("TextInput", "Title"))
+        t.wait("its place", lambda: t.slab("New Event"))
+        end()
+        t.wait("the card to close", lambda: not t.node("TextInput", "Title"))
+        t.wait("an empty place", lambda: not t.slab("New Event"))
+    t.sync()
+    assert not t.changes(), t.changes()
+
+
+@test
+def an_event_is_dragged_and_taken_back():
+    """To another day and hour, by its end, and both back with Undo, also
+    at Google."""
+    t = yield T("move")
+    t.app()
+    n = t.wait("Print proofs", lambda: t.slab("Print proofs", "10:00 to 11:00"))
+    # (From where the drag begins, two days on and three hours later.)
+    a = (n["x"] + 40, n["y"] + n["height"] / 2)
+    x, y = t.spot(16, "13:30")
+    t.pull(a, (x, y))
+    t.at_google("Print proofs", starts("13:00", "16"), account=PRIVATE if t.google("Print proofs") else STUDIO)
+    whose = PRIVATE if t.google("Print proofs") else STUDIO
+    n = t.wait("it there", lambda: t.slab("Print proofs", "13:00 to 14:00"))
+    x, y = t.spot(16, "14:45")
+    t.pull((n["x"] + 40, n["y"] + n["height"] - 2), (x, y))
+    t.at_google("Print proofs", lambda e: e["end"]["dateTime"].startswith("2027-01-16T14:45") and starts("13:00", "16")(e), account=whose)
+    t.do("undo")
+    t.at_google("Print proofs", lambda e: e["end"]["dateTime"].startswith("2027-01-16T14:00"), account=whose)
+    t.do("undo")
+    t.at_google("Print proofs", starts("10:00", "14"), account=whose)
+    t.wait("it back", lambda: t.slab("Print proofs", "10:00 to 11:00"))
+    t.do("redo")
+    t.at_google("Print proofs", starts("13:00", "16"), account=whose)
+    assert all("sendUpdates=none" in q for _, _, q, _ in t.changes()), t.changes()
+
+
+@test
+def in_the_month_an_event_goes_to_another_day_or_is_copied():
+    """The hour stays. With ⌥ held the first one stays where it was, and
+    the copy has a life of its own."""
+    t = yield T("month-drag")
+    t.app()
+    t.do("view:month")
+    t.wait("the month", lambda: t.node("Cell", "13 January"))
+    t.drawn(t.d.window())
+    line = lambda name, day: next((n for n in t.nodes() if n["role"] == "ListItem" and n["name"] == name and day in (n.get("value") or "") and n["x"] > 210), None)
+    n = t.wait("Haircut", lambda: line("Haircut", "21 January, 18:00"))
+    to = t.wait("the 26th", lambda: line("Photo shoot", "26 January"))
+    t.pull((n["x"] + 30, n["y"] + 8), (to["x"] + 30, to["y"] + 40))
+    t.at_google("Haircut", starts("18:00", "26"), account=PRIVATE)
+    n = t.wait("it there", lambda: line("Haircut", "26 January, 18:00"))
+    to = t.wait("the 19th", lambda: line("Supplier visit", "19 January"))
+    alt = lambda down: t.ts("ipc", json.dumps({"type": "synthetic", "events": [{"type": "key", "key": ALT, "pressed": down}]}))
+    alt(True)
+    t.pull((n["x"] + 30, n["y"] + 8), (to["x"] + 30, to["y"] + 40))
+    alt(False)
+    t.wait("both at Google", lambda: sorted(e["start"]["dateTime"][8:16] for e in t.google("Haircut")) == ["19T18:00", "26T18:00"], 30)
+    t.do("undo")
+    t.wait("one at Google", lambda: [e["start"]["dateTime"][8:16] for e in t.google("Haircut")] == ["26T18:00"], 30)
+
+
+@test
+def the_keys_for_a_new_event_work_everywhere():
+    """With the desktop's own portal: it asks, and what it says is kept."""
+    ours, desktops = shutil.which("olo-portal"), Path("/usr/libexec/xdg-desktop-portal")
+    if not ours or not desktops.exists():
+        print("      (not run: this computer has no olo-portal or xdg-desktop-portal)")
+        return
+    t = yield T("keys", "--set", json.dumps({"background": True}))
+    portals = t.d.dir / "portals"
+    portals.mkdir()
+    (portals / "olo.portal").write_text("[portal]\nDBusName=org.freedesktop.impl.portal.desktop.olo\nInterfaces=org.freedesktop.impl.portal.GlobalShortcuts;\n")
+    (portals / "portals.conf").write_text("[preferred]\ndefault=olo\n")
+    env = t.env() | {"XDG_DESKTOP_PORTAL_DIR": str(portals), "XDG_CURRENT_DESKTOP": "olo"}
+    bus = env["DBUS_SESSION_BUS_ADDRESS"]
+    has = lambda name: subprocess.run(["busctl", f"--address={bus}", "status", name], capture_output=True).returncode == 0
+    for name, args in (("org.freedesktop.impl.portal.desktop.olo", [ours, "--bus", bus]), ("org.freedesktop.portal.Desktop", [desktops])):
+        t.procs.append(subprocess.Popen(args, env=env, stdout=open(t.d.dir / "portal.log", "a"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True))
+        t.wait(name, lambda: has(name))
+    # (With no window open the service has the keys all the same.)
+    service = t.start("--service")
+    p = t.app()
+    windows = lambda: json.loads(t.ts("ipc", '{"type":"list_windows"}'))["windows"]
+    asks = lambda: next((w for w in windows() if w["title"] == "Keyboard Shortcuts"), None)
+
+    def answer(key):
+        w = t.wait("the desktop's question", asks)
+        t.ts("ipc", json.dumps({"type": "activate", "id": w["id"]}))
+        t.wait("it in front", lambda: (asks() or {}).get("focused"))
+        t.key(key)
+        t.wait("the question gone", lambda: not asks())
+
+    t.do("new-key:1")
+    answer(ENTER)
+    t.wait("the keys", lambda: t.meta().get("keys") == "CTRL+LOGO+n yes")
+    t.do("close")
+    t.wait("no window", lambda: not t.d.window() and p.poll() is not None)
+    t.key(CTRL, META, 49)
+    t.wait("New Event alone", lambda: [w["title"] for w in t.d.windows()] == ["New Event"])
+    t.key(ESC)
+    t.wait("no window", lambda: not t.d.windows())
+    # Other keys: the desktop asks again, and a no is a no.
+    p = t.app()
+    t.do("new-key:2")
+    answer(ESC)
+    t.wait("the no", lambda: t.meta().get("keys") == "ALT+LOGO+n no")
+    t.do("close")
+    t.wait("no window", lambda: not t.d.window() and p.poll() is not None)
+    for keys in ((ALT, META, 49), (CTRL, META, 49)):
+        t.key(*keys)
+    # (Time to do what it shouldn't.)
+    time.sleep(2)
+    assert not windows(), windows()
+    assert service.poll() is None
+
+
+@test
+def an_event_of_someone_else_stays_where_it_is():
+    t = yield T("theirs")
+    t.app()
+    n = t.wait("Plan the spring fair", lambda: t.slab("Plan the spring fair"))
+    t.pull((n["x"] + 40, n["y"] + n["height"] / 2), t.spot(15, "19:00"))
+    time.sleep(1)
+    assert t.slab("Plan the spring fair", "15:00 to 16:00"), t.text()
+    t.sync()
+    assert not t.changes(), t.changes()
+
+
+@test
+def what_someone_else_asked_goes_and_comes_back():
+    t = yield T("removed")
+    t.app()
+    t.do("event:" + t.key_of("Design review"))
+    t.key(ESC)
+    t.do("delete")
+    t.wait("the question", lambda: t.node("Button", "All Events", "Repeating Event"))
+    assert not t.node("Button", "This and Following", "Repeating Event"), "only the host can end a series"
+    t.answer_alert("This Event")
+    t.answer_alert("Remove")
+    t.wait("it gone", lambda: not t.slab("Design review"))
+    mine = lambda b: [g["responseStatus"] for g in b.get("attendees", []) if g.get("self")]
+    t.wait("it gone at Google", lambda: any((b or {}).get("status") == "cancelled" for *_, b in t.changes()), 30)
+    # Google brings it back by an answer, and by nothing else.
+    t.do("undo")
+    t.wait("it back", lambda: t.slab("Design review"))
+    t.wait("the answer at Google", lambda: mine(t.changes()[-1][3] or {}) == ["accepted"], 30)
+    t.sync()
+    assert t.slab("Design review") and len(t.changes()) == 2, t.changes()
+
+
+@test
+def guests_hear_only_what_they_are_to_hear():
+    """A changed meeting waits for Send Changes. Closing asks, Save Without
+    Mail mails nobody, and Send Changes does."""
+    t = yield T("guests")
+    t.app()
+    t.do("new-event:Kick-off thu 16:30")
+    t.wait("the window", lambda: t.d.window("New Event"))
+    t.do("guests", "New Event")
+    t.type("mona")
+    t.sees("Return invites Mona Visser", title="New Event")
+    t.key(ENTER)
+    t.sees("Invite 1 Person", title="New Event")
+    assert not t.changes(), t.changes()
+    t.press("Button", "Invite 1 Person", "New Event")
+    t.at_google("Kick-off", lambda e: any(g["email"].startswith("mona") for g in e["attendees"]))
+    assert [m["kind"] for m in t.mail()] == ["invited"] or len(t.mail()) == 1, t.mail()
+    t.wait("it in the week", lambda: t.slab("Kick-off"))
+    t.do("event:" + t.key_of("Kick-off", "2027-01-14"))
+    t.do("edit:place", "Datebook")
+    t.type("Room 9")
+    t.key(ENTER)
+    t.sees("Send Changes")
+    t.sync()
+    assert len(t.changes()) == 1, t.changes()
+    # Closing asks. Cancel comes back to the card.
+    t.do("today")
+    t.wait("the question", lambda: len(t.d.windows()) > 1)
+    t.key(ESC)
+    t.wait("the card", lambda: t.node("Button", "Send Changes"))
+    t.press("Button", "Save Without Mail")
+    t.at_google("Kick-off", lambda e: e.get("location") == "Room 9")
+    assert len(t.mail()) == 1 and "sendUpdates=none" in t.changes()[-1][2], (t.mail(), t.changes())
+    t.do("edit:place", "Datebook")
+    t.key(CTRL, 30)
+    t.type("Room 10")
+    t.key(ENTER)
+    t.press("Button", "Send Changes")
+    t.at_google("Kick-off", lambda e: e.get("location") == "Room 10")
+    assert len(t.mail()) == 2 and "sendUpdates=all" in t.changes()[-1][2], (t.mail(), t.changes())
+
+
+@test
+def a_time_is_found_that_suits_everyone():
+    """The list has the times when all are free, and those that suit all but
+    one with the reason. What is chosen shows in every column and in the
+    card. Nothing goes to Google before the invitation does, and Cancel
+    brings back what was there."""
+    t = yield T("find-time")
+    t.app()
+    t.do("new-at:2027-01-14T09:00+60")
+    t.type("Budget for the fair")
+    for who in ("mona", "joost"):
+        t.do(f"invite:{who}@harbour.example")
+    t.press("Button", "Find a Time")
+    t.sees("Everyone is free", "All but one", "shares details with you", "shares busy times")
+    # Someone is added here too.
+    t.press("Button", "Add someone")
+    t.type("karim")
+    t.sees("Invite Karim Aziz")
+    t.key(ENTER)
+    t.key(ESC)
+    t.wait("Karim's column", lambda: t.node("Heading", "Karim Aziz"))
+    row = lambda name: t.wait(name, lambda: next((n for n in t.nodes() if n["role"] == "ListItem" and n["name"] == name), None))
+    row("Tomorrow, 14:00 to 15:00")
+    assert row("Tomorrow, 11:00 to 12:00")["value"] == "Mona has “Printer, on site”", row("Tomorrow, 11:00 to 12:00")
+    blocks = lambda when: [n for n in t.nodes() if n["role"] == "ListItem" and n["name"] == "Budget for the fair" and when in (n.get("value") or "")]
+    t.press("ListItem", "Tomorrow, 14:00 to 15:00")
+    t.wait("it in all four columns", lambda: len(blocks("14:00 to 15:00")) == 4)
+    # The next one, and a longer one.
+    t.press("Button", "Next Free Time")
+    t.wait("Monday", lambda: t.node("Heading", "18 January") and len(blocks("11:00 to 12:00")) == 4)
+    t.do("length:120")
+    t.wait("two hours", lambda: len(blocks("11:00 to 13:00")) == 4)
+    # Back: the card is as it was, without Karim.
+    t.press("Button", "Cancel")
+    t.wait("the card", lambda: t.node("Dialog", "Budget for the fair"))
+    t.sees("Tomorrow, 09:00 to 10:00", "2 guests")
+    t.misses("Karim Aziz")
+    # A click in someone's column puts it there, and the title leads back.
+    t.do("find-time")
+    t.wait("the columns", lambda: len(blocks("09:00 to 10:00")) == 3)
+    t.press("ListItem", "Tomorrow, 14:00 to 15:00")
+    t.wait("it there", lambda: len(blocks("14:00 to 15:00")) == 3)
+    t.press("Button", "Budget for the fair")
+    t.wait("the card", lambda: t.node("Dialog", "Budget for the fair"))
+    t.sees("Tomorrow, 14:00 to 15:00")
+    assert not t.changes(), t.changes()
+    t.do("find-time")
+    t.press("Button", "Invite 2 People")
+    t.at_google("Budget for the fair", lambda e: "T14:00" in e["start"]["dateTime"] and len(e["attendees"]) == 3)
+    assert [m["kind"] for m in t.mail()] == ["invitation"] * 2, t.mail()
+    t.wait("the week again", lambda: t.node("Button", "New Event") and t.slab("Budget for the fair"))
+
+
+@test
+def a_meeting_moves_to_a_time_that_suits():
+    """A meeting that is planned again stands still at Google until it is
+    sent, and doesn't stand in its own way. When Google can't be asked, that
+    is said, and nothing is offered."""
+    t = yield T("replan")
+    person = lambda who, **more: {"email": f"{who}@harbour.example", "responseStatus": "accepted"} | more
+    t.put(STUDIO, STUDIO, id="handover", summary="Handover", start={"dateTime": "2027-01-14T14:00:00+01:00"}, end={"dateTime": "2027-01-14T15:00:00+01:00"},
+          organizer={"email": STUDIO, "self": True}, attendees=[person("sam", self=True, organizer=True), person("mona", displayName="Mona Visser")])
+    t.app()
+    t.wait("it", lambda: t.slab("Handover"))
+    t.tell(fault={"kind": "status", "status": 503, "always": True, "path": "/freeBusy"})
+    t.do("event:" + t.key_of("Handover", "2027-01-14"))
+    t.press("Button", "Find a Time")
+    t.sees("Google can’t be reached.", "Try Again")
+    t.misses("Everyone is free, ")
+    t.tell(clear=True)
+    t.press("Button", "Try Again")
+    on = lambda name: t.wait(name, lambda: next((n for n in t.nodes() if n["role"] == "ListItem" and n["name"].startswith(name)), None))
+    on("Tomorrow, 13:30 to 15:00")
+    blocks = lambda when: [n for n in t.nodes() if n["role"] == "ListItem" and n["name"] == "Handover" and when in (n.get("value") or "")]
+    # By hand: half an hour up in Mona's column.
+    n = t.wait("both columns", lambda: len(blocks("14:00")) == 2 and blocks("14:00")[1])
+    t.pull((n["x"] + 60, n["y"] + 12), (n["x"] + 60, n["y"] + 12 - n["height"] / 2))
+    t.wait("it half an hour earlier", lambda: len(blocks("13:30 to 14:30")) == 2)
+    t.do("back")
+    t.do("next")
+    t.sync()
+    assert not t.changes(), t.changes()
+    t.press("Button", "Send Changes")
+    t.at_google("Handover", lambda e: "T13:30" in e["start"]["dateTime"], STUDIO)
+    assert len(t.changes()) == 1 and "sendUpdates=all" in t.changes()[0][2], t.changes()
+
+
+@test
+def an_upgrade_in_place_keeps_what_is_planned():
+    t = yield T("replan-upgrade")
+    own, new = t.d.dir / "datebook", t.d.dir / "datebook.new"
+    shutil.copy2(desk.BIN / "datebook", own)
+    p = t.app(own)
+    t.do("new-at:2027-01-14T09:00+60")
+    t.type("Budget for the fair")
+    t.do("invite:mona@harbour.example")
+    t.do("find-time")
+    t.wait("a time", lambda: t.node("ListItem", "Tomorrow, 13:30 to 15:00"))
+    t.do("free:2")
+    day = t.wait("the day", lambda: next((n["name"] for n in t.nodes() if n["role"] == "Heading" and "January" in n["name"]), None))
+    exe = Path(f"/proc/{p.pid}/exe")
+    shutil.copy2(desk.BIN / "datebook", new)
+    new.replace(own)
+    t.wait("the old file gone", lambda: os.readlink(exe) == f"{own} (deleted)")
+    p.send_signal(signal.SIGURG)
+    t.wait("the new program", lambda: os.readlink(exe) == str(own))
+    t.wait("the same day", lambda: t.node("Heading", day) and t.node("Heading", "Mona Visser"))
+    t.press("Button", "Cancel")
+    t.sees("Tomorrow, 09:00 to 10:00")
+
+
+@test
+def colleagues_stand_beside_the_days():
+    """Someone from the meetings, by name or by address: a lane in the week,
+    a column in the day. A new event drawn in their column is with them."""
+    t = yield T("colleagues")
+    t.app()
+    t.do("tab:calendars")
+    t.press("Button", "Add a Colleague", "Datebook")
+    t.wait("the list", lambda: t.node("ListItem", "Mona Visser", "Add a Colleague"))
+    t.type("mona")
+    t.wait("one name", lambda: [n["name"] for n in t.nodes("Add a Colleague") if n["role"] == "ListItem"] == ["Mona Visser"])
+    t.key(ENTER)
+    lane = lambda said: next((n for n in t.nodes("Datebook") if n["role"] == "ListItem" and n["name"].startswith(said)), None)
+    n = t.wait("the lane", lambda: lane("Mona Visser: Printer, on site, 11:00 to 12:00"))
+    # (Your own event ends where the lane begins.)
+    own = t.slab("Print proofs")
+    assert own["x"] + own["width"] <= n["x"], (own, n)
+    # Whoever isn't in a meeting goes by their address.
+    t.do("colleague", "Datebook")
+    t.sees("Karim Aziz", title="Add a Colleague")
+    t.type("nobody at all")
+    t.sees("Nobody with this name", title="Add a Colleague")
+    t.key(ESC)
+    t.do("add-colleague:stranger@elsewhere.example", "Datebook")
+    t.wait("that nothing is shared", lambda: (t.node("CheckBox", "stranger@elsewhere.example", "Datebook") or {}).get("value") == "doesn’t share busy times")
+    # Unticked, they are gone from the week.
+    t.press("CheckBox", "stranger@elsewhere.example", "Datebook")
+    t.wait("it off", lambda: not t.node("CheckBox", "stranger@elsewhere.example", "Datebook")["checked"])
+    # In the day a column, where a double click begins an event with them.
+    t.do("open-day:2027-01-14", "Datebook")
+    t.wait("the column", lambda: t.node("Heading", "Mona Visser") and not t.node("Heading", "stranger@elsewhere.example"))
+    n = t.still("Mona's hour", lambda: next((n for n in t.nodes("Datebook") if n["role"] == "ListItem" and n["name"] == "Printer, on site"), None))
+    t.pull((n["x"] + 60, n["y"] - 20), (n["x"] + 60, n["y"] - 6))
+    t.wait("the card", lambda: t.node("Dialog", ""))
+    # (In the account of the studio, where Mona works too.)
+    t.sees("1 guest", title="Datebook")
+    t.wait("the studio's calendar", lambda: any(n["role"] == "Button" and "Main calendar" in n["name"] and STUDIO in n["name"] for n in t.nodes("Datebook")))
+    t.key(ESC)
+    t.wait("no card", lambda: not t.node("Dialog", ""))
+    # A click on what is theirs opens nothing.
+    t.click(t.still("Mona's hour", lambda: next((n for n in t.nodes("Datebook") if n["role"] == "ListItem" and n["name"] == "Printer, on site"), None)), "Datebook")
+    t.do("remove-colleague:mona@harbour.example", "Datebook")
+    t.wait("one day again", lambda: not t.node("Heading", "Mona Visser") and not t.node("Dialog", ""))
+    assert not t.changes(), t.changes()
+
+
+@test
+def what_was_heard_of_colleagues_stays_when_google_is_away():
+    t = yield T("colleagues-away")
+    t.app()
+    t.do("add-colleague:karim@harbour.example")
+    lane = lambda: any(n["role"] == "ListItem" and n["name"].startswith("Karim Aziz: Busy") for n in t.nodes())
+    t.wait("the lane", lane)
+    t.tell(fault={"kind": "status", "status": 503, "always": True, "path": "/freeBusy"})
+    asked = lambda: sum(a["path"].endswith("/freeBusy") for a in t.asked())
+    was = asked()
+    t.sync()
+    t.wait("another question", lambda: asked() > was)
+    t.do("tab:calendars")
+    says = lambda said: t.wait(said, lambda: t.node("CheckBox", "Karim Aziz").get("value") == said)
+    says("Google can’t be reached.")
+    assert lane()
+    t.tell(clear=True)
+    t.sync()
+    says("shares busy times")
+    assert lane()
+
+
+def two_more_ask(t):
+    """An invitation for every week and one that overlaps the dentist."""
+    asked = lambda who, name: {"organizer": {"email": who, "displayName": name}, "attendees": [{"email": who, "displayName": name, "organizer": True, "responseStatus": "accepted"}, {"email": STUDIO, "self": True, "responseStatus": "needsAction"}]}
+    at = lambda a, b: {"start": {"dateTime": f"2027-01-{a}:00+01:00", "timeZone": "Europe/Amsterdam"}, "end": {"dateTime": f"2027-01-{b}:00+01:00", "timeZone": "Europe/Amsterdam"}}
+    t.put(STUDIO, STUDIO, id="oneonone", summary="Coffee with Eva", recurrence=["RRULE:FREQ=WEEKLY;BYDAY=TU"], **at("19T09:00", "19T09:30"), **asked("eva@harbour.example", "Eva de Wit"))
+    t.put(STUDIO, STUDIO, id="quotes", summary="Quotes for the printer", **at("13T15:00", "13T16:00"), **asked("mona@harbour.example", "Mona Visser"))
+
+
+@test
+def invitations_are_answered_from_their_list():
+    t = yield T("asked")
+    two_more_ask(t)
+    t.app()
+    t.press("Button", "3 invitations to answer")
+    row = lambda name: next((n for n in t.nodes("Datebook") if n["role"] == "ListItem" and n["x"] < 200 and n["name"] == name), None)
+    n = t.wait("the first", lambda: row("Quotes for the printer"))
+    assert "Asked by Mona Visser" in n["value"] and "Overlaps Dentist, 14:30 to 15:30" in n["value"], n
+    assert "Every week on Tuesday" in t.wait("the series", lambda: row("Coffee with Eva"))["value"], row("Coffee with Eva")
+    # (The buttons are in the order of the list.)
+    button = lambda word: t.still(word, lambda: next((n for n in t.nodes("Datebook") if n["role"] == "Button" and n["name"] == word), None))
+    t.click(button("No"), "Datebook")
+    mine = lambda e: next(a["responseStatus"] for a in e["attendees"] if a.get("self"))
+    t.at_google("Quotes for the printer", lambda e: mine(e) == "declined", STUDIO)
+    t.wait("one less", lambda: not row("Quotes for the printer") and row("Plan the spring fair"))
+    # A click on its words opens its card beside the list.
+    t.press("ListItem", "Plan the spring fair", "Datebook")
+    t.wait("the card", lambda: t.node("Dialog", "Plan the spring fair"))
+    t.do("reply:maybe", "Datebook")
+    t.at_google("Plan the spring fair", lambda e: mine(e) == "tentative", STUDIO, TEAM)
+    t.key(ESC)
+    # The series asks which.
+    t.wait("the last", lambda: not row("Plan the spring fair"))
+    t.click(button("Yes"), "Datebook")
+    t.answer_alert("All Events")
+    t.at_google("Coffee with Eva", lambda e: mine(e) == "accepted", STUDIO)
+    t.sees("Everything is answered", title="Datebook")
+    t.press("Button", "Back to the Agenda", "Datebook")
+    t.wait("the agenda", lambda: row("Design review"))
+    t.misses("to answer", "Datebook")
+
+
+@test
+def a_private_event_shows_as_busy_at_work():
+    t = yield T("busy")
+    t.app()
+    t.do("event:" + t.key_of("Dentist", "13"))
+    t.wait("the card", lambda: t.node("Dialog", "Dentist"))
+    t.do(f"busy:{STUDIO}/{STUDIO}")
+    e = t.at_google("Busy", lambda e: e["visibility"] == "private", STUDIO)
+    assert "14:30" in e["start"]["dateTime"] and "Dentist" not in json.dumps(e) and "location" not in e, e
+    # One event here, that says where else it shows.
+    t.sees(f"Shown as busy in {STUDIO}")
+    t.misses("Busy, ")
+    # It goes along.
+    t.do("nudge:0+15")
+    t.wait("both later", lambda: all("14:45" in t.google(n, a)[0]["start"]["dateTime"] for n, a in (("Dentist", PRIVATE), ("Busy", STUDIO))))
+    # Moved on the phone, the card says so and puts it right.
+    d = t.google("Dentist", PRIVATE)[0]
+    t.put(PRIVATE, PRIVATE, id=d["id"], start={**d["start"], "dateTime": "2027-01-13T16:00:00+01:00"}, end={**d["end"], "dateTime": "2027-01-13T17:00:00+01:00"})
+    t.key(ESC)
+    t.sync()
+    t.wait("the block alone", lambda: t.key_of("Busy", "13"))
+    t.do("event:" + t.key_of("Busy", "13"))
+    t.sees("This shows you as busy for “Dentist”, which is at another time now.")
+    t.press("Button", "Move the Block")
+    t.at_google("Busy", lambda e: "16:00" in e["start"]["dateTime"] and "17:00" in e["end"]["dateTime"], STUDIO)
+    # And it goes with the event.
+    t.key(ESC)
+    t.do("event:" + t.key_of("Dentist", "13"))
+    t.sees(f"Shown as busy in {STUDIO}")
+    t.do("delete")
+    t.wait("both gone", lambda: not t.google("Dentist", PRIVATE) and not t.google("Busy", STUDIO), 30)
+    assert not t.mail(), t.mail()
+
+
+@test
+def an_event_is_made_again_from_a_template():
+    t = yield T("template")
+    t.app()
+    t.do("event:" + t.key_of("Budget with Mona", "2027-01-11"))
+    t.do("template-save")
+    t.sees("Everything is kept but the day", title="Save as Template")
+    t.type("Budget")
+    t.key(ENTER)
+    t.wait("the template", lambda: "Budget" in t.meta().get("templates", ""))
+    t.do("goto:2027-01-20", "Datebook")
+    t.do("template:Budget", "Datebook")
+    t.wait("its card", lambda: t.node("Dialog", "Budget with Mona"))
+    # The day and time are ready to type.
+    t.type("fri 9-10:30")
+    t.key(ENTER)
+    assert not [e for e in t.google("Budget with Mona", STUDIO) if "01-22" in e["start"]["dateTime"]]
+    t.do("send:quiet", "Datebook")
+    e = t.at_google("Budget with Mona", lambda e: "2027-01-22T09:00" in e["start"]["dateTime"], STUDIO)
+    assert "10:30" in e["end"]["dateTime"] and e["location"] == "Room 1" and "recurrence" not in e, e
+    assert [g["email"] for g in e["attendees"] if not g.get("self")] == ["mona@harbour.example"], e
+    t.do("template-remove:Budget", "Datebook")
+    t.wait("no template", lambda: "Budget" not in t.meta().get("templates", ""))
+    assert not t.mail(), t.mail()
+
+
+@test
+def the_link_of_a_booking_page_is_kept():
+    t = yield T("booking")
+    t.app()
+    t.do("booking")
+    t.sees("Paste the link", title="Booking Page")
+    t.type("coffee")
+    t.sees("There is no link in this.", title="Booking Page")
+    t.type(" https://calendar.app.google/abc")
+    t.sees("It is called “coffee” in the menu.", title="Booking Page")
+    t.key(ENTER)
+    t.wait("the link", lambda: t.settings().get("booking") == [["coffee", "https://calendar.app.google/abc"]])
+    t.do("booking:0", "Datebook")
+    t.do("booking-remove:0", "Datebook")
+    t.wait("no link", lambda: not t.settings().get("booking"))
+
+
+@test
+def focus_time_an_absence_and_a_place_to_work():
+    t = yield T("status")
+    t.app()
+    t.do("new-status:focus", "Datebook")
+    t.sees("Cancel", title="New Event")
+    t.type("fri 14-15:30")
+    t.sees("Kind: Focus time", title="New Event")
+    t.do("declines:1", "New Event")
+    t.sees("Declines new invitations", title="New Event")
+    t.key(ENTER)
+    e = t.at_google("Focus time", lambda e: "T14:00" in e["start"]["dateTime"], STUDIO)
+    assert (e["eventType"], e["transparency"], e["focusTimeProperties"]["autoDeclineMode"]) == ("focusTime", "opaque", "declineOnlyNewConflictingInvitations"), e
+    # Its card says so, and changes it.
+    t.do("event:" + t.key_of("Focus time", "15"), "Datebook")
+    t.wait("the card", lambda: t.node("Dialog", "Focus time"))
+    t.sees("Declines new invitations", title="Datebook")
+    t.do("declines:0", "Datebook")
+    t.at_google("Focus time", lambda e: e["focusTimeProperties"]["autoDeclineMode"] == "declineNone", STUDIO)
+    t.key(ESC)
+    # Whole days away are midnights at Google, and whole days here.
+    t.do("new-status:away", "Datebook")
+    t.sees("Cancel", title="New Event")
+    t.type("thu to fri")
+    t.sees("Thursday, 14 January to Friday, 15 January", title="New Event")
+    t.key(ENTER)
+    e = t.at_google("Out of office", lambda e: e["eventType"] == "outOfOffice", STUDIO)
+    assert (e["start"]["dateTime"][:16], e["end"]["dateTime"][:16]) == ("2027-01-14T00:00", "2027-01-16T00:00"), e
+    # Words that say it offer it.
+    t.do("new-event:", "Datebook")
+    t.sees("Cancel", title="New Event")
+    t.type("wfh tomorrow")
+    t.press("Button", "Kind: Make it a working location", "New Event")
+    t.sees("Kind: Working location", title="New Event")
+    t.key(ENTER)
+    e = t.at_google("Home", lambda e: e["eventType"] == "workingLocation", STUDIO)
+    assert (e["start"], e["visibility"], e["workingLocationProperties"]["type"]) == ({"date": "2027-01-14"}, "public", "homeOffice"), e
+    t.do("event:" + t.key_of("Home", "14"), "Datebook")
+    t.do("work-at:office", "Datebook")
+    e = t.at_google("Office", lambda e: e["workingLocationProperties"]["type"] == "officeLocation", STUDIO)
+    assert "homeOffice" not in e["workingLocationProperties"], e
+    assert not t.mail(), t.mail()
+
+
+@test
+def where_someone_works_for_more_days():
+    """At Google that is an event for each day, and a row for each day of
+    the week. One day of a row that goes elsewhere is another event."""
+    t = yield T("places")
+    t.app()
+    def homes(title):
+        return sorted((e["start"].get("date") or e["start"]["dateTime"][:16], (e.get("recurrence") or [""])[0]) for e in t.google(title, STUDIO) if e.get("eventType") == "workingLocation")
+    def new(line):
+        t.do("new-status:place", "Datebook")
+        t.sees("Cancel", title="New Event")
+        t.type(line)
+    new("office thu to fri")
+    t.sees("Thursday, 14 January to Friday, 15 January", title="New Event")
+    t.key(ENTER)
+    t.wait("two days at the office", lambda: homes("Office") == [("2027-01-14", ""), ("2027-01-15", "")], 20)
+    # A day of the month has no place in Google's rows, and it says so.
+    new("home every month")
+    t.sees("A working location for whole days repeats by weekday, not by date.", title="New Event")
+    t.key(ENTER)
+    t.key(ESC)
+    t.wait("the window gone", lambda: not any(x["title"] == "New Event" for x in t.d.windows()))
+    assert homes("Home") == [], homes("Home")
+    new("home every monday and tuesday")
+    t.sees("Every week on Monday and Tuesday", title="New Event")
+    t.key(ENTER)
+    t.wait("two rows", lambda: homes("Home") == [("2027-01-18", "RRULE:FREQ=WEEKLY;BYDAY=MO"), ("2027-01-19", "RRULE:FREQ=WEEKLY;BYDAY=TU")], 20)
+    t.do("goto:2027-01-18", "Datebook")
+    t.do("event:" + t.key_of("Home", "19"), "Datebook")
+    t.do("edit:when", "Datebook")
+    t.type("wed")
+    t.key(ENTER)
+    t.answer_alert("This Event")
+    t.wait("the Wednesday", lambda: ("2027-01-20", "") in homes("Home"), 20)
+    t.wait("it there", lambda: t.slab("Home", "20"))
+    # And back.
+    t.do("undo", "Datebook")
+    t.wait("the Tuesday", lambda: ("2027-01-20", "") not in homes("Home"), 20)
+    t.wait("it back", lambda: t.slab("Home", "19"))
+    t.misses("Google refused", "Datebook")
+
+
+@test
+def every_menu_is_in_every_language():
+    """What the program shows, however its code puts a menu together: the
+    test beside the catalogs reads the code, and could miss a word that is
+    made of parts."""
+    t = yield T("menus")
+    t.app()
+    said = set()
+    def look(title):
+        w = t.d.window(title)
+        for e in t.d.ask(w["pid"], {"menus_in": w["surface"]})["entries"]:
+            said.update([*e["path"], e["label"]])
+    look("Datebook")
+    t.do("event:" + t.key_of("Dentist"), "Datebook")
+    look("Datebook")
+    t.do("show-busy", "Datebook", ok=False)
+    t.do("new-event:", "Datebook")
+    t.sees("Cancel", title="New Event")
+    look("New Event")
+    assert len(said) > 90, said
+    def kept(f):
+        return set(f.read_text().splitlines())
+    own = {f.stem: kept(f) for f in (HERE / "app/words").glob("*.txt")}
+    olo = {c: kept(desk.TREE / f"data/words/{c}.txt") for c in own}
+    # Names of calendars and accounts are the person's, and figures are figures.
+    theirs = {"Main calendar", "Private", "Family", "Rowing club", "Studio", "Harbour", "Datebook", "Tickbox"} | {n["name"] for n in t.nodes("Datebook") if n["role"] in ("CheckBox", "Heading") and n.get("name")}
+    def there(word, words):
+        word = word.removesuffix("…")
+        shape = [re.sub(r"\d+", "{n}", word), re.sub(r"\d+", "{}", word)]
+        parts = [[word], *([s] for s in shape)]
+        for verb in ("About", "Undo", "Redo"):
+            if word.startswith(verb + " "):
+                parts.append([verb + " {}", *([word[len(verb) + 1:]] if verb != "About" else [])])
+        # ("1 Day" is a form of "{n} Days".)
+        one = word.startswith("1 ") and any(l.startswith("{n}" + word[1:]) for l in words)
+        return one or any(all(p in words or p + "…" in words for p in ps) for ps in parts)
+    def is_word(w):
+        return re.search("[A-Za-z]{2}", w) and w not in theirs and "@" not in w and not re.fullmatch(r"[A-Z][a-z]+/.*", w)
+    missing = sorted({f"{c}: {word}" for word in filter(is_word, said) for c in own if not there(word, own[c] | olo[c])})
+    assert len(own) == 12 and not missing, missing
+
+
+@test
+def an_open_window_takes_another_language():
+    t = yield T("japanese")
+    t.app()
+    s = json.loads(t.ts("ipc", '{"type":"get_settings"}'))["settings"]
+    t.ts("ipc", json.dumps({"type": "set_settings", "settings": s | {"language": "ja"}}))
+    # The month before the day, and the year before the month.
+    t.wait("the month in Japanese", lambda: any("2027年1月" in (n.get("name") or "") for n in t.nodes("Datebook")))
+    t.do("event:" + t.key_of("Dentist"), "Datebook")
+    t.wait("the date on the card", lambda: any("1月13日" in (n.get("name") or "") for n in t.nodes("Datebook")))
+    # All the days over the month small, as Dutch writes them. (Olo has
+    # "Maandag" beside "dinsdag".)
+    t.ts("ipc", json.dumps({"type": "set_settings", "settings": s | {"language": "nl"}}))
+    t.do("view:month", "Datebook")
+    days = {"maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"}
+    t.wait("the days in Dutch", lambda: days <= {n.get("name") or "" for n in t.nodes("Datebook")})
+
+
+@test
+def a_deletion_can_be_taken_back():
+    t = yield T("delete")
+    t.app()
+    t.do("event:" + t.key_of("Dentist"))
+    t.key(ESC)
+    t.do("delete")
+    t.wait("it gone", lambda: not t.slab("Dentist"))
+    t.do("undo")
+    t.wait("it back", lambda: t.slab("Dentist"))
+    t.sync()
+    assert not t.changes(), t.changes()
+    t.do("redo")
+    t.wait("it gone", lambda: not t.slab("Dentist"))
+    t.wait("it gone at Google", lambda: any(m == "DELETE" for m, *_ in t.changes()), 30)
+    # And even then.
+    t.do("undo")
+    t.at_google("Dentist", starts("14:30"))
+    t.wait("it back", lambda: t.slab("Dentist"))
+
+
+@test
+def a_change_outlives_a_crash():
+    t = yield T("crash")
+    t.cli("--sync")
+    p = t.app(cut_off=True)
+    t.do("event:" + t.key_of("Dentist"))
+    t.do("edit:title")
+    t.key(CTRL, 30)
+    t.type("Dentist and tea")
+    t.key(ENTER)
+    t.wait("the new title", lambda: t.slab("Dentist and tea"))
+    p.kill()
+    p.wait(10)
+    assert not t.changes()
+    t.app()
+    t.at_google("Dentist and tea", starts("14:30"))
+
+
+@test
+def offline_changes_go_when_it_is_back():
+    t = yield T("later")
+    t.cli("--sync")
+    t.tell(fault={"kind": "status", "status": 503, "always": True})
+    t.app()
+    t.do("new-event:Call the bank fri 9:00")
+    t.wait("the window", lambda: t.d.window("New Event"))
+    t.press("Button", "Add Event", "New Event")
+    t.wait("it in the week", lambda: t.slab("Call the bank"))
+    t.sees("1 change goes to Google when you’re back.")
+    t.tell(clear=True)
+    t.do("sync")
+    t.at_google("Call the bank", starts("09:00", "15"))
+    t.misses("when you’re back")
+
+
+@test
+def two_who_change_the_same_are_told():
+    """The place was changed here without a network and on the web too:
+    nothing is overwritten before the person chose."""
+    t = yield T("clash")
+    t.cli("--sync")
+    p = t.app(cut_off=True)
+    t.do("event:" + t.key_of("Dentist"))
+    t.do("edit:place")
+    t.key(CTRL, 30)
+    t.type("Kade 14")
+    t.key(ENTER)
+    t.do("close-card", ok=False)
+    p.terminate()
+    p.wait(10)
+    t.put(PRIVATE, PRIVATE, id="dentist2", location="Kade 99")
+    t.app()
+    t.sees("“Dentist” was changed elsewhere too.")
+    assert t.google("Dentist")[0]["location"] == "Kade 99"
+    t.press("Button", "Show")
+    t.sees("At Google it says now:", "Kade 99")
+    t.press("Button", "Keep Mine")
+    t.at_google("Dentist", lambda e: e["location"] == "Kade 14")
+    t.misses("changed elsewhere")
+
+
+@test
+def what_google_refuses_is_said():
+    t = yield T("no")
+    t.app()
+    t.tell(fault={"kind": "status", "status": 403, "reason": "forbidden", "path": "/events/", "always": True})
+    t.do("event:" + t.key_of("Dentist"))
+    t.do("edit:title")
+    t.type(" again")
+    t.key(ENTER)
+    t.sees("Google refused 1 change.")
+    t.press("Button", "Discard Change")
+    t.misses("Google refused")
+    t.wait("the title as it was", lambda: t.slab("Dentist") and not t.slab("Dentist again"))
+
+
+@test
+def a_day_of_a_series_is_that_day_alone():
+    """The question about a series, and each of its answers."""
+    t = yield T("series")
+    t.app()
+    t.do("event:" + t.key_of("Stand-up", "2027-01-14"))
+    t.do("edit:title")
+    t.type(" at ten")
+    t.key(ENTER)
+    t.answer_alert("This Event")
+    t.wait("that day", lambda: t.slab("Stand-up at ten", "Tomorrow"))
+    assert t.slab("Stand-up", "15 January") and not t.slab("Stand-up at ten", "15 January")
+    # Before a new end takes a day with it, the question says so.
+    t.do("event:" + t.key_of("Stand-up", "2027-01-13"))
+    t.do("edit:place")
+    t.type("Quay")
+    t.key(ENTER)
+    t.sees("1 later day was changed by itself", title="Repeating Event")
+    t.answer_alert("Cancel")
+    t.do("event:" + t.key_of("Stand-up", "2027-01-15"))
+    t.do("edit:place")
+    t.type("Quay")
+    t.key(ENTER)
+    t.answer_alert("This and Following")
+    t.wait("the next week", lambda: any(e.get("place") == "Quay" for e in json.loads(t.cli("--print", "2027-01-19"))))
+    all = [e for e in json.loads(t.cli("--print", "2027-01-12", "2027-01-19")) if e["title"].startswith("Stand-up")]
+    assert [(e["start"][8:10], e["title"][9:], e.get("place", "")) for e in all] == [("12", "", ""), ("13", "", ""), ("14", "at ten", ""), ("15", "", "Quay"), ("18", "", "Quay"), ("19", "", "Quay")], all
+    # It is so at Google too, and all of it comes back.
+    t.wait("the new series at Google", lambda: any(e.get("location") == "Quay" and "recurrence" in e for e in t.google("Stand-up", STUDIO, TEAM)), 30)
+    t.do("undo")
+    t.wait("one series", lambda: not any(e.get("location") == "Quay" for e in t.google("Stand-up", STUDIO, TEAM)), 30)
+    all = [e for e in json.loads(t.cli("--print", "2027-01-15", "2027-01-19")) if e["title"].startswith("Stand-up")]
+    assert len(all) == 3 and not any(e.get("place") for e in all), all
+    # A series that moves takes every such day along, also earlier ones.
+    t.do("event:" + t.key_of("Stand-up", "2027-01-15"))
+    t.do("edit:when")
+    t.type("11:00")
+    t.key(ENTER)
+    t.sees("1 day was changed by itself. If it moves along", title="Repeating Event")
+    t.answer_alert("All Events")
+    t.wait("all of them", lambda: {e["start"][11:16] for e in json.loads(t.cli("--print", "2027-01-12", "2027-01-19")) if e["title"].startswith("Stand-up")} == {"11:00"})
+    t.wait("at Google", lambda: not any(e.get("recurringEventId") and e.get("status") != "cancelled" for e in t.google("Stand-up", STUDIO, TEAM)), 30)
+    t.do("undo")
+    t.wait("that day as it was", lambda: t.slab("Stand-up at ten", "Tomorrow"))
+
+
+@test
+def with_changes_off_nothing_is_written():
+    """Every command of every menu, with Read-only on, an event chosen and
+    its card open: Google is only read from."""
+    t = yield T("reads")
+    t.app()
+    t.sees("Design review")
+    t.do("read-only:yes")
+    t.sees("Read-only. Changes are off.")
+    skip = ("quit", "close", "google", "join", "integrations", "turn-on", "read-only", "new-calendar")
+    for before in (["next-meeting"], ["event:" + t.key_of("Dentist")], ["view:month"], ["view:day", "tab:calendars"]):
+        for c in before:
+            t.do(c, "Datebook")
+        w = t.d.window("Datebook")
+        menu = [m["command"] for m in t.d.ask(w["pid"], {"menus_in": w["surface"]})["entries"] if m.get("command")]
+        more = ["edit:title", "edit:when", "edit:guests", "edit:place", "all-day:yes", "remind:30", "colour:3", "reply:no", "private", "free", "add-meet", "add-event", "send:mail", "send:quiet", "nudge:1+0", "duplicate", "delete", "invite:mona@harbour.example", "new-at:2027-01-14T10:00+60"]
+        assert len(menu) > 40, menu
+        for c in dict.fromkeys(menu + more):
+            if c.split(":")[0] in skip or c.split(":")[0].split("-")[0] in skip:
+                continue
+            t.do(c, "Datebook", ok=False)
+            for extra in t.d.windows():
+                if extra["title"] != "Datebook":
+                    t.ts("ipc", json.dumps({"type": "close", "id": extra["id"]}))
+        if t.node("Button", "Open Datebook", "Datebook"):
+            t.do("welcomed", "Datebook")
+    n = t.wait("Print proofs", lambda: t.do("view:week") and t.slab("Print proofs"))
+    t.pull((n["x"] + 40, n["y"] + n["height"] / 2), t.spot(16, "13:30"))
+    t.pull(t.spot(14, "17:05"), t.spot(14, "18:20"))
+    assert t.cli("--add", "Swim thu 17:00", ok=False)
+    t.sync()
+    asked = t.asked()
+    assert len(asked) > 10 and all(a["method"] == "GET" and a["clean"] for a in asked), t.changes()
+
+
+@test
+def new_event_alone_and_from_the_command_line():
+    t = yield T("alone")
+    t.cli("--sync")
+    p = t.start("--new", "Swim thu 17:00")
+    t.sees("Tomorrow, 17:00 to 18:00", "You’re free", title="New Event")
+    assert not t.d.window("Datebook")
+    t.press("Button", "Add Event", "New Event")
+    # It closes, the app ends, and the event still goes.
+    assert p.wait(20) == 0
+    t.at_google("Swim", starts("17:00", "14"))
+    said = t.cli("--add", "Choir tomorrow 20:30 with mona@harbour.example")
+    assert "nobody was invited" in said, said
+    t.at_google("Choir", starts("20:30", "14"))
+    assert not t.google("Choir")[0].get("attendees") and not t.mail()
+
+
+@test
+def a_calendar_goes_by_the_name_that_is_seen():
+    """Google gives an account's own calendar no name. The window does."""
+    t = yield T("named")
+    t.cli("--sync")
+    for line, account in (("Swim fri 18:00 /main", PRIVATE), ("Budget fri 11:00 /sam@harbour.example", STUDIO), ("Drinks fri 17:30 /studio", STUDIO)):
+        made = json.loads(t.cli("--add", line))
+        assert (made["account"], "/" in made["title"]) == (account, False), made
+
+
+@test
+def words_that_are_read_can_stay_words():
+    t = yield T("words")
+    t.app()
+    t.do("new-event:Dinner fri 19:00")
+    t.sees("Friday, 15 January, 19:00", title="New Event")
+    w = t.wait("the window", lambda: t.d.window("New Event"))
+    n = t.still("the line", lambda: t.node("TextInput", "New Event", "New Event"))
+    c = next(v for v in json.loads(t.ts("ipc", json.dumps({"type": "list_windows"})))["windows"] if v["id"] == w["id"])["content"]
+    t.drawn(w)
+    t.ts("click", c["x"] + n["x"] + 62, c["y"] + n["y"] + n["height"] / 2)
+    t.wait("today, without its words", lambda: "Friday" not in t.text("New Event"))
+    t.key(ENTER)
+    t.wait("the title with them", lambda: any("fri" in (e.get("summary") or "") for e in t.tell(events={"account": PRIVATE, "calendar": PRIVATE})))
+
+
+@test
+def an_answer_goes_to_who_invited():
+    t = yield T("reply")
+    t.app()
+    t.do("event:" + t.key_of("Plan the spring fair", "2027-01-14"))
+    t.press("Button", "Maybe")
+    t.wait("the answer", lambda: t.changes(), 30)
+    (method, path, query, body), = t.changes()
+    assert method == "PATCH" and "sendUpdates=all" in query and [g["responseStatus"] for g in body["attendees"] if g.get("self") or g["email"] == STUDIO] == ["tentative"], (path, query, body)
+    t.misses("Not answered yet")
+
+
+@test
+def closing_asks_about_what_is_not_sent():
+    t = yield T("unsent")
+    p = t.app()
+    t.do("event:" + t.key_of("Team lunch", "2027-01-15"))
+    t.do("edit:place")
+    t.key(CTRL, 30)
+    t.type("Roof")
+    t.key(ENTER)
+    if not t.node("Button", "Send Changes"):
+        return  # (Someone else's.)
+    t.do("quit")
+    t.wait("the question", lambda: len(t.d.windows()) > 1)
+    assert p.poll() is None
+    t.answer_alert("Discard")
+    p.wait(20)
+    assert not t.changes(), t.changes()
+
+
+@test
+def an_upgrade_keeps_what_is_being_typed():
+    t = yield T("typing")
+    exe = t.d.dir / "datebook"
+    shutil.copy2(desk.BIN / "datebook", exe)
+    p = t.app(exe=exe)
+    t.do("event:" + t.key_of("Dentist"))
+    t.do("edit:notes")
+    t.type("Bring the card")
+    new = exe.with_suffix(".new")
+    shutil.copy2(desk.BIN / "datebook", new)
+    new.replace(exe)
+    os.kill(p.pid, signal.SIGURG)
+    t.wait("the new one", lambda: "(deleted)" not in os.readlink(f"/proc/{p.pid}/exe") and t.node("TextInput", "Notes"))
+    t.sees("Bring the card")
+    t.key(ENTER)
+    t.do("today")
+    t.at_google("Dentist", lambda e: e.get("description") == "Bring the card")
+
+
+@test
+def an_invitation_is_told_of_and_answered():
+    t = yield T("invited", *RINGS)
+    t.notifications()
+    t.app()
+    t.sees("Plan the spring fair")
+    t.wait("the service's first look", lambda: "invitations-since" in t.meta())
+    # The one that was there stays quiet.
+    assert not t.rang("Joost Bakker invites you: Plan the spring fair"), t.noted()
+    t.tell(invite={"account": STUDIO, "from": "eva@harbour.example", "name": "Eva de Wit", "event": {"id": "tasting", "summary": "Tasting", "start": at("16:00", "15"), "end": at("17:00", "15")}})
+    t.sync()
+    t.wait("the invitation", lambda: t.rang("Eva de Wit invites you: Tasting"), 30)
+    t.answer("Yes")
+    t.wait("the answer", lambda: any(m == "PATCH" and "tasting" in p and "sendUpdates=all" in q for m, p, q, _ in t.changes()), 30)
+    t.wait("no more of it", lambda: not any(n["shown"] for n in t.noted()["notifications"]))
+
+
+def run(name):
+    out, t = io.StringIO(), None
+    try:
+        g = TESTS[name]()
+        t = next(g)
+        with contextlib.suppress(StopIteration):
+            g.send(t)
+        return name, None
+    except BaseException:
+        traceback.print_exc(file=out)
+        if t:
+            with contextlib.suppress(Exception):
+                shot = HERE / "work" / f"app-test-{name}.png"
+                shot.parent.mkdir(exist_ok=True)
+                t.ts("shot", shot)
+                print(f"picture: {shot}", file=out)
+                print("the tree:\n" + t.text()[:1500], file=out)
+            with contextlib.suppress(Exception):
+                print("the log:\n" + "\n".join((t.d.dir / "datebook.log").read_text().splitlines()[-12:]), file=out)
+        return name, out.getvalue()
+    finally:
+        if t:
+            t.end()
+
+
+def main():
+    args = sys.argv[1:]
+    if "-h" in args or "--help" in args:
+        sys.exit(__doc__)
+    if "--list" in args:
+        return print("\n".join(TESTS))
+    jobs = 4
+    if "--jobs" in args:
+        i = args.index("--jobs")
+        jobs = int(args[i + 1])
+        del args[i : i + 2]
+    if wrong := [a for a in args if a not in TESTS]:
+        sys.exit(f"app-test: no test is called {', '.join(wrong)}")
+    failed = 0
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+        for r in concurrent.futures.as_completed([pool.submit(run, n) for n in args or TESTS]):
+            name, why = r.result()
+            print("ok    " + name if why is None else f"FAILED {name}\n{why}", flush=True)
+            failed += why is not None
+    print(f"{len(args or TESTS) - failed} passed, {failed} failed")
+    sys.exit(failed > 0)
+
+
+if __name__ == "__main__":
+    main()

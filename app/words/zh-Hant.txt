@@ -1,0 +1,1222 @@
+# Datebook in zh-Hant: the words that aren't in Olo's own catalog, or mean something else here. The format: app/src/words.rs.
+
+Titles, places, guests and notes
+標題、地點、受邀者和備註
+
+Main calendar
+主要行事曆
+
+This event was deleted elsewhere, and your changes to it with it.
+此行程已在別處刪除，您對它的變更也一併消失。
+
+New Event from Anywhere
+在任何 App 中新增行程
+
+You said no to these keys. Choose them again to be asked again.
+您拒絕了這組按鍵。再選一次就會重新詢問。
+
+Another app has these keys.
+這組按鍵已由其他 App 使用。
+
+Copy Booking Link
+複製預約連結
+
+Add a Page…
+新增頁面…
+
+New From Template
+從範本新增
+
+Single Keys…
+單一按鍵…
+
+New Status
+新增狀態
+
+Focus Time…
+專注時間…
+
+Out of Office…
+不在辦公室…
+
+Working Location…
+工作地點…
+
+New Calendar…
+新增行事曆…
+
+Copy Booking Link…
+複製預約連結…
+
+Accounts…
+帳號…
+
+Invitations
+邀請
+
+Find a Time…
+尋找時間…
+
+Save as Template…
+儲存為範本…
+
+Copy as Text
+複製為文字
+
+Open in Google Calendar
+在 Google 日曆中開啟
+
+Go to Date…
+前往日期…
+
+Next Meeting
+下一場會議
+
+Unanswered Invitations
+未回覆的邀請
+
+Next Free Time
+下一個有空的時段
+
+Year
+年
+
+Days
+天數
+
+{n} Days
+other: {n} 天
+
+Start on Today
+從今天開始
+
+Hide Weekends
+隱藏週末
+
+Declined Events
+已拒絕的行程
+
+declined
+已拒絕
+
+Tasks from Tickbox
+Tickbox 中的任務
+
+Side by Side
+並排顯示
+
+Colleague…
+同事…
+
+Time Zone…
+時區…
+
+Usual Text Size
+預設文字大小
+
+{} Points
+{} 點
+
+Compact
+緊湊
+
+Roomy
+寬鬆
+
+Hour Height
+小時高度
+
+Taller Hours
+增加高度
+
+Shorter Hours
+減少高度
+
+Usual Hour Height
+預設高度
+
+Animations
+動畫
+
+Sets
+行事曆群組
+
+New Set…
+新增行事曆群組…
+
+Remove This Set
+移除此行事曆群組
+
+busy
+沒空
+
+Change Colour
+變更顏色
+
+Show Only This
+僅顯示此行事曆
+
+New Events Go Here
+新行程加到這裡
+
+Open Day
+開啟當天
+
+maybe
+可能
+
+Rename Calendar
+重新命名行事曆
+
+Open Integrations
+開啟服務整合
+
+sign in again and allow Calendar.
+請重新登入並允許存取行事曆。
+
+Google can’t be reached. Trying again in {n} minutes.
+other: 無法連線到 Google。{n} 分鐘後重試。
+
+Try Now
+立即重試
+
+Google can’t be reached.
+無法連線到 Google。
+
+Google asked Datebook to wait.
+Google 要求 Datebook 稍候。
+
+sign in again.
+請重新登入。
+
+Turn On…
+啟用…
+
+the Google Calendar API is off.
+Google Calendar API 尚未啟用。
+
+Google refused: {}
+Google 拒絕了：{}
+
+Offline.
+離線。
+
+{n} changes go to Google when you’re back.
+other: 恢復連線後會將 {n} 項變更傳送到 Google。
+
+Last synced at {}.
+上次同步：{}。
+
+{} events were changed elsewhere too.
+有 {} 個行程也在別處變更過。
+
+“{}” was changed elsewhere too.
+「{}」也在別處變更過。
+
+“{}” has guests now. May they hear of your change?
+「{}」現在有受邀者了。要將您的變更通知他們嗎？
+
+Google refused {n} changes.
+other: Google 拒絕了 {n} 項變更。
+
+Discard…
+捨棄…
+
+{n} changes wait for an account that left Olo.
+other: 有 {n} 項變更屬於已從 Olo 移除的帳號，正在等待。
+
+Reminders aren’t running.
+提醒未在執行。
+
+Getting your events from Google…
+正在從 Google 取得您的行程…
+
+Read-only. Changes are off.
+唯讀。變更已關閉。
+
+Turn Off…
+允許變更…
+
+Week {}
+第 {} 週
+
+Weeks {} to {}
+第 {} 至 {} 週
+
+Open {}
+開啟 {}
+
+A newer Datebook made this copy
+此副本由較新版本的 Datebook 建立
+
+Install the newest release to open it again. Your calendars are safe at Google.
+請安裝最新版本以重新開啟。您的行事曆仍安全地保存在 Google。
+
+Datebook needs some room for its copy of your calendars.
+Datebook 需要一些空間來存放您的行事曆副本。
+
+The disk is full
+磁碟已滿
+
+The copy on this computer can’t be used
+無法使用這台電腦上的副本
+
+Go to Date
+前往日期
+
+That isn’t a date Datebook knows.
+Datebook 看不懂這個日期。
+
+14 jan, 2027-03-01 or tomorrow
+14 jan、2027-03-01 或 tomorrow
+
+Type a day, with or without its month and year.
+輸入日期，月份和年份可以省略。
+
+{}, today
+{}，今天
+
+{}, tomorrow
+{}，明天
+
+in {n} days
+other: {n} 天後
+
+{n} days ago
+other: {n} 天前
+
+The {n} calendars that show now go in it.
+other: 目前顯示的 {n} 個行事曆會加入其中。
+
+New Set
+新增行事曆群組
+
+There is one with this name.
+已有同名的行事曆群組。
+
+Make Set
+建立群組
+
+Work, Family or Sport
+工作、家庭或運動
+
+Save as Template
+儲存為範本
+
+This takes the place of the one with this name.
+這會取代同名的範本。
+
+Everything is kept but the day: the time, place, guests and notes. It is in Calendar ▸ New From Template.
+除了日期以外都會保留：時間、地點、受邀者和備註。範本位於「行事曆 ▸ 從範本新增」。
+
+Booking Page
+預約頁面
+
+It is called “{}” in the menu.
+它在選單中的名稱是「{}」。
+
+There is no link in this. It begins with https://.
+這裡面沒有連結。連結以 https:// 開頭。
+
+Keep and Copy
+儲存並複製
+
+Paste the link of a booking page you made in Google Calendar. Words before it become its name.
+貼上您在 Google 日曆中建立的預約頁面連結。連結前面的文字會成為它的名稱。
+
+The name of {} in Datebook. Empty: its address.
+{} 在 Datebook 中的名稱。留空則顯示其地址。
+
+Rename Account
+重新命名帳號
+
+Google shows this name to you alone. Others keep theirs.
+Google 只對您顯示此名稱，其他人看到的不變。
+
+No Second Time Zone
+不使用第二時區
+
+Find a city
+尋找城市
+
+No time zone with this name
+沒有這個名稱的時區
+
+Second Time Zone
+第二時區
+
+Add a Colleague
+新增同事
+
+Name or address
+姓名或電子郵件地址
+
+Nobody with this name in your meetings. An address works too.
+您的會議中沒有叫這個名字的人。也可以輸入電子郵件地址。
+
+Open the event
+開啟行程
+
+Find a time
+尋找時間
+
+Unanswered invitations
+未回覆的邀請
+
+From event to event
+在行程之間移動
+
+Show a set of calendars
+顯示一個行事曆群組
+
+These keys work while you aren’t typing.
+不在輸入文字時可以使用這些按鍵。
+
+Single Keys
+單一按鍵
+
+A calendar on top of Google Calendar. Neither Google nor the makers of Olo made it.
+以 Google 日曆為基礎的行事曆。它並非由 Google 或 Olo 的開發者製作。
+
+Its calendars aren’t here yet
+行事曆尚未載入
+
+Its calendars can’t be read
+無法讀取行事曆
+
+This Datebook can’t read its tasks
+此版本的 Datebook 無法讀取 Tickbox 的任務
+
+Colleagues
+同事
+
+To come
+接下來
+
+Not answered yet
+尚未回覆
+
+The Month Before
+上個月
+
+The Month After
+下個月
+
+Nothing planned
+沒有安排
+
+Tasks
+任務
+
+Calendars shown
+顯示的行事曆
+
+Stop Finding
+結束尋找
+
+Everything is answered
+全部都已回覆
+
+New invitations come here.
+新的邀請會出現在這裡。
+
+No event has “{}”.
+沒有包含「{}」的行程。
+
+By its title, place, guests or notes, in all calendars.
+依標題、地點、受邀者或備註，在所有行事曆中尋找。
+
+Find an event
+尋找行程
+
+fri 9-10:30 or for 2 hours
+fri 9-10:30 或 for 2 hours
+
+A room, an address or a link
+會議室、地址或連結
+
+A name or a mail address
+姓名或電子郵件地址
+
+Guest
+受邀者
+
+Focus time fri 10-12
+專注時間 fri 10-12
+
+Out of office mon to wed
+不在辦公室 mon to wed
+
+home tomorrow, or office every monday
+home tomorrow，或 office every monday
+
+Lunch with Mona thu 12:30 at De Kas
+和 Mona 吃午餐 thu 12:30 at De Kas
+
+{n} events
+other: {n} 個行程
+
+That isn’t a time Datebook knows.
+Datebook 看不懂這個時間。
+
+Return invites {}
+按 Return 邀請 {}
+
+Make it focus time
+設為專注時間
+
+Make it out of office
+設為不在辦公室
+
+Make it a working location
+設為工作地點
+
+You’re free
+您有空
+
+Overlaps {}
+與「{}」重疊
+
+Overlaps {} and {} more
+與「{}」及另外 {} 個行程重疊
+
+Repeat
+重複
+
+Guests
+受邀者
+
+Invite {}
+邀請 {}
+
+Add a guest
+新增受邀者
+
+Add another
+再新增一位
+
+Changes are off.
+變更已關閉。
+
+None of your calendars takes new events.
+您的行事曆都無法加入新行程。
+
+Add Event
+新增行程
+
+Invite {n} People
+other: 邀請 {n} 人
+
+Save Without Mail
+儲存但不通知
+
+Discard Change
+捨棄變更
+
+Google refused your change: {}
+Google 拒絕了您的變更：{}
+
+This was changed elsewhere too. At Google it says now:
+此行程也在別處變更過。Google 上現在的內容是：
+
+no place
+無地點
+
+other notes
+備註不同
+
+no repeat
+不重複
+
+Keep Google’s
+保留 Google 的版本
+
+Keep Mine
+保留我的版本
+
+Send Without Mail
+傳送但不通知
+
+Send and Tell
+傳送並通知
+
+This event got guests meanwhile. May they hear of your change?
+此行程在這段期間有了受邀者。要將您的變更通知他們嗎？
+
+Move the Block
+移動忙碌時段
+
+Shows an event in {} as busy
+將 {} 中的一個行程顯示為忙碌
+
+This shows you as busy for “{}”, which is at another time now.
+這個忙碌時段對應「{}」，但該行程現在是別的時間。
+
+Shows an event as busy that isn’t in your calendars
+將一個不在您行事曆中的行程顯示為忙碌
+
+{} shows you as busy at another time than this.
+{} 中的忙碌時段與此行程的時間不一致。
+
+Shown as busy in {}
+在 {} 中顯示為忙碌
+
+{} to {} in {}
+{2} 時間 {0} 至 {1}
+
+{}, shown as free
+{}，顯示為有空
+
+Quiet in Google Chat
+在 Google Chat 中勿擾
+
+Google Meet makes a link when this is saved
+儲存後 Google Meet 會產生連結
+
+More than {} guests
+超過 {} 位受邀者
+
+{n} guests
+other: {n} 位受邀者
+
+Show All {} Guests
+顯示全部 {} 位受邀者
+
+Show Fewer
+收合
+
+Invited by {}
+{} 邀請了您
+
+Reminders are off
+提醒已關閉
+
+Bold text and named links become plain when you change these notes.
+變更這些備註後，粗體和有名稱的連結會變成純文字。
+
+Also in {}
+也在 {} 中
+
+not answered
+未回覆
+
+organiser
+主辦人
+
+you
+您
+
+Remove Guest
+移除受邀者
+
+Guests who don’t use Google may not see the change.
+不使用 Google 的受邀者可能看不到這項變更。
+
+Send Changes
+傳送變更
+
+Going?
+要參加嗎？
+
+Add a note
+加上附言
+
+Change note
+變更附言
+
+Find a Time
+尋找時間
+
+{}, {}
+{}，{}
+
+Show on the Map
+在地圖上顯示
+
+Join {}
+加入 {}
+
+Copy Meeting Link
+複製會議連結
+
+Remove Google Meet
+移除 Google Meet
+
+{} to {}
+{} 至 {}
+
+{}, {} to {}, {}
+{} {} 至 {} {}
+
+Where you work
+您在哪裡工作
+
+every 2 weeks until june
+every 2 weeks until june
+
+What people who invite you hear
+邀請您的人會看到的話
+
+A few words with your answer
+隨回覆附上幾句話
+
+Change Place
+變更地點
+
+Change Notes
+變更備註
+
+Change Time
+變更時間
+
+Change Repeat
+變更重複
+
+Invite
+邀請
+
+Every so many days, weeks, months or years.
+每隔若干天、週、月或年重複一次。
+
+That isn’t a repeat Datebook knows.
+Datebook 看不懂這種重複方式。
+
+People get this when their invitation is declined.
+邀請被拒絕時，對方會收到這段話。
+
+As the Calendar Has Them
+與行事曆設定相同
+
+No Reminder
+無提醒
+
+Custom…
+自訂…
+
+Move to Calendar
+移到行事曆
+
+Banana
+香蕉黃
+
+Basil
+羅勒綠
+
+Blueberry
+藍莓藍
+
+Flamingo
+火鶴紅
+
+Grape
+葡萄紫
+
+Graphite
+石墨灰
+
+Lavender
+薰衣草紫
+
+Peacock
+孔雀藍
+
+Sage
+鼠尾草綠
+
+Tangerine
+橘子橙
+
+Tomato
+番茄紅
+
+The Calendar’s Colour
+行事曆的顏色
+
+Show as Busy In
+在其他行事曆中顯示為忙碌
+
+Working Location
+工作地點
+
+Home
+在家工作
+
+Office
+辦公室
+
+Another Place…
+其他地點…
+
+Change Message…
+變更訊息…
+
+Google Meet
+Google Meet
+
+Shown as Free
+顯示為有空
+
+Change Reminder
+變更提醒
+
+Add Google Meet
+新增 Google Meet
+
+Asked by {}
+來自 {}
+
+{n} more
+other: 還有 {n} 個
+
+week {}
+第 {} 週
+
+{} taken
+佔用 {}
+
+This event takes whole days.
+這是全天行程。
+
+This is yours alone, without guests.
+這是您個人的安排，沒有受邀者。
+
+No time in the next {n} weeks suits everyone.
+other: 未來 {n} 週內沒有適合所有人的時間。
+
+not shared
+未共享
+
+Back to the Event, with This Time
+返回行程並使用此時間
+
+Add someone
+新增受邀者
+
+Everyone else is free
+其他人都有空
+
+Everyone is free
+所有人都有空
+
+Asking Google…
+正在詢問 Google…
+
+No time in these two weeks.
+這兩週內沒有合適的時間。
+
+Look Further
+繼續尋找
+
+{} More
+還有 {} 個
+
+All but one
+只有一人沒空
+
+You have “{}”
+您有「{}」
+
+You are busy
+您沒空
+
+{} has “{}”
+{} 有「{}」
+
+{} is busy
+{} 沒空
+
+You don’t work then
+您那時不上班
+
+{} doesn’t work then
+{} 那時不上班
+
+shares details with you
+與您共享詳細資訊
+
+shares busy times
+共享忙碌時間
+
+doesn’t share busy times
+未共享忙碌時間
+
+New Event with {}…
+與 {} 新增行程…
+
+New Event with Them…
+與他們新增行程…
+
+Remove from the List
+從清單中移除
+
+{}: {}, {}
+{}：{}，{}
+
+{n} accounts
+other: {n} 個帳號
+
+This event isn’t there any more.
+此行程已不存在。
+
+This event repeats in a way that can’t follow to that day.
+此行程的重複方式無法移到那一天。
+
+Google didn’t send all guests of this event, so they can’t be changed here.
+Google 沒有傳來此行程的所有受邀者，因此無法在這裡變更。
+
+The disk is full. Nothing was changed.
+磁碟已滿。未做任何變更。
+
+Nothing was changed: {}
+未做任何變更：{}
+
+Tasks are changed in Tickbox.
+請在 Tickbox 中變更任務。
+
+Changes are off for this calendar.
+此行事曆的變更已關閉。
+
+You can only read {}.
+{} 僅供檢視。
+
+Birthdays come from your contacts.
+生日來自您的聯絡人。
+
+Google keeps this event as it is.
+Google 不允許變更此行程。
+
+Only {} can move this.
+只有 {} 可以移動它。
+
+Only {} can change this.
+只有 {} 可以變更它。
+
+Stop Showing as Busy
+不再顯示為忙碌
+
+Show as Busy
+顯示為忙碌
+
+Move Block
+移動忙碌時段
+
+Not Changed
+未變更
+
+“{}” repeats. Which of them do you want to change?
+「{}」是重複行程。您想變更哪些？
+
+{n} days were changed by themselves. Those that move along become like the others again.
+other: 有 {n} 天單獨變更過。跟著移動的那些會恢復成和其他行程一樣。
+
+{n} later days were changed by themselves. “This and Following” makes them like the others again.
+other: 後面有 {n} 天單獨變更過。選擇「此行程及後續行程」會讓它們恢復成和其他行程一樣。
+
+All Events
+所有行程
+
+This and Following
+此行程及後續行程
+
+This Event
+此行程
+
+Repeating Event
+重複行程
+
+This event has {n} guests. Tell them that it moves out of {}?
+other: 此行程有 {n} 位受邀者。要通知他們它將移出 {} 嗎？
+
+Move Without Mail
+移動但不通知
+
+Move and Tell
+移動並通知
+
+“{}” repeats. Which of them do you want to delete?
+「{}」是重複行程。您想刪除哪些？
+
+Remove “{}” from your calendar? {} hears that you aren’t coming.
+要從您的行事曆中移除「{}」嗎？{} 會得知您不參加。
+
+Remove “{}” from your calendar?
+要從您的行事曆中移除「{}」嗎？
+
+Delete “{}” and tell {n} guests?
+other: 要刪除「{}」並通知 {n} 位受邀者嗎？
+
+Delete Without Mail
+刪除但不通知
+
+Delete and Tell
+刪除並通知
+
+“{}” repeats. Which of them do you answer?
+「{}」是重複行程。您要回覆哪些？
+
+Turn changes on? What you change here then changes at Google too.
+要開啟變更功能嗎？之後您在這裡所做的變更也會在 Google 生效。
+
+Google says: {}
+Google 的回應：{}
+
+It was changed elsewhere too.
+它也在別處變更過。
+
+“{}” isn’t changed at Google
+「{}」在 Google 中未變更
+
+Discard {n} changes?
+other: 要捨棄 {n} 項變更嗎？
+
+They were made for an account that left Olo, and never reached Google. Sign in to that account again under Integrations to send them.
+這些變更屬於已從 Olo 移除的帳號，從未送達 Google。若要傳送，請在「服務整合」中重新登入該帳號。
+
+“{}” isn’t made yet.
+「{}」尚未建立。
+
+Your changes to “{}” aren’t sent yet.
+您對「{}」的變更尚未傳送。
+
+{n} invitations to answer
+other: {n} 個邀請待回覆
+
+Back to the Agenda
+返回行程清單
+
+One of a series
+重複行程中的一個
+
+{} to “{}”
+對「{1}」回覆「{0}」
+
+Copy: {}
+副本：{}
+
+In 5 Minutes
+5 分鐘後
+
+Remind again:
+再次提醒：
+
+1 Minute Before
+提前 1 分鐘
+
+{}, in {}
+{}，{}後
+
+{}, now
+{}，現在
+
+{}, already begun
+{}，已開始
+
+{n} reminders while you were away
+other: 您離開期間有 {n} 個提醒
+
+Snooze…
+稍後提醒…
+
+{} invites you: {}
+{} 邀請您：{}
+
+You’re invited: {}
+您收到邀請：{}
+
+{}: your answer wasn’t kept
+{}：無法儲存您的回覆
+
+{n} hours
+other: {n} 小時
+
+{n} minutes
+other: {n} 分鐘
+
+in {} min
+{} 分鐘後
+
+since {} min
+已開始 {} 分鐘
+
+{n} weeks before
+other: 提前 {n} 週
+
+{n} days before
+other: 提前 {n} 天
+
+{n} hours before
+other: 提前 {n} 小時
+
+{n} minutes before
+other: 提前 {n} 分鐘
+
+{}, {} to {}
+{} {} 至 {}
+
+Overlaps {}, {}
+與「{}」重疊，{}
+
+Overlaps {} and {}
+與「{}」和「{}」重疊
+
+Focus time
+專注時間
+
+Out of office
+不在辦公室
+
+Working location
+工作地點
+
+Task
+任務
+
+Declines nothing
+不拒絕任何邀請
+
+Declines new invitations
+拒絕新邀請
+
+Declines new and earlier invitations
+拒絕新邀請和先前的邀請
+
+I’m out of the office at that time.
+我那段時間不在辦公室。
+
+I’ve kept this time free to work by myself.
+我把這段時間留給自己專心工作。
+
+No title
+無標題
+
+Repeats
+重複
+
+Every {n} days
+other: 每 {n} 天
+
+Every {n} weeks
+other: 每 {n} 週
+
+{} on {}
+{}的{}
+
+Every {n} months
+other: 每 {n} 個月
+
+{} on the {} {}
+{}的{}{}
+
+{} on the last day
+{}的最後一天
+
+{} on day {}
+{}的 {} 日
+
+Every {n} years
+other: 每 {n} 年
+
+{n} times
+other: 共 {n} 次
+
+first
+第一個
+
+second
+第二個
+
+third
+第三個
+
+fourth
+第四個
+
+fifth
+第五個
+
+last
+最後一個
+
+Open in Tickbox
+在 Tickbox 中開啟
+
+{} couldn’t be opened.
+無法開啟 {}。
+
+Getting its calendars…
+正在取得行事曆…
+
+{n} calendars
+other: {n} 個行事曆
+
+The Google Calendar API is off for this account.
+此帳號的 Google Calendar API 尚未啟用。
+
+Your Google calendars, side by side
+您的 Google 行事曆，並排顯示
+
+Datebook uses the Google accounts you sign in to under Integrations. Sign in there and allow Calendar.
+Datebook 使用您在「服務整合」中登入的 Google 帳號。請在那裡登入並允許存取行事曆。
+
+Your Google accounts
+您的 Google 帳號
+
+Datebook uses the accounts you signed in to under Integrations. You don’t need to sign in again.
+Datebook 使用您在「服務整合」中登入的帳號，不需要再次登入。
+
+Turn On… opens Google’s page for that account in your browser. Click Enable there. If Google asks for a project, choose “Olo Desktop”. Datebook checks again when you come back.
+「啟用…」會在瀏覽器中開啟該帳號的 Google 頁面。請在那裡點按「啟用」。如果 Google 要求選擇專案，請選擇「Olo Desktop」。您回來後，Datebook 會再檢查一次。
+
+Olo’s Calendar reminds you of these accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
+Olo 的行事曆也會為這些帳號發出提醒，所以每個提醒都會出現兩次。請在「服務整合」中為它們取消勾選「行事曆」，之後只由 Datebook 提醒。
+
+Changes are off. Datebook shows your calendars and changes nothing in them. You can turn this off in the Calendar menu.
+變更已關閉。Datebook 會顯示您的行事曆，但不會變更其中的任何內容。您可以在「行事曆」選單中關閉「唯讀」。
+
+Open Datebook
+開啟 Datebook
+
+Busy
+忙碌
+
+Private
+私人
+
+Join
+加入
+
+At the start
+開始時
+
+At the Start
+開始時
+
+The calendar that shows now goes in it.
+目前顯示的行事曆會加入其中。
+
+No time in the next week suits everyone.
+未來一週內沒有適合所有人的時間。
+
+A working location for whole days repeats by weekday, not by date.
+全天的工作地點依星期幾重複，不能依日期重複。
+
+{n} yes
+other: {n} 人參加
+
+{n} maybe
+other: {n} 人未定
+
+{n} waiting
+other: {n} 人未回覆
+
+{n} no
+other: {n} 人不參加
+
+{n} tasks
+other: {n} 個任務
+
+Length
+時間長度
+
+{0} to {1}
+{0} 至 {1}

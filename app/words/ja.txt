@@ -1,0 +1,1222 @@
+# Datebook in ja: the words that aren't in Olo's own catalog, or mean something else here. The format: app/src/words.rs.
+
+Titles, places, guests and notes
+タイトル、場所、ゲスト、メモ
+
+Main calendar
+メインカレンダー
+
+This event was deleted elsewhere, and your changes to it with it.
+この予定はほかの場所で削除されました。あなたの変更も失われました。
+
+New Event from Anywhere
+どこからでも新規予定
+
+You said no to these keys. Choose them again to be asked again.
+このキーの使用は許可されませんでした。もう一度選ぶと、再び確認が表示されます。
+
+Another app has these keys.
+このキーは別のアプリが使用しています。
+
+Copy Booking Link
+予約ページのリンクをコピー
+
+Add a Page…
+ページを追加…
+
+New From Template
+テンプレートから新規予定
+
+Single Keys…
+1文字のキー…
+
+New Status
+新規ステータス
+
+Focus Time…
+サイレント モード…
+
+Out of Office…
+不在…
+
+Working Location…
+勤務場所…
+
+New Calendar…
+新規カレンダー…
+
+Copy Booking Link…
+予約ページのリンクをコピー…
+
+Accounts…
+アカウント…
+
+Invitations
+招待
+
+Find a Time…
+時間を探す…
+
+Save as Template…
+テンプレートとして保存…
+
+Copy as Text
+テキストとしてコピー
+
+Open in Google Calendar
+Google カレンダーで開く
+
+Go to Date…
+日付へ移動…
+
+Next Meeting
+次の会議
+
+Unanswered Invitations
+未回答の招待
+
+Next Free Time
+次の空き時間
+
+Year
+年
+
+Days
+日数
+
+{n} Days
+other: {n}日
+
+Start on Today
+今日から表示
+
+Hide Weekends
+週末を隠す
+
+Declined Events
+辞退した予定
+
+declined
+辞退
+
+Tasks from Tickbox
+Tickboxのタスク
+
+Side by Side
+並べて表示
+
+Colleague…
+同僚…
+
+Time Zone…
+タイムゾーン…
+
+Usual Text Size
+文字を標準の大きさに
+
+{} Points
+{}ポイント
+
+Compact
+コンパクト
+
+Roomy
+ゆったり
+
+Hour Height
+1時間の高さ
+
+Taller Hours
+1時間を高く
+
+Shorter Hours
+1時間を低く
+
+Usual Hour Height
+標準の高さ
+
+Animations
+アニメーション
+
+Sets
+セット
+
+New Set…
+新規セット…
+
+Remove This Set
+このセットを削除
+
+busy
+予定あり
+
+Change Colour
+色の変更
+
+Show Only This
+これだけを表示
+
+New Events Go Here
+新しい予定の追加先にする
+
+Open Day
+この日を開く
+
+maybe
+未定
+
+Rename Calendar
+カレンダー名の変更
+
+Open Integrations
+連携を開く
+
+sign in again and allow Calendar.
+もう一度サインインし、カレンダーへのアクセスを許可してください。
+
+Google can’t be reached. Trying again in {n} minutes.
+other: Googleに接続できません。{n}分後に再試行します。
+
+Try Now
+今すぐ試す
+
+Google can’t be reached.
+Googleに接続できません。
+
+Google asked Datebook to wait.
+Googleから少し待つよう求められました。
+
+sign in again.
+もう一度サインインしてください。
+
+Turn On…
+オンにする…
+
+the Google Calendar API is off.
+Google Calendar APIがオフになっています。
+
+Google refused: {}
+Googleが拒否しました：{}
+
+Offline.
+オフラインです。
+
+{n} changes go to Google when you’re back.
+other: 接続が戻ると{n}件の変更をGoogleに送信します。
+
+Last synced at {}.
+最終同期：{}。
+
+{} events were changed elsewhere too.
+{}件の予定がほかの場所でも変更されました。
+
+“{}” was changed elsewhere too.
+「{}」はほかの場所でも変更されました。
+
+“{}” has guests now. May they hear of your change?
+「{}」にゲストが追加されています。変更を知らせますか？
+
+Google refused {n} changes.
+other: Googleが{n}件の変更を拒否しました。
+
+Discard…
+破棄…
+
+{n} changes wait for an account that left Olo.
+other: Oloから削除されたアカウントの変更が{n}件残っています。
+
+Reminders aren’t running.
+リマインダーが動作していません。
+
+Getting your events from Google…
+Googleから予定を取得中…
+
+Read-only. Changes are off.
+読み取り専用です。変更はできません。
+
+Turn Off…
+オフにする…
+
+Week {}
+第{}週
+
+Weeks {} to {}
+第{}～{}週
+
+Open {}
+{}を開く
+
+A newer Datebook made this copy
+このコピーは新しいバージョンのDatebookで作成されています
+
+Install the newest release to open it again. Your calendars are safe at Google.
+もう一度開くには最新版をインストールしてください。カレンダーはGoogleに無事に残っています。
+
+Datebook needs some room for its copy of your calendars.
+カレンダーのコピーを保存するための空き容量が必要です。
+
+The disk is full
+ディスクがいっぱいです
+
+The copy on this computer can’t be used
+このコンピューター上のコピーを使用できません
+
+Go to Date
+日付へ移動
+
+That isn’t a date Datebook knows.
+Datebookが認識できない日付です。
+
+14 jan, 2027-03-01 or tomorrow
+14 jan、2027-03-01 または tomorrow
+
+Type a day, with or without its month and year.
+日を入力してください。月と年は省略できます。
+
+{}, today
+{}、今日
+
+{}, tomorrow
+{}、明日
+
+in {n} days
+other: {n}日後
+
+{n} days ago
+other: {n}日前
+
+The {n} calendars that show now go in it.
+other: 表示中の{n}個のカレンダーが入ります。
+
+New Set
+新規セット
+
+There is one with this name.
+この名前はすでに使われています。
+
+Make Set
+セットを作成
+
+Work, Family or Sport
+仕事、家族、スポーツなど
+
+Save as Template
+テンプレートとして保存
+
+This takes the place of the one with this name.
+同じ名前のテンプレートを置き換えます。
+
+Everything is kept but the day: the time, place, guests and notes. It is in Calendar ▸ New From Template.
+日付を除き、時刻、場所、ゲスト、メモをすべて保存します。「カレンダー」▸「テンプレートから新規予定」で使えます。
+
+Booking Page
+予約ページ
+
+It is called “{}” in the menu.
+メニューには「{}」と表示されます。
+
+There is no link in this. It begins with https://.
+リンクが見つかりません。リンクはhttps://で始まります。
+
+Keep and Copy
+保存してコピー
+
+Paste the link of a booking page you made in Google Calendar. Words before it become its name.
+Google カレンダーで作った予約ページのリンクを貼り付けてください。リンクの前に書いた言葉が名前になります。
+
+The name of {} in Datebook. Empty: its address.
+Datebookでの{}の名前です。空欄にするとアドレスを表示します。
+
+Rename Account
+アカウント名の変更
+
+Google shows this name to you alone. Others keep theirs.
+この名前はGoogleであなただけに表示されます。ほかの人の表示は変わりません。
+
+No Second Time Zone
+2つ目のタイムゾーンなし
+
+Find a city
+都市を検索
+
+No time zone with this name
+この名前のタイムゾーンはありません
+
+Second Time Zone
+2つ目のタイムゾーン
+
+Add a Colleague
+同僚を追加
+
+Name or address
+名前またはアドレス
+
+Nobody with this name in your meetings. An address works too.
+この名前の人は会議に見つかりません。アドレスでも追加できます。
+
+Open the event
+予定を開く
+
+Find a time
+時間を探す
+
+Unanswered invitations
+未回答の招待
+
+From event to event
+予定から予定へ移動
+
+Show a set of calendars
+カレンダーのセットを表示
+
+These keys work while you aren’t typing.
+文字を入力していないときに使えるキーです。
+
+Single Keys
+1文字のキー
+
+A calendar on top of Google Calendar. Neither Google nor the makers of Olo made it.
+Google カレンダーを利用するカレンダーです。GoogleやOloの開発元が作ったものではありません。
+
+Its calendars aren’t here yet
+カレンダーはまだ届いていません
+
+Its calendars can’t be read
+カレンダーを読み込めません
+
+This Datebook can’t read its tasks
+このDatebookではタスクを読み込めません
+
+Colleagues
+同僚
+
+To come
+これから
+
+Not answered yet
+未回答
+
+The Month Before
+前の月
+
+The Month After
+次の月
+
+Nothing planned
+予定なし
+
+Tasks
+タスク
+
+Calendars shown
+表示するカレンダー
+
+Stop Finding
+検索を終了
+
+Everything is answered
+すべて回答済みです
+
+New invitations come here.
+新しい招待はここに表示されます。
+
+No event has “{}”.
+「{}」を含む予定はありません。
+
+By its title, place, guests or notes, in all calendars.
+すべてのカレンダーから、タイトル、場所、ゲスト、メモで探せます。
+
+Find an event
+予定を検索
+
+fri 9-10:30 or for 2 hours
+fri 9-10:30 または for 2 hours
+
+A room, an address or a link
+会議室、住所、リンク
+
+A name or a mail address
+名前またはメールアドレス
+
+Guest
+ゲスト
+
+Focus time fri 10-12
+Focus time fri 10-12
+
+Out of office mon to wed
+Out of office mon to wed
+
+home tomorrow, or office every monday
+home tomorrow または office every monday
+
+Lunch with Mona thu 12:30 at De Kas
+Monaとランチ thu 12:30 at De Kas
+
+{n} events
+other: {n}件の予定
+
+That isn’t a time Datebook knows.
+Datebookが認識できない日時です。
+
+Return invites {}
+Returnで{}を招待
+
+Make it focus time
+サイレント モードにする
+
+Make it out of office
+不在にする
+
+Make it a working location
+勤務場所にする
+
+You’re free
+空いています
+
+Overlaps {}
+{}と重複
+
+Overlaps {} and {} more
+{}ほか{}件と重複
+
+Repeat
+繰り返し
+
+Guests
+ゲスト
+
+Invite {}
+{}さんを招待
+
+Add a guest
+ゲストを追加
+
+Add another
+さらに追加
+
+Changes are off.
+変更はできません。
+
+None of your calendars takes new events.
+新しい予定を追加できるカレンダーがありません。
+
+Add Event
+予定を追加
+
+Invite {n} People
+other: {n}人を招待
+
+Save Without Mail
+メールなしで保存
+
+Discard Change
+変更を破棄
+
+Google refused your change: {}
+Googleが変更を拒否しました：{}
+
+This was changed elsewhere too. At Google it says now:
+この予定はほかの場所でも変更されました。Googleでの現在の内容：
+
+no place
+場所なし
+
+other notes
+別のメモ
+
+no repeat
+繰り返しなし
+
+Keep Google’s
+Googleの内容を残す
+
+Keep Mine
+自分の変更を残す
+
+Send Without Mail
+メールなしで送信
+
+Send and Tell
+送信して知らせる
+
+This event got guests meanwhile. May they hear of your change?
+その間に、この予定にゲストが追加されました。変更を知らせますか？
+
+Move the Block
+「予定あり」を移動
+
+Shows an event in {} as busy
+{}の予定を「予定あり」として表示しています
+
+This shows you as busy for “{}”, which is at another time now.
+「{}」を「予定あり」として表示していますが、その予定の日時は変わっています。
+
+Shows an event as busy that isn’t in your calendars
+カレンダーにない予定を「予定あり」として表示しています
+
+{} shows you as busy at another time than this.
+{}では別の時間に「予定あり」と表示されています。
+
+Shown as busy in {}
+{}に「予定あり」と表示
+
+{} to {} in {}
+{2}では{0}～{1}
+
+{}, shown as free
+{}、「予定なし」として表示
+
+Quiet in Google Chat
+Google Chatの通知をミュート
+
+Google Meet makes a link when this is saved
+保存するとGoogle Meetのリンクが作成されます
+
+More than {} guests
+ゲスト{}人以上
+
+{n} guests
+other: ゲスト{n}人
+
+Show All {} Guests
+ゲスト{}人をすべて表示
+
+Show Fewer
+表示を減らす
+
+Invited by {}
+{}さんからの招待
+
+Reminders are off
+リマインダーはオフです
+
+Bold text and named links become plain when you change these notes.
+このメモを変更すると、太字やリンクの表示名は失われます。
+
+Also in {}
+{}にもあります
+
+not answered
+未回答
+
+organiser
+主催者
+
+you
+あなた
+
+Remove Guest
+ゲストの削除
+
+Guests who don’t use Google may not see the change.
+Googleを使っていないゲストには変更が伝わらないことがあります。
+
+Send Changes
+変更を送信
+
+Going?
+参加？
+
+Add a note
+メモを追加
+
+Change note
+メモを変更
+
+Find a Time
+時間を探す
+
+{}, {}
+{}、{}
+
+Show on the Map
+地図で表示
+
+Join {}
+{}に参加
+
+Copy Meeting Link
+会議のリンクをコピー
+
+Remove Google Meet
+Google Meetの削除
+
+{} to {}
+{}～{}
+
+{}, {} to {}, {}
+{} {}～{} {}
+
+Where you work
+仕事をする場所
+
+every 2 weeks until june
+every 2 weeks until june
+
+What people who invite you hear
+招待の送信者に届くメッセージ
+
+A few words with your answer
+回答に添えるひと言
+
+Change Place
+場所の変更
+
+Change Notes
+メモの変更
+
+Change Time
+日時の変更
+
+Change Repeat
+繰り返しの変更
+
+Invite
+ゲストの招待
+
+Every so many days, weeks, months or years.
+何日、何週間、何か月、何年ごとに繰り返すかを入力します。
+
+That isn’t a repeat Datebook knows.
+Datebookが認識できない繰り返しです。
+
+People get this when their invitation is declined.
+招待を辞退すると、送信者にこのメッセージが届きます。
+
+As the Calendar Has Them
+カレンダーの設定どおり
+
+No Reminder
+リマインダーなし
+
+Custom…
+カスタム…
+
+Move to Calendar
+別のカレンダーへの移動
+
+Banana
+バナナ
+
+Basil
+バジル
+
+Blueberry
+ブルーベリー
+
+Flamingo
+フラミンゴ
+
+Grape
+ブドウ
+
+Graphite
+グラファイト
+
+Lavender
+ラベンダー
+
+Peacock
+ピーコック
+
+Sage
+セージ
+
+Tangerine
+ミカン
+
+Tomato
+トマト
+
+The Calendar’s Colour
+カレンダーの色
+
+Show as Busy In
+「予定あり」と表示するカレンダー
+
+Working Location
+勤務場所
+
+Home
+自宅
+
+Office
+オフィス
+
+Another Place…
+別の場所…
+
+Change Message…
+メッセージを変更…
+
+Google Meet
+Google Meet
+
+Shown as Free
+「予定なし」として表示
+
+Change Reminder
+リマインダーの変更
+
+Add Google Meet
+Google Meetの追加
+
+Asked by {}
+{}さんからの招待
+
+{n} more
+other: ほか{n}件
+
+week {}
+第{}週
+
+{} taken
+予定：{}
+
+This event takes whole days.
+これは終日の予定です。
+
+This is yours alone, without guests.
+自分だけの予定なので、ゲストは追加できません。
+
+No time in the next {n} weeks suits everyone.
+other: 今後{n}週間に、全員の都合が合う時間はありません。
+
+not shared
+共有なし
+
+Back to the Event, with This Time
+この時間で予定に戻る
+
+Add someone
+人を追加
+
+Everyone else is free
+ほかの全員が空いています
+
+Everyone is free
+全員が空いています
+
+Asking Google…
+Googleに問い合わせ中…
+
+No time in these two weeks.
+この2週間に合う時間はありません。
+
+Look Further
+さらに先を探す
+
+{} More
+ほか{}件を表示
+
+All but one
+1人を除いて空いています
+
+You have “{}”
+あなた：「{}」
+
+You are busy
+あなた：予定あり
+
+{} has “{}”
+{}さん：「{}」
+
+{} is busy
+{}さん：予定あり
+
+You don’t work then
+あなた：勤務時間外
+
+{} doesn’t work then
+{}さん：勤務時間外
+
+shares details with you
+予定の詳細を共有
+
+shares busy times
+予定の有無を共有
+
+doesn’t share busy times
+予定の共有なし
+
+New Event with {}…
+{}さんとの新規予定…
+
+New Event with Them…
+この人との新規予定…
+
+Remove from the List
+リストから削除
+
+{}: {}, {}
+{}：{}、{}
+
+{n} accounts
+other: {n}個のアカウント
+
+This event isn’t there any more.
+この予定はもうありません。
+
+This event repeats in a way that can’t follow to that day.
+この予定の繰り返し方では、その日に移せません。
+
+Google didn’t send all guests of this event, so they can’t be changed here.
+Googleからゲスト全員の情報が届いていないため、ここではゲストを変更できません。
+
+The disk is full. Nothing was changed.
+ディスクがいっぱいです。何も変更されていません。
+
+Nothing was changed: {}
+何も変更されていません：{}
+
+Tasks are changed in Tickbox.
+タスクはTickboxで変更します。
+
+Changes are off for this calendar.
+このカレンダーは変更できません。
+
+You can only read {}.
+{}は読み取り専用です。
+
+Birthdays come from your contacts.
+誕生日は連絡先から取り込まれています。
+
+Google keeps this event as it is.
+この予定はGoogleで変更が制限されています。
+
+Only {} can move this.
+移動できるのは主催者（{}）だけです。
+
+Only {} can change this.
+変更できるのは主催者（{}）だけです。
+
+Stop Showing as Busy
+「予定あり」表示の解除
+
+Show as Busy
+「予定あり」の表示
+
+Move Block
+「予定あり」の移動
+
+Not Changed
+変更されませんでした
+
+“{}” repeats. Which of them do you want to change?
+「{}」は繰り返しの予定です。どの予定を変更しますか？
+
+{n} days were changed by themselves. Those that move along become like the others again.
+other: 個別に変更した日が{n}日あります。一緒に移動すると、ほかの日と同じ内容に戻ります。
+
+{n} later days were changed by themselves. “This and Following” makes them like the others again.
+other: これより後に、個別に変更した日が{n}日あります。「これ以降の予定」を選ぶと、ほかの日と同じ内容に戻ります。
+
+All Events
+すべての予定
+
+This and Following
+これ以降の予定
+
+This Event
+この予定
+
+Repeating Event
+繰り返しの予定
+
+This event has {n} guests. Tell them that it moves out of {}?
+other: この予定にはゲストが{n}人います。{}から移動することを知らせますか？
+
+Move Without Mail
+メールなしで移動
+
+Move and Tell
+移動して知らせる
+
+“{}” repeats. Which of them do you want to delete?
+「{}」は繰り返しの予定です。どの予定を削除しますか？
+
+Remove “{}” from your calendar? {} hears that you aren’t coming.
+「{}」をカレンダーから削除しますか？主催者（{}）に不参加が伝わります。
+
+Remove “{}” from your calendar?
+「{}」をカレンダーから削除しますか？
+
+Delete “{}” and tell {n} guests?
+other: 「{}」を削除して、ゲスト{n}人に知らせますか？
+
+Delete Without Mail
+メールなしで削除
+
+Delete and Tell
+削除して知らせる
+
+“{}” repeats. Which of them do you answer?
+「{}」は繰り返しの予定です。どの予定に回答しますか？
+
+Turn changes on? What you change here then changes at Google too.
+変更できるようにしますか？ここでの変更はGoogleにも反映されます。
+
+Google says: {}
+Googleの応答：{}
+
+It was changed elsewhere too.
+ほかの場所でも変更されました。
+
+“{}” isn’t changed at Google
+「{}」の変更はGoogleに反映されていません
+
+Discard {n} changes?
+other: {n}件の変更を破棄しますか？
+
+They were made for an account that left Olo, and never reached Google. Sign in to that account again under Integrations to send them.
+Oloから削除されたアカウントの変更で、Googleには届いていません。送信するには、「連携」でそのアカウントにもう一度サインインしてください。
+
+“{}” isn’t made yet.
+「{}」はまだ作成されていません。
+
+Your changes to “{}” aren’t sent yet.
+「{}」の変更はまだ送信されていません。
+
+{n} invitations to answer
+other: 未回答の招待{n}件
+
+Back to the Agenda
+予定一覧に戻る
+
+One of a series
+繰り返しの予定の1つ
+
+{} to “{}”
+「{1}」への回答：{0}
+
+Copy: {}
+コピー：{}
+
+In 5 Minutes
+5分後
+
+Remind again:
+もう一度知らせる:
+
+1 Minute Before
+1分前
+
+{}, in {}
+{}、{}後
+
+{}, now
+{}、今
+
+{}, already begun
+{}、開始済み
+
+{n} reminders while you were away
+other: 不在中のリマインダー{n}件
+
+Snooze…
+スヌーズ…
+
+{} invites you: {}
+{}さんからの招待：{}
+
+You’re invited: {}
+招待が届きました：{}
+
+{}: your answer wasn’t kept
+{}：回答を保存できませんでした
+
+{n} hours
+other: {n}時間
+
+{n} minutes
+other: {n}分
+
+in {} min
+{}分後
+
+since {} min
+{}分前から
+
+{n} weeks before
+other: {n}週間前
+
+{n} days before
+other: {n}日前
+
+{n} hours before
+other: {n}時間前
+
+{n} minutes before
+other: {n}分前
+
+{}, {} to {}
+{} {}～{}
+
+Overlaps {}, {}
+{}（{}）と重複
+
+Overlaps {} and {}
+{}、{}と重複
+
+Focus time
+サイレント モード
+
+Out of office
+不在
+
+Working location
+勤務場所
+
+Task
+タスク
+
+Declines nothing
+招待を辞退しない
+
+Declines new invitations
+新しい招待を辞退
+
+Declines new and earlier invitations
+新しい招待と既存の招待を辞退
+
+I’m out of the office at that time.
+その時間は不在にしております。
+
+I’ve kept this time free to work by myself.
+この時間は一人で集中して作業するために空けています。
+
+No title
+無題
+
+Repeats
+繰り返し
+
+Every {n} days
+other: {n}日ごと
+
+Every {n} weeks
+other: {n}週間ごと
+
+{} on {}
+{} {}
+
+Every {n} months
+other: {n}か月ごと
+
+{} on the {} {}
+{} {}{}
+
+{} on the last day
+{} 末日
+
+{} on day {}
+{} {}日
+
+Every {n} years
+other: {n}年ごと
+
+{n} times
+other: {n}回
+
+first
+第1
+
+second
+第2
+
+third
+第3
+
+fourth
+第4
+
+fifth
+第5
+
+last
+最終
+
+Open in Tickbox
+Tickboxで開く
+
+{} couldn’t be opened.
+{}を開けませんでした。
+
+Getting its calendars…
+カレンダーを取得中…
+
+{n} calendars
+other: {n}個のカレンダー
+
+The Google Calendar API is off for this account.
+このアカウントではGoogle Calendar APIがオフになっています。
+
+Your Google calendars, side by side
+あなたのGoogle カレンダーを並べて表示
+
+Datebook uses the Google accounts you sign in to under Integrations. Sign in there and allow Calendar.
+Datebookは、「連携」でサインインしたGoogleアカウントを使います。「連携」でサインインし、カレンダーへのアクセスを許可してください。
+
+Your Google accounts
+あなたのGoogleアカウント
+
+Datebook uses the accounts you signed in to under Integrations. You don’t need to sign in again.
+Datebookは、「連携」でサインイン済みのアカウントを使います。もう一度サインインする必要はありません。
+
+Turn On… opens Google’s page for that account in your browser. Click Enable there. If Google asks for a project, choose “Olo Desktop”. Datebook checks again when you come back.
+「オンにする…」を選ぶと、そのアカウントのGoogleのページがブラウザで開きます。そこで「有効にする」をクリックしてください。プロジェクトを尋ねられたら「Olo Desktop」を選びます。戻ってくると、Datebookがもう一度確認します。
+
+Olo’s Calendar reminds you of these accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
+Oloのカレンダーもこれらのアカウントのリマインダーを表示するため、同じものが2回届きます。「連携」で各アカウントの「カレンダー」のチェックを外すと、Datebookだけが知らせます。
+
+Changes are off. Datebook shows your calendars and changes nothing in them. You can turn this off in the Calendar menu.
+変更はできません。Datebookはカレンダーを表示するだけで、内容は変更しません。この設定は「カレンダー」メニューでオフにできます。
+
+Open Datebook
+Datebookを開く
+
+Busy
+予定あり
+
+Private
+非公開
+
+Join
+参加
+
+At the start
+開始時
+
+At the Start
+開始時
+
+The calendar that shows now goes in it.
+表示中のカレンダーが入ります。
+
+No time in the next week suits everyone.
+今後1週間に、全員の都合が合う時間はありません。
+
+A working location for whole days repeats by weekday, not by date.
+終日の勤務場所は、日付ではなく曜日で繰り返します。
+
+{n} yes
+other: 参加{n}人
+
+{n} maybe
+other: 未定{n}人
+
+{n} waiting
+other: 未回答{n}人
+
+{n} no
+other: 不参加{n}人
+
+{n} tasks
+other: タスク{n}件
+
+Length
+所要時間
+
+{0} to {1}
+{0}～{1}

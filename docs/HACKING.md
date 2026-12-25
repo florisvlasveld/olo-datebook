@@ -1,0 +1,257 @@
+# Working on Datebook
+
+## The parts
+
+| Folder | What is in it |
+| --- | --- |
+| `engine/` | `datebook-core`: accounts, the copy on this computer, the queue of changes, the sync, days and repeats, reading typed lines, layout, sets, notes, search, reminders, and the stand-in Google |
+| `app/` | `datebook`: the window, the reminder service and the command line |
+| `tools/` | Building, testing, the layout lint and the pictures |
+| `docs/` | `UX.md` (the windows), `DESIGN.md` (how it works) |
+
+In the app, `win.rs` holds the window's state and its commands, `view.rs` puts the
+window together, and `week.rs`, `month.rs`, `year.rs`, `strip.rs`, `side.rs`, `card.rs`,
+`welcome.rs` and `forms.rs` each draw one part. `draw.rs` draws an event, `sizes.rs`
+has every measure that text size and spacing change, `motion.rs` has what moves, and
+`hub.rs` runs the sync away from the window's thread.
+
+For changes: `acts.rs` has every act on an event with its questions and undo,
+`fields.rs` the lines that are typed in on the card, `drag.rs` what is done with the
+pointer, `quick.rs` the New Event window and `keys.rs` the keys that work everywhere.
+`plan.rs` is Find a Time, `others.rs` has the colleagues, `asks.rs` the list of
+invitations and `tasks.rs` Tickbox's tasks.
+
+In the engine, `people.rs` asks who is busy, `status.rs` has focus time and its like,
+`busy.rs` the blocks in another calendar and `tasks.rs` reads Tickbox's copy.
+`change.rs` says what a change is, `queue.rs` keeps it, `send.rs` brings
+it to Google and `net.rs` has the two guards.
+
+## Building
+
+    OLO_SRC=~/Projects/olo tools/build v2026.12.23            # a debug build
+    OLO_SRC=~/Projects/olo tools/build v2026.12.23 --test --clippy
+
+`tools/build` makes a checkout of that Olo release under `work/`, puts the two crates in
+it and builds there. It never changes the Olo it copies from. The tests of the whole
+program also need some of Olo's own programs, built once in the same checkout:
+
+    cd work/olo-v2026.12.23
+    export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
+    cargo build -p app_server -p olo-bus -p olo-session -p olo-notifications -p olo-deskbar -p olo-fakesound
+    cargo build -p datebook-core --examples
+
+The two variables keep the build tree small.
+
+## Testing
+
+| Command | What it checks |
+| --- | --- |
+| `tools/build TAG --test --clippy` | The engine against the stand-in Google, and the app's own rules |
+| `tools/app-test [--jobs N] [NAME...]` | The whole program on headless desktops, each test on its own |
+| `tools/ui-lint --review --screen 2560x1600 --scales 1,1.25,1.5,1.75,2` | The layout of 44 windows, light and dark |
+| `tools/ui-lint --tiles --screen 2560x1600 --scales 2` | The same in every tiling layout |
+| `tools/pictures [FOLDER]` | Takes the pictures in `docs/pictures` |
+| `tools/desk start NAME`, `app`, `do`, `tree`, `shot`, `tell`, `stop` | A desktop to try something by hand |
+
+`tools/desk start NAME --tickbox` gives the desktop a made-up copy of Tickbox with nine
+tasks. No test reads the real one.
+
+The lint takes entries by name, so it can run in parts at the same time. `--text 16
+--spacing roomy` opens every window in those sizes.
+
+`DATEBOOK_NOW` sets the clock, for example `2027-01-13T13:52:00+01:00[Europe/Amsterdam]`.
+The stand-in needs the same one, because its events are in the week of its clock.
+
+`DATEBOOK_MOTION=300` makes every movement 300 times slower, and `0` stops them. Everything
+is laid out at once where it will stand, and only the picture is on its way there. So the
+window's tree never shows a movement: a test of one looks at a colour in the picture
+(`T.colour`).
+
+`the-keys-for-a-new-event-work-everywhere` uses the desktop's real portal: this
+computer's `xdg-desktop-portal` with Olo's `olo-portal`, both on the test's own bus. On
+a computer without them it says that it didn't run.
+
+## A build for real accounts
+
+A release build may change everything it can reach. Three variables at build time hold it
+back, whatever a window allows:
+
+| Variable | What it does |
+| --- | --- |
+| `DATEBOOK_ONLY_CALENDAR=ID` | Changes go to the calendar with that ID alone |
+| `DATEBOOK_ONLY_BETWEEN=ID,ID` | Changes go to those calendars alone, and nobody is invited but the people they are of |
+| `DATEBOOK_READ_ONLY=1` | Changes are off until the person turns them on |
+
+The first try with a real account is always built with one of the first two.
+
+## The first look at real accounts
+
+`tools/first-look` reads the accounts of Olo's Integrations once with a release build:
+
+    cd work/olo-v2026.12.23 && cargo build --release -p datebook-core --example first_look
+
+It keeps nothing, opens no window and prints counts, kinds and repeat rules without
+dates. It also asks Google to work out half a year of repeats itself and compares every
+day with ours. An agent runs it only while the accounts' owner allows it.
+
+On 2026-12-25 two accounts were read, with more than 100,000 events between them. That took
+under three minutes, and a round without news 1.3 seconds. For half a year, every day is the
+same as Google's own. An account whose API is off answers `SERVICE_DISABLED`; its
+project's number is in the output.
+
+Google refuses the sync token of its own calendars, such as holidays, however new it is. So
+those are read as a whole, a few times a day.
+
+## How fast it is
+
+    cargo build --release -p datebook-core --example speed
+    target/release/examples/speed FOLDER     # once to fill it, and again to measure
+
+With 120,000 events the copy is read in 0.8 seconds, a week is worked out in 2 ms and
+six weeks in 5. A change is seen in half a millisecond. In memory an event takes about 2 kB.
+What keeps it so: events stand in memory by when they begin (`Events::single_between`), a
+series knows when it ends (`Series::span`), and Google's words are read on several threads
+(`many.rs`), some thousands at a time.
+
+## The first changes in a real calendar
+
+`tools/first-changes` makes, changes and deletes events of its own in the one calendar its
+build may change, and says where Google does something else than Datebook expects:
+
+    cd work/olo-v2026.12.23 &&
+    DATEBOOK_ONLY_CALENDAR=ID cargo build --release -p datebook-core --example first_changes
+
+Its events are private, free, in 2028, without reminders and guests, and carry a mark that
+only the account sees. It refuses to touch anything without that mark, and deletes them
+all at the end. `tools/first-changes "moved days"` does one part. `--clean` only deletes
+what an earlier run left. An agent runs it only in the calendar its owner named.
+
+On 2026-12-25 it ran in a real calendar, with every part. What it taught is in `DESIGN.md`,
+sections 5 and 8b, and the stand-in does the same since then. Two events in that one calendar
+stood in for a block and its event.
+
+Three parts ask instead of test: `rules`, `limits` and `one-day` send one change after another
+and print what Google says. Run one of them, and compare it with the stand-in, when Google
+seems to have changed its mind.
+
+## The first guests
+
+`tools/first-guests` invites one account of a person from another, answers, removes, undoes
+and cancels, and looks at both sides each time:
+
+    cd work/olo-v2026.12.23 &&
+    DATEBOOK_ONLY_BETWEEN=HOST,GUEST cargo build --release -p datebook-core --example first_guests
+
+It keeps to the same rules, and the guards of its build refuse any other guest. The two get
+about ten mails. `busy` only asks when someone is busy, and `removed` asks Google what brings
+an event back. An agent runs it only between accounts whose owner named them.
+
+On 2026-12-25 it ran between two real accounts, with every part. What it taught is in
+`DESIGN.md`, section 5. Google brings what one account does to the other in 2 to 12 seconds.
+
+Not tried with a real account: moving an event to another calendar or account, and a “Busy”
+block in one account for an event in another.
+
+## The stand-in Google
+
+`engine/examples/standin.rs` serves invented accounts on 127.0.0.1. Three variables
+point a program at it: `OLO_GOOGLE_ACCOUNTS`, `OLO_GOOGLE_SECRETS` and `OLO_GOOGLE_API`.
+They go together: with one or two of them Datebook refuses to start. A debug build also
+refuses to start without them, so it can't reach a real account.
+
+A test tells it what goes wrong with a POST to `<api>/standin`:
+
+| JSON | What happens |
+| --- | --- |
+| `{"fault": {"kind": "cut" or "drop" or "hang" or "status", "status": 503, "account": …, "path": …, "always": true}}` | Answers fail in that way |
+| `{"clear": true}` | They stop failing |
+| `{"end-tokens": true}` | Every token expires |
+| `{"put": {"account": …, "calendar": …, "event": {"id": …, …}}}` | Somebody makes or changes an event on the web |
+| `{"cancel": {"account": …, "calendar": …, "id": …}}` | Somebody deletes one |
+| `{"vanish": …}`, `{"forget": …}` | An event is missing without word, a sync token is refused |
+| `{"api": {"account": …, "on": true}}` | The Google Calendar API is turned on |
+| `{"asked": true}` | Answers with every request so far |
+
+What it assumes about Google, to check when the first real account is read:
+
+- An all-day event has only the reminders of its own. Google keeps the standard ones
+  for such events out of its API, so Datebook can't ring them.
+- When a series gets an earlier end, its changed days after that end are cancelled.
+- A series that is deleted takes its changed days with it, and the answers don't name
+  them one by one.
+- The ID of a day is that of its series, an underscore and the time in UTC
+  (`20270115T083000Z`), or the date for a whole day.
+- An event that was deleted can be set back with `status: confirmed`.
+- Every page of a list has the same sync token rules as the documentation says: a
+  cancelled event comes with `status: cancelled` and little else.
+- The IDs of its events leave out the letters after v, as Google's do.
+- The calendar of a colleague who shares only busy times answers 404, also when asked for
+  its working hours. The documentation doesn't say.
+- `freeBusy` has an event among the times of everyone who was invited and didn't decline.
+- A status event in another calendar than a main one, or with guests, is refused with 400.
+  Which words Google uses for it isn't known.
+
+## What to know
+
+- An account that is removed from Integrations keeps its copy, hidden, until it comes
+  back. Nothing is deleted because it is missing.
+- A repeat rule that Datebook doesn't know shows the event once, on its first day.
+- With Read-only on, nothing is written: `with-changes-off-nothing-is-written` runs
+  every command of every menu to check it.
+- A default button also takes Return from a text field in its window. A field that
+  should keep Return for itself has to catch it with `capture_key_down`, or an
+  invitation goes out too early.
+- `tip::show_now` with the key of a tip that shows does nothing, also when the text is
+  another one. `tip::retext` changes it. A tip never moves.
+- The kit takes ⌃⌘N for ⌘N while a window of the app is in front.
+- SQLite doesn't wait for other programs when it switches a new file to WAL.
+  `copy.lock` lets one at a time open the copy.
+- `tools/desk` and `tools/app-test` turn the reminder service off, except in the tests
+  about reminders.
+- A window answers before it has its place on the screen. A script that clicks at once
+  clicks beside it. `T.drawn` in `tools/app-test` waits for the place and the picture.
+- Smaller words beside larger ones go on one baseline (`style::baseline_at`), not on one
+  middle. The lint finds them when they are a pixel apart.
+- What stands under something else has to be rounded in the same way as that. The day
+  names take their left edge from the bars under them.
+- The kit draws a stretch above and below what shows of a scroll view, and the window's tree
+  has that too. A test that asks what is in view has to look at the place.
+- An event of whole days is free unless it says otherwise, as Google's own window makes it.
+- Google's role `writerWithoutPrivateAccess` counts as one that may write. The private
+  events in such a calendar come as busy times.
+- Olo's Night Light is a colour matrix in the server, so a picture never has it. To
+  judge a colour, multiply red, green and blue by 1, 0.769 and 0.585.
+
+## Words
+
+Each word a person reads is an English literal in `w("…")`, `say!("…")` or
+`count(n, "…", "…")`, or in a list whose items go through `w`. To add one, write its
+translation in each of the twelve files in `app/words`. `app/src/words.rs` has the format. The
+app's tests name every word that a language lacks, and every translation that lost a `{}`.
+They also find a capitalised word in a list. `every-menu-is-in-every-language` looks up what the
+menus show.
+
+`DATEBOOK_WORDS=marks` in a debug build puts ⟦⟧ around every word that comes from a catalog.
+What a window then shows without them, and isn't a name or a date, can't be translated.
+
+Look at a new window in German, Russian and Japanese before it is done. German and Russian have
+the longest words. Japanese puts the month before the day, so a date or a range is never put
+together from pieces in the window. A column that holds a word takes its width from it.
+
+A word that Olo's catalog has with another meaning needs a line of its own, and a place in
+`OUR_MEANING` in the tests. Olo's “Home” is a folder, for example.
+
+A count of one has words of its own when the English has no figure in it (“Every week”), because
+many languages have no singular and would say “every 1 week”.
+
+The line in New Event is read in English, Dutch, German and Spanish. In the other languages the
+examples in empty fields keep their English words for days and times. A test types each example as
+it stands there.
+
+## Packing
+
+`tools/build v2026.12.23 --release`, then
+`tools/package BIN TREE RELEASE ARCH OUT` makes the archive of a release: the program, its
+desktop entry and icon, the installer and the licences. `.github/workflows/build.yml` does the same
+for each Olo release, on both kinds of computer, after every test of the windows passed on Olo's
+own published programs.

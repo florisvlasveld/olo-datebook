@@ -1,0 +1,463 @@
+//! What the main window is made of: the menu bar, the header, the sidebar
+//! beside the days, a line at the foot when something is wrong, and an
+//! event's card over it.
+
+use datebook_core::{
+    book::Shown,
+    queue::Held,
+    store::Trouble,
+    sync::Why,
+};
+use olo_kit::{
+    ClickEvent, Cx, Element, InteractiveElement as _, IntoElement as _, KeyDownEvent, MenuBar, MouseButton, MouseDownEvent, ParentElement as _, SharedString, Styled as _, WindowCx, agent,
+    canvas, div, metrics as m, point, px, style, theme,
+    widgets::{Button, Control, ControlState, EmptyState, Segment, SegmentedControl, StringView, button_width, control, segmented_width, side_divider_within, sidebar},
+};
+
+use crate::{
+    card, draw,
+    hub::hub,
+    marks::{self, Mark},
+    month, plan, say, side,
+    sizes::sized,
+    strip, week, welcome, year,
+    win::{Kind, Main, Msg, Shape},
+    words::{self, count, w},
+};
+
+pub const HEADER: f32 = 46.0;
+const FOOT: f32 = 30.0;
+/// A window under this has no line at its foot: the header says it.
+const LOW: f32 = 300.0;
+/// The days keep at least this beside the sidebar.
+const REST: f32 = 640.0;
+
+/// A press that does a command of the window's.
+pub fn does(cx: &Cx<Main>, command: &'static str) -> impl Fn(&ClickEvent, &mut WindowCx) + 'static {
+    does_that(cx, command.to_owned())
+}
+
+pub fn does_that(cx: &Cx<Main>, command: String) -> impl Fn(&ClickEvent, &mut WindowCx) + 'static {
+    cx.msg_with(move |_: &ClickEvent| Msg::Command(command.clone()))
+}
+
+pub fn copy(text: String) {
+    olo_kit::clipboard::write(olo_kit::ClipboardItem::new_string(text));
+}
+
+/// A square button with a sign: quiet until the pointer is over it.
+pub fn tool(id: impl Into<SharedString>, name: impl Into<SharedString>, k: Mark, on_click: impl Fn(&ClickEvent, &mut WindowCx) + 'static) -> Control {
+    let name: SharedString = name.into();
+    control(id.into(), 24.0, 24.0, move |g, b, s: ControlState| {
+        let p = theme::palette();
+        let b = style::snap(g, b);
+        if s.pressed {
+            style::fill_rect(g, b, style::shade(&p, p.panel_background, 0.9));
+            style::sunken(g, b, &p, false);
+        } else if s.hovered && s.enabled {
+            style::raised(g, b, &p);
+        }
+        if s.focused {
+            style::frame_rect(g, b, style::c(p.control_highlight));
+        }
+        marks::mark(g, k, b.center(), if s.hovered { style::c(p.panel_text) } else { style::secondary_text(&p) });
+    })
+    .look(k)
+    .focusable()
+    .agent("Button", name.clone(), None)
+    .tip(name)
+    .on_click(on_click)
+}
+
+/// What the foot says, and what its button says and does.
+pub type Foot = (String, Option<(SharedString, &'static str)>);
+
+/// What is wrong with an account, in a line without its name.
+pub fn wrong(a: &Shown) -> Option<Foot> {
+    let again = || {
+        let left = hub().again(&a.account.address)?.saturating_duration_since(std::time::Instant::now()).as_secs();
+        Some(left.div_ceil(60).max(1) as usize)
+    };
+    let integrations = || Some((w("Open Integrations"), "integrations"));
+    if !a.account.allowed {
+        return Some((w("sign in again and allow Calendar.").into(), integrations()));
+    }
+    Some(match a.state.why? {
+        Why::Unreachable => match again() {
+            Some(n) => (count(n, "Google can’t be reached. Trying again in 1 minute.", "Google can’t be reached. Trying again in {n} minutes."), Some((w("Try Now"), "sync"))),
+            None => (w("Google can’t be reached.").into(), Some((w("Try Now"), "sync"))),
+        },
+        Why::Wait => (w("Google asked Datebook to wait.").into(), None),
+        Why::SignIn => (w("sign in again.").into(), integrations()),
+        Why::ApiOff => (w("the Google Calendar API is off.").into(), Some((w("Turn On…"), "turn-on"))),
+        Why::NotAllowed => (w("sign in again and allow Calendar.").into(), integrations()),
+        Why::Refused => (say!("Google refused: {}", a.state.words), Some((w("Try Now"), "sync"))),
+    })
+}
+
+/// The line at the foot, only while something is wrong.
+fn state_line(v: &Main) -> Option<Foot> {
+    if !v.loaded || v.trouble.is_some() || v.welcomes() {
+        return None;
+    }
+    let all: Vec<&Shown> = v.book.accounts.iter().collect();
+    let waits = v.book.waiting.iter().filter(|w| w.held == Held::Waits).count();
+    // (No network: every account says the same.)
+    if !olo_net::online() || !all.is_empty() && all.iter().all(|a| a.state.why == Some(Why::Unreachable)) && all.len() > 1 {
+        let last = all.iter().filter_map(|a| a.state.synced).min();
+        let said = if olo_net::online() { w("Google can’t be reached.") } else { w("Offline.") };
+        let more = match last {
+            _ if waits > 0 => count(waits, "1 change goes to Google when you’re back.", "{n} changes go to Google when you’re back."),
+            Some(t) => say!("Last synced at {}.", words::moment(t, &v.now)),
+            None => String::new(),
+        };
+        let said = format!("{said} {more}").trim_end().to_owned();
+        return Some((said, olo_net::online().then(|| (w("Try Now"), "sync"))));
+    }
+    // What the person has to say something about.
+    if let Some(x) = v.book.waiting.iter().find(|w| w.held != Held::Waits) {
+        let title = v.about_change(&x.change);
+        let more = v.book.waiting.iter().filter(|w| w.held == x.held).count();
+        let said = match x.held {
+            Held::Clash if more > 1 => say!("{} events were changed elsewhere too.", more),
+            Held::Clash => say!("“{}” was changed elsewhere too.", title),
+            Held::Asks => say!("“{}” has guests now. May they hear of your change?", title),
+            _ => count(more, "Google refused 1 change.", "Google refused {n} changes."),
+        };
+        return Some((said, Some((w("Show"), "held-show"))));
+    }
+    let gone = v.gone().len();
+    if gone > 0 {
+        return Some((count(gone, "1 change waits for an account that left Olo.", "{n} changes wait for an account that left Olo."), Some((w("Discard…"), "gone-drop"))));
+    }
+    let bad = all.iter().find_map(|a| Some((a, wrong(a)?)));
+    if let Some((a, (said, act))) = bad {
+        return Some((format!("{}: {said}", a.name), act));
+    }
+    if v.service == Some(false) && v.settings.background && v.settings.reminders {
+        return Some((w("Reminders aren’t running.").into(), Some((w("Start"), "start-service"))));
+    }
+    // A calendar whose events are still on their way.
+    let first = all.iter().any(|a| a.state.synced.is_none() && a.state.why.is_none());
+    if first && v.running {
+        return Some((w("Getting your events from Google…").into(), None));
+    }
+    v.read_only().then(|| (w("Read-only. Changes are off.").into(), Some((w("Turn Off…"), "read-only:no"))))
+}
+
+fn foot_line(f: Foot, cx: &mut Cx<Main>) -> Element {
+    let p = theme::palette();
+    let line = canvas(|g, b| {
+        let p = theme::palette();
+        style::fill_rect(g, style::snap(g, b), style::c(p.panel_background));
+        style::hline(g, b.left(), b.right(), b.top(), marks::line(&p));
+    })
+    .paint_key(4)
+    .absolute()
+    .inset_0();
+    let mut row = div().relative().w_full().h(px(FOOT)).flex_shrink_0().px(px(m::WINDOW_INSET)).flex().flex_row().items_center().gap(px(m::SPACING)).child(line);
+    row = row.child(div().flex_1().min_w_0().child(StringView::new(f.0).color(style::secondary_text(&p)).cut(true)));
+    if let Some((word, command)) = f.1 {
+        row = row.child(Button::new(word).id("state").small().beside(style::PLAIN_SIZE).on_click(does(cx, command)));
+    }
+    row.into_element()
+}
+
+/// What the header says: the month or the day, and the week's number.
+fn title(v: &Main) -> (String, String) {
+    let today = v.today();
+    let week = |d: jiff::civil::Date| say!("Week {}", d.iso_week_date().week());
+    match (v.shape, v.settings.kind()) {
+        (Shape::Month, _) => (words::month_year(v.month.named(today)), String::new()),
+        (Shape::Strip, _) => (words::month_year(v.at()), String::new()),
+        (Shape::Year, _) => (v.at().year().to_string(), String::new()),
+        (_, Kind::Day) => (words::date_long(v.at(), today), week(v.at())),
+        _ => {
+            let days = v.columns();
+            let middle = days.get(days.len() / 2).copied().unwrap_or(today);
+            let (a, b) = (days.first().unwrap_or(&middle).iso_week_date().week(), days.last().unwrap_or(&middle).iso_week_date().week());
+            let weeks = if days.len() > 7 && a != b { say!("Weeks {} to {}", a, b) } else { week(middle) };
+            (words::month_year(middle), weeks)
+        }
+    }
+}
+
+fn header(v: &mut Main, wide: f32, low: Option<&Foot>, cx: &mut Cx<Main>) -> Element {
+    let (mut name, mut quiet) = title(v);
+    if let Some(f) = low {
+        quiet = f.0.clone();
+    }
+    let strip = v.shape == Shape::Strip;
+    let kinds = [w("Day"), w("Week"), w("Month"), w("Year")].map(Segment::new);
+    let seg = segmented_width(&kinds);
+    let today = button_width(&w("Today"), true);
+    // What the controls take, from right to left.
+    let mut taken = 24.0 + m::STACK + 48.0 + today + 2.0 * m::TIGHT;
+    let new = button_width(&w("New Event"), true);
+    let has_new = wide >= 660.0;
+    taken += m::STACK + if has_new { new } else { 24.0 };
+    let has_seg = wide >= 620.0;
+    if has_seg {
+        taken += seg + m::WINDOW_INSET;
+    }
+    let points = sized().heading();
+    // (A date that is too long for a narrow window is written shorter, before
+    // it is cut.)
+    let most = (wide - 2.0 * m::WINDOW_INSET - taken - m::STACK).max(60.0);
+    if v.settings.kind() == Kind::Day && !strip && style::text_width_app(&name, points, &marks::bold()).ceil() > most {
+        name = words::date_short(v.at());
+    }
+    let named = style::text_width_app(&name, points, &marks::bold()).ceil() + if strip { 22.0 } else { 0.0 };
+    let quiet_w = if quiet.is_empty() { 0.0 } else { style::text_width_app(&quiet, sized().plain(), &marks::plain()).ceil() + 8.0 };
+    let mut room = wide - 2.0 * m::WINDOW_INSET - taken - named - 2.0 * m::STACK;
+    // (The week's number gives way to the name of what begins now: Join
+    // without it doesn't say what one joins.)
+    let next = Next::of(v).map_or(0.0, |n| n.around + n.name.min(120.0));
+    let gives_way = next <= room && next > room - quiet_w;
+    let shows_quiet = quiet_w > 0.0 && (room >= quiet_w && !gives_way || low.is_some());
+    if shows_quiet {
+        room -= quiet_w;
+    }
+
+    let (said, extra) = (name.clone(), if shows_quiet { quiet.clone() } else { String::new() });
+    let open = v.strip.month;
+    let paint = move |g: &mut olo_kit::Painter, b: olo_kit::Bounds<olo_kit::Pixels>| {
+        let p = theme::palette();
+        olo_kit::review::own_grid(g, b);
+        let base = style::baseline_at(g, b.center().y, points);
+        let room = b.size.width - px(if strip { 22.0 } else { 0.0 });
+        let at = style::label_on_baseline_fit(g, b.left(), base, style::Align::Left, said.clone(), points, marks::bold(), style::c(p.panel_text), room);
+        if strip {
+            marks::mark(g, if open { Mark::Left } else { Mark::Down }, point(at.right() + px(12.0), marks::level(g, b.center().y, points)), style::secondary_text(&p));
+        }
+        if !extra.is_empty() {
+            let x = at.right() + px(8.0);
+            style::label_on_baseline_fit(g, x, base, style::Align::Left, extra.clone(), sized().plain(), marks::plain(), style::secondary_text(&p), b.right() - x);
+        }
+        if !strip {
+            g.agent(agent::Node { role: "Heading", name: Some(said.clone().into()), value: (!extra.is_empty()).then(|| extra.clone().into()), bounds: at, enabled: true, ..Default::default() });
+        }
+    };
+    let title: Element = if strip {
+        // (The month's name opens the small month.)
+        control("strip-month", named.min(most), 30.0, move |g, b, _| paint(g, b)).look((name.clone(), open, points.to_bits())).focusable().agent("Button", name, Some(open)).on_click(does(cx, "strip-month")).into_element()
+    } else {
+        canvas(paint).paint_key(style::key((&name, &quiet, shows_quiet, points.to_bits()))).w(px((named + if shows_quiet { quiet_w.min(room + quiet_w) } else { 0.0 }).min(most))).h_full().flex_shrink_0()
+    };
+    let mut row = div().relative().w_full().h(px(HEADER)).flex_shrink_0().px(px(m::WINDOW_INSET)).flex().flex_row().items_center().child(title);
+    row = row.child(div().flex_1().min_w_0().h_full().flex().flex_row().items_center().justify_end().children(meeting(v, room, cx)));
+    row = row
+        .child(tool("back", w("Back"), Mark::Left, does(cx, "back")))
+        .child(div().px(px(m::TIGHT)).child(Button::new(w("Today")).id("today").small().beside(style::PLAIN_SIZE).on_click(does(cx, "today"))))
+        .child(tool("next", w("Forward"), Mark::Right, does(cx, "next")));
+    if has_seg {
+        let kind = Kind::ALL.iter().position(|k| *k == v.settings.kind()).unwrap_or(1);
+        let choose = cx.listener(|v: &mut Main, n: &usize, cx| v.command_later(format!("view:{}", Kind::ALL[(*n).min(3)].word()), cx));
+        row = row.child(div().ml(px(m::WINDOW_INSET)).child(SegmentedControl::new("view", kinds, kind).width(seg).on_choose(choose)));
+    }
+    row = row.child(div().ml(px(m::STACK)).child(tool("find", w("Find"), Mark::Find, does(cx, "find"))));
+    let may = v.new_calendar(None).is_some();
+    let new: Element = if has_new {
+        Button::new(w("New Event")).id("new-event").small().beside(style::PLAIN_SIZE).enabled(may).on_click(does(cx, "new-event")).into_element()
+    } else {
+        tool("new-event", w("New Event"), Mark::Plus, does(cx, "new-event")).into_element()
+    };
+    row = row.child(div().ml(px(m::STACK)).child(new));
+    let line = canvas(|g, b| style::hline_above(g, b.left(), b.right(), b.bottom(), marks::line(&theme::palette()))).paint_key(6).absolute().inset_0();
+    row.child(line).into_element()
+}
+
+/// How wide the meeting that begins now is in the header.
+struct Next {
+    name: f32,
+    /// Its name and how soon it begins.
+    text: f32,
+    /// Join, and the space on both sides.
+    around: f32,
+}
+
+impl Next {
+    fn of(v: &Main) -> Option<Next> {
+        let h = &v.next.as_ref()?.h;
+        let wide = |t: &str| style::text_width_app(t, sized().plain(), &marks::plain()).ceil();
+        let join = if h.event.video.is_some() { button_width(&w("Join"), true) + m::STACK } else { 0.0 };
+        let soon = wide(&words::soon(&h.start, &v.now)).max(wide(&words::soon(&h.start, &datebook_core::clock::now()))) + 2.0;
+        let (name, most) = (17.0 + wide(&words::title(&h.event)) + 2.0, sized().wide(260.0));
+        Some(Next { name: name.min(most), text: (name + 3.0 + soon).min(most), around: join + m::WINDOW_INSET + m::STACK })
+    }
+}
+
+/// The meeting that begins now, as far as there is room for it: its name
+/// and how soon, and Join.
+fn meeting(v: &Main, room: f32, cx: &mut Cx<Main>) -> Option<Element> {
+    let next = v.next.as_ref()?;
+    let (h, points) = (next.h.clone(), sized().plain());
+    let video = h.event.video.is_some();
+    let title = words::title(&h.event);
+    let need = Next::of(v)?;
+    let left = room - need.around;
+    // (Without the room for both it says no time: the days show that too.)
+    let timed = left >= need.text;
+    let text = if timed { need.text } else { need.name.min(left) };
+    let named = text >= need.name.min(80.0);
+    if left < if video { 1.0 } else { 0.0 } || !video && !named {
+        return None;
+    }
+    let mut row = div().mr(px(m::WINDOW_INSET)).flex().flex_row().items_center().gap(px(m::STACK));
+    if named {
+        let colour = h.colours.first().copied().unwrap_or([128; 3]);
+        let key = style::key((&next.key, &title, text.to_bits(), colour, points.to_bits()));
+        let start = h.start.clone();
+        let painted = control("next-meeting", text, m::SMALL_BUTTON_HEIGHT, move |g, b, s| {
+            let p = theme::palette();
+            let cy = b.center().y;
+            let now = datebook_core::clock::now();
+            g.paint_again_within((60 - now.second() as i64).max(1) as f64);
+            marks::disc(g, point(b.left() + px(4.5), marks::level(g, cy, points)), 9.0, style::c(draw::colour(colour, p.panel_background)));
+            let said = words::soon(&start, &now);
+            let tail = if timed { style::text_width_app(&said, points, &marks::plain()).ceil() + 5.0 } else { 0.0 };
+            let x = b.left() + px(17.0);
+            // (On the line of the word on the button beside it, whatever the
+            // text's size is.)
+            let on = style::baseline_at(g, cy, style::PLAIN_SIZE);
+            let at = style::label_on_baseline_fit(g, x, on, style::Align::Left, title.clone(), points, marks::plain(), style::c(p.panel_text), b.right() - x - px(tail));
+            if s.hovered || s.focused {
+                style::hline(g, at.left(), at.right(), at.bottom(), style::c(p.panel_text));
+            }
+            let at = if timed { style::label_on_baseline(g, at.right() + px(5.0), on, style::Align::Left, said.clone(), points, marks::plain(), style::secondary_text(&p)) } else { at };
+            g.agent(agent::Node::label(format!("{title} {said}"), at));
+        })
+        .look(key)
+        .focusable()
+        .agent("Button", say!("Open {}", words::title(&h.event)), None)
+        .on_click(does_that(cx, format!("event:{}", next.key)));
+        row = row.child(painted);
+    }
+    if video {
+        row = row.child(Button::new(w("Join")).id("join").small().beside(style::PLAIN_SIZE).on_click(does(cx, "join-next")));
+    }
+    Some(row.into_element())
+}
+
+/// Why the copy can't be used.
+fn trouble(t: &Trouble, cx: &mut Cx<Main>) -> Element {
+    let e = match t {
+        Trouble::Newer => EmptyState::new(w("A newer Datebook made this copy")).detail(w("Install the newest release to open it again. Your calendars are safe at Google.")),
+        Trouble::DiskFull => EmptyState::new(w("The disk is full")).detail(w("Datebook needs some room for its copy of your calendars.")).action(w("Try Again"), does(cx, "sync")),
+        Trouble::Other(why) => EmptyState::new(w("The copy on this computer can’t be used")).detail(why.clone()).action(w("Try Again"), does(cx, "sync")),
+    };
+    div().size_full().child(e.icon("calendar")).into_element()
+}
+
+/// The days, or what a search found when the sidebar has no place.
+fn main_part(v: &mut Main, wide: f32, cx: &mut Cx<Main>) -> Element {
+    let p = theme::palette();
+    if v.found.is_some() && !v.beside(v.wide) {
+        return div().size_full().bg(style::c(p.document_background)).child(side::finding(v, p.document_background, cx)).into_element();
+    }
+    match v.shape {
+        Shape::Month => month::view(v, cx),
+        Shape::Strip => strip::view(v, cx),
+        Shape::Year => year::view(v, cx),
+        Shape::Hours => {
+            let list = v.list_width(wide);
+            let hours = div().flex_1().min_w_0().h_full().child(week::view(v, cx));
+            if list == 0.0 {
+                return hours.size_full().into_element();
+            }
+            let edge = canvas(|g, b| style::vline(g, b.left(), b.top(), b.bottom(), marks::line(&theme::palette()))).paint_key(11).absolute().inset_0();
+            let beside = div().relative().w(px(list)).flex_shrink_0().h_full().bg(style::c(p.document_background)).child(side::day_list(v, p.document_background, cx)).child(edge);
+            div().size_full().flex().flex_row().child(hours).child(beside).into_element()
+        }
+    }
+}
+
+pub fn body(v: &mut Main, cx: &mut Cx<Main>) -> Element {
+    let p = theme::palette();
+    let vs = cx.viewport_size();
+    let (wide, high) = (f32::from(vs.width), f32::from(vs.height) - olo_kit::menu::BAR_HEIGHT);
+    v.focused = v.focus.is_focused(cx) && cx.is_window_active();
+    let main = if !v.loaded {
+        div().size_full().into_element()
+    } else if let Some(t) = v.trouble.clone() {
+        trouble(&t, cx)
+    } else if v.welcomes() {
+        div().size_full().bg(style::c(p.document_background)).child(welcome::view(v, wide, high, cx)).into_element()
+    } else {
+        let foot = state_line(v);
+        let low = high + olo_kit::menu::BAR_HEIGHT < LOW;
+        let foot_h = if foot.is_some() && !low { FOOT } else { 0.0 };
+        v.pane.panes(wide, REST);
+        v.fit(wide, high - foot_h, cx);
+        if v.card.is_some() && v.plan.is_none() && card::fills(wide) {
+            // (Nothing of the days shows.)
+            div().relative().size_full().child(card::view(v, wide, high, cx)).into_element()
+        } else {
+            let beside = v.beside(wide) && v.plan.is_none();
+            let at = v.main_width(wide);
+            let mut row = div().relative().flex_1().min_h_0().flex().flex_row();
+            if v.plan.is_some() {
+                row = row.child(div().w(px(wide - at)).flex_shrink_0().h_full().child(plan::panel(v, wide - at, cx)));
+            }
+            if beside {
+                row = row.child(div().w(px(wide - at)).flex_shrink_0().h_full().child(side::view(v, wide - at, cx)));
+            }
+            if at > 0.0 {
+                let days = div().w_full().flex_1().min_h_0().bg(style::c(p.document_background)).child(main_part(v, at, cx));
+                let head = if v.plan.is_some() { plan::header(v, at, cx) } else { header(v, at, foot.as_ref().filter(|_| low), cx) };
+                row = row.child(div().flex_1().min_w_0().h_full().flex().flex_col().child(head).child(days));
+            }
+            if beside {
+                let moved = cx.listener(|v: &mut Main, _: &(), cx| {
+                    if v.pane.collapsed() {
+                        v.settings.sidebar = false;
+                    }
+                    v.settings.sidebar_width = Some(v.pane.width());
+                    if !v.pane.dragging() {
+                        v.save();
+                    }
+                    cx.invalidate();
+                });
+                row = row.child(side_divider_within(&v.pane, wide - at, "Sidebar", moved));
+            }
+            let mut all = div().relative().size_full().flex().flex_col().child(row);
+            if let Some(f) = foot.filter(|_| !low) {
+                all = all.child(foot_line(f, cx));
+            }
+            if v.over && !beside && v.plan.is_none() {
+                let sw = v.pane.width().min(wide - 40.0).max(180.0);
+                let shadow = canvas(|g, b| style::soft_shadow(g, style::snap(g, b), &theme::palette())).paint_key(8).absolute().inset_0();
+                // (A press beside it puts it away, and does nothing else.)
+                let away = cx.listener(|v: &mut Main, _: &MouseDownEvent, cx| {
+                    v.over = false;
+                    cx.stop_propagation();
+                    cx.invalidate();
+                });
+                all = all.child(div().absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, away)).child(
+                    div().absolute().left(px(0.0)).top(px(0.0)).bottom(px(0.0)).w(px(sw)).occlude().bg(sidebar::ground(&p)).child(shadow).child(side::view(v, sw, cx)),
+                );
+            }
+            if v.card.is_some() && v.plan.is_none() {
+                all = all.child(card::view(v, wide, high, cx));
+            }
+            all.into_element()
+        }
+    };
+    // (The menus last: they are checked as things show now.)
+    let bar = MenuBar::of(v, cx, |v, _| v.menus());
+    let focus = v.focus.clone();
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .bg(style::c(p.panel_background))
+        .track_focus(&focus)
+        .on_key_down(cx.listener(|v: &mut Main, e: &KeyDownEvent, cx| {
+            if v.key(e, cx) {
+                cx.stop_propagation();
+            }
+        }))
+        .child(bar)
+        .child(div().flex_1().min_h_0().w_full().child(main))
+        .into_element()
+}

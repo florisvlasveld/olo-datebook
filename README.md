@@ -1,0 +1,174 @@
+# Datebook for Google Calendar
+
+![A week in Datebook](docs/pictures/week.png)
+
+Datebook is a calendar for [Olo Desktop](https://olo-desktop.com), the Linux
+desktop in the spirit of BeOS. It shows your Google calendars, from several
+accounts at once, in Olo's own windows and menus. It keeps a copy of them on
+your computer, so you can go on without a network. What you change then goes
+to Google when the network is back.
+
+Datebook is not created by, affiliated with, or supported by Google. It isn't
+part of Olo either, and Olo's authors don't make it.
+
+| | |
+| --- | --- |
+| ![An event and its card, in dark](docs/pictures/event-dark.png) | ![Typing a new event](docs/pictures/new-event.png) |
+| An event and its card, here in dark | A new event shows in the week while you type |
+| ![Finding a time with others](docs/pictures/people.png) | ![The year](docs/pictures/year.png) |
+| Finding a time that suits everyone | The year, by how much of each day is taken |
+
+## Install
+
+Each Datebook release is built for one Olo release. Install the one for the
+Olo you run (Preferences ▸ About Olo shows its version).
+
+1. Download `datebook-VERSION-x86_64.tar.zst` from the
+   [releases](https://github.com/florisvlasveld/olo-datebook/releases) for
+   your Olo version. The `aarch64` archive is for an Olo built from source at
+   that release's tag, since Olo's own releases are x86_64 only.
+2. Unpack it and run its installer, which puts the program in `~/.local/bin`
+   (or in the prefix you give it):
+
+   ```
+   tar --zstd -xf datebook-2026.12.23-1-x86_64.tar.zst
+   datebook/install.sh
+   ```
+
+3. Start Datebook from Deskbar's Olo menu, under Other Applications, or run
+   `datebook` in Terminal.
+
+When you upgrade Olo, install the Datebook built for the new release. A
+Datebook built for an older Olo may not work with a newer one.
+
+### Your accounts
+
+Datebook uses the Google accounts you signed in to under Integrations in
+Olo's Preferences. You don't sign in again, and it adds no accounts of its own.
+The first window lists them and says which are ready.
+
+- **The API is off.** Google wants its Calendar API turned on for each account.
+  Turn On… opens Google's page for that account. Click Enable there and come
+  back.
+- **Calendar wasn't allowed.** Sign in to that account again under
+  Integrations, and allow Calendar.
+- **Reminders come twice.** Olo's own Calendar rings for the same accounts.
+  Untick Calendar for them under Integrations, and Datebook does it alone.
+
+If you want to look around first, tick Read-only in the Calendar menu. Datebook
+then shows your calendars and sends no change to them.
+
+## Use
+
+- Click an event to open its card beside it. You read and change it there. The
+  week stays usable: a click on another event shows that one.
+- New Event (N) reads what you type: `Lunch with Mona thu 12:30 at De Kas
+  /private alert 30 min`. It knows dates in English, Dutch, German and Spanish.
+  Calendar ▸ New Event from Anywhere gives it keys that work in every program.
+- Drag over empty hours for a new event. Drag an event to move it, or its edge to
+  make it longer. Escape puts everything back.
+- Events at the same time lie over each other as long as you can read both
+  titles, and stand side by side when you couldn't.
+- The next meeting stands in the header from 10 minutes before, with Join when it
+  has a video link: Meet, Zoom, Teams or Webex.
+- Nobody gets mail by accident. With guests, Datebook asks before it sends an
+  invitation, a change or a cancellation.
+- Find a Time (F) puts your guests' days beside yours and lists the times that
+  suit everyone. A guest whose times you can't see is marked as such.
+- View ▸ Colleague… shows when somebody is busy, beside your own days.
+- Event ▸ Show as Busy In puts a private “Busy” in another calendar of yours, such
+  as your work calendar. It goes along when you move the event.
+- Sets are named choices of calendars, such as Work or Private. ⌃1 to ⌃9 switch
+  between them.
+- View ▸ Text Size, Spacing and Hour Height change how much fits. A pinch, or
+  scrolling with ⌥, changes the height of an hour too.
+- With [Tickbox](https://github.com/florisvlasveld/olo-tickbox) on the same
+  computer, View ▸ Tasks from Tickbox shows your Todoist tasks between your events.
+- Google Calendar's single keys work: T for today, D W M Y for the views, E to
+  open, / to search. Calendar ▸ Single Keys… lists them all.
+- Edit ▸ Undo takes back your last change, also after it reached Google.
+- What you move or take back glides to its new time, so you see where it went. View
+  ▸ Animations turns that off.
+
+A small service starts with Datebook and again at each login. It shows
+reminders, with buttons to join the meeting or to be reminded again, and tells
+you about new invitations. It also keeps the copy up to date while no window is
+open. Calendar ▸ Reminders turns the reminders off.
+
+When Google refuses a change, the event says so and keeps the change until you
+retry or discard it. When somebody changed the same thing elsewhere, Datebook
+shows both and asks which one to keep.
+
+Datebook speaks the languages Olo speaks. Someone who knows a language better
+than its translation does is welcome to correct the file in `app/words`.
+
+## In Terminal and in scripts
+
+```
+datebook --print                    today's events, as JSON
+datebook --print 2027-01-11 2027-01-17   those of a week
+datebook --add "Dentist thu 14:30 at Kade 12"   adds an event; it invites nobody
+datebook --free 1h mona@example.com   when you both have an hour
+datebook --show 2027-01-14          opens a day or an event
+datebook --sync                     talks with Google once
+```
+
+`datebook --help` has the rest.
+
+## What isn't there yet
+
+- Only Google accounts. Other providers may follow.
+- Files from Google Drive can be opened from an event, and not added to one.
+- Google has no way for a program to make a booking page. You can keep the links
+  of the ones you made on the web.
+- Focus time, out of office and working locations need an account of an
+  organisation. Google gives them to no one else.
+- A whole-day event rings only for reminders you added to it. Google tells no
+  other program about the standard ones that its own apps use.
+- Datebook is new. It was tried with two real accounts, also with invitations and
+  replies between them. Moving an event to another account and a “Busy” block for
+  an event in another account were only tried with a stand-in server.
+
+## What is kept, and who is told
+
+- The copy of your calendars is in `~/.local/share/datebook`, and Datebook's
+  settings are in `~/.config/datebook/settings.json`.
+- Olo keeps your sign-ins, in the login keyring. Datebook reads them there, uses
+  them with Google and tells nobody else.
+- The times of colleagues are asked when you want to see them, and never written
+  to the disk.
+- Show on the Map opens the place in your browser. Nothing else goes to anyone
+  but Google.
+
+## What it can't change
+
+Datebook runs beside Olo's own programs and can't change them:
+
+- **No clock or calendar in Deskbar.** What Deskbar shows comes from a fixed list
+  of Olo's own apps.
+- **No changing its keys in Preferences.** Olo's keyboard profiles know only
+  Olo's own apps.
+
+## Uninstall
+
+Run the uninstaller from the folder you unpacked:
+
+```
+datebook/uninstall.sh
+```
+
+Your calendars stay at Google. The copy stays in `~/.local/share/datebook`,
+because it may hold changes that Google never got. Delete that folder if you no
+longer need it.
+
+## Building
+
+`tools/build v2026.12.23` builds Datebook against that Olo release.
+[docs/HACKING.md](docs/HACKING.md) has how the build works and how to test,
+[docs/DESIGN.md](docs/DESIGN.md) how the app works inside, and
+[docs/UX.md](docs/UX.md) what each window does.
+
+## Licence
+
+MIT, as Olo is. Datebook is built from Olo's crates, so each archive also
+carries Olo's licence, as `LICENSE-OLO`.

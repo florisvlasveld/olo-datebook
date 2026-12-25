@@ -1,0 +1,841 @@
+//! What can be typed in an event's card: one line of it at a time turns
+//! into a field, and is saved when it is left. And the card's menus.
+
+use std::rc::Rc;
+
+use datebook_core::{
+    Book, CalId, busy,
+    change::{self, Parts},
+    days::Happening,
+    model::{Access, Decline, EVENT_COLOURS, Guard, Kind, Reply, Work},
+    notes, remind, status,
+    typed::{self, Person},
+    when::Context,
+};
+use jiff::civil::Date;
+use olo_calendar::ical::Line;
+use olo_kit::{
+    Child, Cx, Element, InteractiveElement as _, IntoElement as _, KeyDownEvent, Menu, ParentElement as _, Pixels, Point, SharedString, Styled as _, clock, div, metrics as m, px, style, theme,
+    widgets::{CheckBox, MonthGrid, StringView, TextControl, TextField, TextFieldEvent, control, month::{self, Day}, text_field},
+};
+use olo_theme::Hue;
+use serde_json::{Value, json};
+
+use crate::{
+    acts::{NEW, Touch, one, when_part},
+    marks::{self},
+    say,
+    sizes::sized,
+    win::{Main, colour_of},
+    words::{self, plus, w},
+};
+
+/// How many people are offered for what was typed.
+const OFFERS: usize = 5;
+const OFFER: f32 = 24.0;
+/// The line under a field.
+const SAYS: f32 = 18.0;
+/// The most Google keeps for one event.
+const REMINDERS: usize = 5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum What {
+    Title,
+    When,
+    Place,
+    Notes,
+    Guest,
+    Repeat,
+    /// A few words with an answer.
+    Note,
+    /// What those hear who are declined by focus time.
+    Declined,
+}
+
+impl What {
+    const ALL: [(What, &'static str); 8] = [(What::Title, "title"), (What::When, "when"), (What::Place, "place"), (What::Notes, "notes"), (What::Guest, "guests"), (What::Repeat, "repeat"), (What::Note, "note"), (What::Declined, "declined")];
+
+    pub fn word(self) -> &'static str {
+        Self::ALL.iter().find(|w| w.0 == self).map_or("", |w| w.1)
+    }
+
+    pub fn of(word: &str) -> Option<What> {
+        Self::ALL.iter().find(|w| w.1 == word).map(|w| w.0)
+    }
+
+    fn touch(self) -> Touch {
+        match self {
+            What::When => Touch::Time,
+            What::Guest => Touch::Guests,
+            What::Note => Touch::Answer,
+            _ => Touch::Rest,
+        }
+    }
+
+    /// It stands in the place of the words it changes.
+    fn in_place(self) -> bool {
+        matches!(self, What::Title | What::Place | What::Notes)
+    }
+}
+
+/// The line of the card that is a field now.
+pub struct Edit {
+    pub what: What,
+    field: Child<TextField>,
+    /// What it said at first.
+    was: String,
+    /// The month that shows under a time.
+    month: (i32, u8),
+    people: Rc<Vec<Person>>,
+    /// Which of the offers Return takes.
+    at: usize,
+}
+
+impl Edit {
+    pub fn text(&self, cx: &Cx<Main>) -> String {
+        self.field.read(cx).text().to_owned()
+    }
+}
+
+/// Opens a field with what was typed in it before an update.
+pub fn take_up(v: &mut Main, what: What, text: String, cx: &mut Cx<Main>) {
+    if edit(v, what, cx)
+        && let Some(e) = v.card.as_ref().and_then(|c| c.edit.as_ref())
+    {
+        e.field.update(cx, |f, cx| {
+            f.set_text(text, cx);
+            f.caret_to_end(cx);
+        });
+    }
+}
+
+/// What dates are read against: Google's settings, then the desktop's.
+pub fn context(v: &Main) -> Context {
+    context_of(&v.book, &v.now)
+}
+
+pub fn context_of(book: &Book, now: &jiff::Zoned) -> Context {
+    let lang = book.setting("locale").unwrap_or_default();
+    let lang = lang.split(['-', '_']).next().unwrap_or_default().to_owned();
+    let desk = olo_kit::words::current().code;
+    Context::new(now.clone(), if lang.is_empty() { desk } else { &lang }, book.week_start().to_monday_one_offset(), clock::date_order() == clock::DateOrder::MonthDayYear).at_desk(desk)
+}
+
+/// A typed time, as the part of the event it changes, and in words.
+fn read_when(v: &Main, h: &Happening, text: &str) -> Option<(Value, String)> {
+    let was = (h.start.datetime(), h.end.datetime(), h.all_day);
+    let (a, b, all_day) = typed::moved(text, was, v.usual_length(), &context(v).near(h.first_day()))?;
+    let zone = v.now.time_zone();
+    let part = when_part(&h.event, &a.to_zoned(zone.clone()).ok()?, &b.to_zoned(zone.clone()).ok()?, all_day);
+    let said = words::when(&h.with(&one("when", part.clone()), [0; 3]), v.today());
+    Some((part, said))
+}
+
+/// A typed repeat, as Google keeps it, and in words.
+fn read_repeat(v: &Main, h: &Happening, text: &str) -> Option<(Value, String)> {
+    asked_repeat(v, h, text).filter(|(_, _, fits)| *fits).map(|(part, said, _)| (part, said))
+}
+
+/// The same, and whether Google can have it so.
+fn asked_repeat(v: &Main, h: &Happening, text: &str) -> Option<(Value, String, bool)> {
+    let t = typed::read(text, &Context { only: true, ..context(v) }, &[], &[], &[]);
+    let r = t.repeat.filter(|_| t.title.is_empty())?;
+    let rule = typed::rule(&r, &h.event.start)?;
+    let part = recurrence(v, h, Some(&rule));
+    let new = h.with(&one("recurrence", part.clone()), [0; 3]).event;
+    let said = words::repeat(&new, v.today())?;
+    Some((part, said, status::fits(&new)))
+}
+
+/// The lines of a series with this rule. What else there is stays.
+fn recurrence(v: &Main, h: &Happening, rule: Option<&str>) -> Value {
+    let Some(rule) = rule else { return Value::Null };
+    let was = v.series_of(&h.event).map(|s| s.repeat.clone()).unwrap_or_default();
+    let rest = was.into_iter().filter(|l| Line::parse(l).is_some_and(|l| l.name != "RRULE"));
+    json!(std::iter::once(format!("RRULE:{rule}")).chain(rest).collect::<Vec<_>>())
+}
+
+fn field(what: What, v: &Main, h: &Happening, cx: &mut Cx<Main>) -> (Child<TextField>, String) {
+    let e = &h.event;
+    let text = match what {
+        What::Title => e.title.clone(),
+        What::Place => match &e.work {
+            Some(Work::Office(s) | Work::Elsewhere(s)) => s.clone(),
+            _ => e.place.clone(),
+        },
+        What::Notes => notes::plain(&e.notes),
+        What::Declined => e.guard.as_ref().map(|g| if g.words.is_empty() { words::declined_words(e.kind).into() } else { g.words.clone() }).unwrap_or_default(),
+        What::Note => e.guests.iter().find(|g| g.me).map(|g| g.note.clone()).unwrap_or_default(),
+        What::When | What::Guest | What::Repeat => String::new(),
+    };
+    let (name, hint) = match what {
+        What::Title => (w("Title"), if h.event.calendar == v.home_of_new(h) { w("New Event") } else { w("Title") }),
+        What::When => (w("When"), w("fri 9-10:30 or for 2 hours")),
+        What::Place if e.kind == Kind::Place => (w("Place"), w("Where you work")),
+        What::Place => (w("Place"), w("A room, an address or a link")),
+        What::Notes => (w("Notes"), w("Notes")),
+        What::Guest => (w("Guest"), w("A name or a mail address")),
+        What::Repeat => (w("Repeat"), w("every 2 weeks until june")),
+        What::Declined => (w("Message"), w("What people who invite you hear")),
+        What::Note => (w("Note"), w("A few words with your answer")),
+    };
+    let z = sized();
+    let of = text.clone();
+    let f = text_field(cx, |f| {
+        let f = f.name(name).hint(hint).with_text(of);
+        match what {
+            What::Title => f.multiline(true).no_controls().font_size(z.title()).font(marks::bold()),
+            What::Place => f.multiline(true).no_controls().font_size(z.plain()),
+            What::Notes => f.multiline(false).no_controls().font_size(z.plain()),
+            _ => f,
+        }
+    });
+    (f, text)
+}
+
+/// Turns a line of the card into a field.
+pub fn edit(v: &mut Main, what: What, cx: &mut Cx<Main>) -> bool {
+    commit(v, cx);
+    let Some(c) = &v.card else { return false };
+    let (key, h) = (c.key().to_owned(), c.happening().clone());
+    if key != NEW
+        && let Err(why) = v.copy_for(&h, what.touch())
+    {
+        v.say_why(&why, &key, cx);
+        return false;
+    }
+    let (field, was) = field(what, v, &h, cx);
+    cx.subscribe(&field, |v: &mut Main, e: &TextFieldEvent, cx| match e {
+        TextFieldEvent::Entered => entered(v, cx),
+        TextFieldEvent::Changed => {
+            if let Some(e) = v.card.as_mut().and_then(|c| c.edit.as_mut()) {
+                e.at = 0;
+            }
+            // (The week shows a new event's title as it is typed.)
+            let title = v.card.as_ref().filter(|c| c.fresh.is_some()).and_then(|c| c.edit.as_ref()).filter(|e| e.what == What::Title).map(|e| e.text(cx));
+            if let Some(t) = title {
+                v.retitle(t.trim(), cx);
+            }
+            cx.invalidate();
+        }
+        _ => {}
+    });
+    field.update(cx, |f, cx| f.caret_to_end(cx));
+    field.focus(cx);
+    let d = h.first_day();
+    let people = if what == What::Guest { typed::people(&v.book) } else { Vec::new() };
+    if let Some(c) = &mut v.card {
+        c.edit = Some(Edit { what, field, was, month: (d.year().into(), d.month() as u8), people: Rc::new(people), at: 0 });
+    }
+    cx.invalidate();
+    true
+}
+
+/// Saves what the open field says, and closes it. Words that can't be
+/// read as what they are for change nothing.
+pub fn commit(v: &mut Main, cx: &mut Cx<Main>) {
+    let Some(e) = v.card.as_mut().and_then(|c| c.edit.take()) else { return };
+    if e.field.read(cx).is_focused() {
+        v.focus.focus(cx);
+    }
+    let text = e.field.read(cx).text().trim().to_owned();
+    cx.invalidate();
+    if text == e.was.trim() {
+        return;
+    }
+    let Some(c) = &v.card else { return };
+    let (key, h) = (c.key().to_owned(), c.happening().clone());
+    let words = |t: String| if t.is_empty() { Value::Null } else { json!(t) };
+    match e.what {
+        What::Title => {
+            v.edit("Rename", &key, one("summary", json!(text)), cx);
+        }
+        What::Place if h.event.kind == Kind::Place => {
+            if !text.is_empty() {
+                v.edit("Change Place", &key, works(&status::place(&text)), cx);
+            }
+        }
+        What::Place => {
+            v.edit("Change Place", &key, one("location", words(text)), cx);
+        }
+        What::Declined => {
+            let g = Guard { words: text, ..h.event.guard.clone().unwrap_or_default() };
+            v.edit("Change", &key, guarded(h.event.kind, &g), cx);
+        }
+        What::Notes => {
+            v.edit("Change Notes", &key, one("description", words(text)), cx);
+        }
+        What::When => {
+            if let Some((part, _)) = read_when(v, &h, &text) {
+                v.edit("Change Time", &key, one("when", part), cx);
+            }
+        }
+        What::Repeat => {
+            if let Some((part, _)) = read_repeat(v, &h, &text) {
+                v.edit("Change Repeat", &key, one("recurrence", part), cx);
+            }
+        }
+        What::Guest => {
+            if typed::is_address(&text) {
+                invite(v, &text, "", cx);
+            }
+        }
+        What::Note => {
+            // (Without an answer yet, it goes with that.)
+            match h.event.reply {
+                Some(Reply::Waiting) | None => {
+                    if let Some(c) = &mut v.card {
+                        c.note = text;
+                    }
+                }
+                Some(r) => v.reply(&key, r, Some(text), cx),
+            }
+        }
+    }
+}
+
+/// Lets the open field go without saving. False: there is none.
+pub fn cancel(v: &mut Main, cx: &mut Cx<Main>) -> bool {
+    let open = v.card.as_mut().and_then(|c| c.edit.take()).is_some();
+    if open {
+        v.focus.focus(cx);
+        cx.invalidate();
+    }
+    open
+}
+
+/// Return in the open field.
+fn entered(v: &mut Main, cx: &mut Cx<Main>) {
+    let Some(c) = &v.card else { return };
+    let Some(e) = &c.edit else { return };
+    let text = e.field.read(cx).text().trim().to_owned();
+    match e.what {
+        What::Guest => {
+            let picked = offers(v, &text).into_iter().nth(e.at);
+            let who = picked.map(|p| (p.address, p.name)).or_else(|| typed::is_address(&text).then(|| (text.to_lowercase(), String::new())));
+            if let Some((address, name)) = who {
+                invite(v, &address, &name, cx);
+                clear(v, cx);
+            } else if text.is_empty() {
+                commit(v, cx);
+            }
+        }
+        // (What can't be read stays, in red.)
+        What::When if !text.is_empty() && read_when(v, c.happening(), &text).is_none() => {}
+        What::Repeat if !text.is_empty() && read_repeat(v, c.happening(), &text).is_none() => {}
+        What::Title => {
+            commit(v, cx);
+            let ready = v.card.as_ref().and_then(|c| c.fresh.as_ref()).is_some_and(|f| f.touched && !change::has_guests(&f.event));
+            if ready {
+                v.make(None, cx);
+            }
+        }
+        _ => commit(v, cx),
+    }
+}
+
+fn clear(v: &mut Main, cx: &mut Cx<Main>) {
+    let Some(e) = v.card.as_ref().and_then(|c| c.edit.as_ref()) else { return };
+    e.field.update(cx, |f, cx| f.set_text("", cx));
+    cx.invalidate();
+}
+
+pub fn invite(v: &mut Main, address: &str, name: &str, cx: &mut Cx<Main>) {
+    let Some(key) = v.card.as_ref().map(|c| c.key().to_owned()) else { return };
+    // (An address that was typed in full may be known.)
+    let known = if name.is_empty() { typed::people(&v.book).into_iter().find(|p| p.address.eq_ignore_ascii_case(address)) } else { None };
+    let name = known.as_ref().map_or(name, |p| p.name.as_str());
+    v.edit("Invite", &key, one("guests", json!({ "add": [change::guest(address, name)], "remove": [] })), cx);
+}
+
+/// Takes a guest off the list.
+pub fn uninvite(v: &mut Main, address: &str, cx: &mut Cx<Main>) {
+    let Some(key) = v.card.as_ref().map(|c| c.key().to_owned()) else { return };
+    v.edit("Remove Guest", &key, one("guests", json!({ "add": [], "remove": [{ "email": address }] })), cx);
+}
+
+/// Who the typed words could be, without those who are invited.
+fn offers(v: &Main, text: &str) -> Vec<Person> {
+    let Some(c) = &v.card else { return Vec::new() };
+    let Some(e) = &c.edit else { return Vec::new() };
+    let there = |p: &Person| c.happening().event.guests.iter().any(|g| g.address.eq_ignore_ascii_case(&p.address));
+    typed::matching(&e.people, text).filter(|p| !there(p)).take(OFFERS).cloned().collect()
+}
+
+// How a field looks.
+
+/// Bare text in the place of what it changes, with a line round it.
+fn bare(e: &Edit, room: f32, cx: &mut Cx<Main>) -> (Element, f32) {
+    let z = sized();
+    let points = if e.what == What::Title { z.title() } else { z.plain() };
+    let line = f32::from(TextField::line_height_for(olo_kit::scale_factor(), points));
+    let rows = e.field.read(cx).rows_at(px(room)) as f32;
+    let least = if e.what == What::Notes { 3.0 } else { 1.0 };
+    let rows = rows.clamp(least, 14.0);
+    // (As high as the words it stands for, so that nothing under it moves.)
+    let high = (rows * points * style::LINE_HEIGHT).max(rows * line);
+    let scale = olo_kit::scale_factor();
+    let inset = ((high - rows * line) / 2.0 * scale).floor() / scale;
+    let rim = olo_kit::canvas(|g, b| {
+        let p = theme::palette();
+        g.paint_quad(olo_kit::fill(style::snap(g, b), style::c([0, 0, 0, 0])).border_widths(px(marks::whole(g, 1.0))).border_color(style::c(p.keyboard_navigation)));
+    })
+    .paint_key(3)
+    .absolute()
+    .left(px(-5.0))
+    .right(px(-5.0))
+    .top(px(-3.0))
+    .bottom(px(-3.0));
+    let left = cx.listener(|v: &mut Main, on: &bool, cx| {
+        if !on {
+            commit(v, cx);
+        }
+    });
+    (div().relative().w(px(room)).h(px(high)).flex_shrink_0().child(rim).child(div().w_full().h_full().pt(px(inset)).on_focus_changed(left).child(&e.field)).into_element(), high)
+}
+
+fn says(text: impl Into<SharedString>, bad: bool) -> Element {
+    let p = theme::palette();
+    let ink = if bad { style::c(p.hue_text(Hue::Red)) } else { marks::quiet(&p, p.document_background) };
+    div().w_full().h(px(SAYS)).flex_shrink_0().flex().items_center().child(StringView::new(text.into()).small(true).cut(true).color(ink)).into_element()
+}
+
+fn day(d: Date) -> Day {
+    Day::new(d.year().into(), d.month() as u8, d.day() as u8)
+}
+
+/// The field with what belongs to it, and how high that is.
+pub fn view(v: &Main, room: f32, cx: &mut Cx<Main>) -> Option<(Element, f32)> {
+    let c = v.card.as_ref()?;
+    let e = c.edit.as_ref()?;
+    if e.what.in_place() {
+        return Some(bare(e, room, cx));
+    }
+    let h = c.happening();
+    let text = e.field.read(cx).text().trim().to_owned();
+    let mut col = div().w(px(room)).flex_shrink_0().flex().flex_col();
+    let mut high = m::CONTROL_HEIGHT;
+    let read = match e.what {
+        What::When => Some(read_when(v, h, &text)),
+        What::Repeat => Some(read_repeat(v, h, &text)),
+        _ => None,
+    };
+    let bad = !text.is_empty() && read.as_ref().is_some_and(Option::is_none);
+    let taps = cx.listener(|v: &mut Main, k: &KeyDownEvent, cx| {
+        let by: isize = match k.keystroke.key.as_str() {
+            "up" => -1,
+            "down" => 1,
+            _ => return,
+        };
+        let Some(text) = v.card.as_ref().and_then(|c| c.edit.as_ref()).map(|e| e.field.read(cx).text().trim().to_owned()) else { return };
+        let n = offers(v, &text).len();
+        if let Some(e) = v.card.as_mut().and_then(|c| c.edit.as_mut()).filter(|_| n > 0) {
+            e.at = (e.at as isize + by).clamp(0, n as isize - 1) as usize;
+            cx.stop_propagation();
+            cx.invalidate();
+        }
+    });
+    let well = TextControl::new(cx, &e.field).width(room).error(bad);
+    col = col.child(div().w_full().h(px(high)).flex_shrink_0().capture_key_down(taps).child(well));
+    match e.what {
+        What::When | What::Repeat => {
+            let said: SharedString = match (&read, text.is_empty()) {
+                // (What it is now, until there is something else.)
+                (_, true) if e.what == What::When => words::when(h, v.today()).into(),
+                (_, true) => w("Every so many days, weeks, months or years."),
+                (Some(Some((_, said))), _) => said.clone().into(),
+                _ if e.what == What::When => w("That isn’t a time Datebook knows."),
+                _ if asked_repeat(v, h, &text).is_some() => w(words::BY_DATE),
+                _ => w("That isn’t a repeat Datebook knows."),
+            };
+            col = col.child(says(said, bad));
+            high += SAYS;
+        }
+        What::Declined => {
+            col = col.child(says(w("People get this when their invitation is declined."), false));
+            high += SAYS;
+        }
+        What::Guest => {
+            for (n, p) in offers(v, &text).into_iter().enumerate() {
+                let (on, who) = (n == e.at, p.clone());
+                let shown = p.clone();
+                let row = control(format!("offer-{n}"), room, OFFER, move |g, b, s| {
+                    let p = theme::palette();
+                    let mut ground = p.document_background;
+                    if on || s.hovered {
+                        ground = if on { style::selection_ground(&p, ground, true) } else { style::hovered_ground(&p, ground) };
+                        style::fill_rect(g, style::snap(g, b), style::c(ground));
+                    }
+                    let z = sized();
+                    let at = style::label_fit(g, b.left() + px(m::TEXT_INSET), b.center().y, style::Align::Left, shown.called().to_owned(), z.plain(), marks::plain(), style::c(p.document_text), b.size.width * 0.6);
+                    if !shown.name.is_empty() {
+                        let x = at.right() + px(8.0);
+                        style::label_fit(g, x, b.center().y, style::Align::Left, shown.address.clone(), z.small(), marks::plain(), marks::quiet(&p, ground), b.right() - x - px(4.0));
+                    }
+                })
+                .look((&p.address, on))
+                .agent("ListItem", say!("Invite {}", p.called()), Some(on))
+                .on_click(cx.listener(move |v: &mut Main, _: &olo_kit::ClickEvent, cx| {
+                    invite(v, &who.address, &who.name, cx);
+                    clear(v, cx);
+                }));
+                col = col.child(row);
+                high += OFFER;
+            }
+        }
+        _ => {}
+    }
+    if e.what == What::When {
+        let (year, mon) = e.month;
+        let (first, last) = (h.first_day(), h.last_day());
+        let grid = MonthGrid::new(w("Day"), year, mon, day(v.today()))
+            .week_start(v.book.week_start().to_monday_zero_offset() as u8)
+            .chosen(day(first), day(last))
+            .on_turn(cx.listener(|v: &mut Main, to: &(i32, u8), cx| {
+                if let Some(e) = v.card.as_mut().and_then(|c| c.edit.as_mut()) {
+                    e.month = *to;
+                    cx.invalidate();
+                }
+            }))
+            .on_pick(cx.listener(|v: &mut Main, d: &Day, cx| {
+                let Ok(d) = Date::new(d.year as i16, d.month as i8, d.day as i8) else { return };
+                let Some(c) = &v.card else { return };
+                let (key, h) = (c.key().to_owned(), c.happening().clone());
+                v.move_to_day(&key, &h, d, cx);
+            }));
+        let all = h.all_day;
+        let tick = CheckBox::new(w("All day"), all).id("all-day").on_toggle(cx.listener(|v: &mut Main, on: &bool, cx| whole_day(v, *on, cx)));
+        col = col.child(div().w_full().h(px(month::HEIGHT)).flex_shrink_0().flex().flex_row().gap(px(m::SPACING)).child(div().w(px(month::WIDTH)).flex_shrink_0().child(grid)).child(div().pt(px(24.0)).child(tick)));
+        high += month::HEIGHT;
+    }
+    Some((col.into_element(), high))
+}
+
+/// From hours to whole days, or back to hours.
+pub fn whole_day(v: &mut Main, on: bool, cx: &mut Cx<Main>) {
+    let Some(c) = &v.card else { return };
+    let (key, h) = (c.key().to_owned(), c.happening().clone());
+    if h.all_day == on {
+        return;
+    }
+    let (start, end) = if on {
+        v.whole_days(h.first_day(), h.last_day())
+    } else {
+        let at = datebook_core::typed::next_half(&v.now).time();
+        let start = h.first_day().to_datetime(at).to_zoned(v.now.time_zone().clone()).unwrap_or_else(|_| h.start.clone());
+        let end = start.saturating_add(jiff::Span::new().minutes(v.usual_length()));
+        (start, end)
+    };
+    let part = when_part(&h.event, &start, &end, on);
+    v.edit("Change Time", &key, one("when", part), cx);
+}
+
+// Menus.
+
+/// The reminders an event has now, its own or its calendar's.
+fn minutes(v: &Main, h: &Happening) -> Vec<i64> {
+    h.event.reminders.clone().unwrap_or_else(|| remind::minutes(&v.book, h))
+}
+
+fn reminder_menu(v: &Main, h: &Happening) -> Menu {
+    let has = minutes(v, h);
+    let usual: &[i64] = if h.all_day { &[15 * 60, 7 * 60, 39 * 60, 6 * 24 * 60 + 15 * 60] } else { &[0, 5, 10, 15, 30, 60, 120, 24 * 60] };
+    let mut all: Vec<i64> = usual.iter().chain(&has).copied().collect();
+    all.sort_unstable();
+    all.dedup();
+    let mut menu = Menu::new(w("Reminder"));
+    for n in all {
+        let on = has.contains(&n);
+        menu = menu.item(crate::card::reminder(h, n), format!("remind:{n}")).checked(on).enabled(on || has.len() < REMINDERS);
+    }
+    menu.separator()
+        .item(w("As the Calendar Has Them"), "remind:usual")
+        .english("As the Calendar Has Them")
+        .checked(h.event.reminders.is_none())
+        .item(w("No Reminder"), "remind:none")
+        .english("No Reminder")
+        .checked(has.is_empty())
+}
+
+/// The rules that a day offers.
+fn rules(d: Date) -> Vec<String> {
+    let code = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"][d.weekday().to_monday_zero_offset() as usize];
+    vec![
+        "FREQ=DAILY".into(),
+        "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR".into(),
+        format!("FREQ=WEEKLY;BYDAY={code}"),
+        format!("FREQ=WEEKLY;INTERVAL=2;BYDAY={code}"),
+        "FREQ=MONTHLY".into(),
+        format!("FREQ=MONTHLY;BYDAY={}{code}", (d.day() - 1) / 7 + 1),
+        "FREQ=YEARLY".into(),
+    ]
+}
+
+fn repeat_menu(v: &Main, h: &Happening) -> Menu {
+    let now = v.series_of(&h.event).map(|s| s.repeat.clone()).unwrap_or_else(|| h.event.repeat.clone());
+    let words_of = |lines: &[String]| words::repeat(&h.with(&one("recurrence", json!(lines)), [0; 3]).event, v.today());
+    let fits = |rule: &str| status::fits(&h.with(&one("recurrence", json!([format!("RRULE:{rule}")])), [0; 3]).event);
+    let is = words_of(&now).filter(|_| !now.is_empty());
+    let mut menu = Menu::new(w("Repeat")).item(w("Never"), "repeat:none").english("Never").checked(is.is_none()).separator();
+    let mut found = false;
+    for r in rules(h.first_day()).into_iter().filter(|r| fits(r)) {
+        let said = words_of(&[format!("RRULE:{r}")]).unwrap_or_default();
+        let on = is.as_ref() == Some(&said);
+        found |= on;
+        menu = menu.item(said, format!("repeat:{r}")).checked(on);
+    }
+    if let Some(said) = is.filter(|_| !found) {
+        menu = menu.item(said, "edit:repeat").checked(true);
+    }
+    menu.separator().item(w("Custom…"), "edit:repeat").english("Custom…")
+}
+
+/// The calendars an event can go to, under the names of their accounts.
+fn calendars_menu(v: &Main, h: &Happening, fresh: bool) -> Menu {
+    let now = &h.event.calendar;
+    let mut menu = Menu::new(w("Move to Calendar"));
+    for a in &v.book.accounts {
+        let of: Vec<_> = v.book.of(&a.account.address).into_iter().filter(|c| c.access >= Access::Write && !c.closed).collect();
+        if of.is_empty() {
+            continue;
+        }
+        menu = menu.heading(a.name.clone());
+        for c in of {
+            let on = c.id == *now;
+            let can = if fresh { v.takes(c) } else { v.can_move(h, c) };
+            menu = menu.item(v.calendar_name(c), format!("into:{}", c.id.key())).swatch(colour_of(c.colour)).checked(on).enabled(on || can);
+        }
+    }
+    menu
+}
+
+/// Google's names for an event's own colours, in the order of its API.
+const COLOURS: [&str; 11] = ["Lavender", "Sage", "Grape", "Flamingo", "Banana", "Tangerine", "Peacock", "Graphite", "Blueberry", "Basil", "Tomato"];
+/// As they stand in Google's own menu.
+const ORDER: [usize; 11] = [11, 4, 6, 5, 2, 10, 7, 9, 1, 3, 8];
+
+pub fn colour_menu(v: &Main, h: &Happening) -> Menu {
+    let mut menu = Menu::new(w("Colour"));
+    for n in ORDER {
+        let c = EVENT_COLOURS[n - 1];
+        menu = menu.item(w(COLOURS[n - 1]), format!("colour:{n}")).english(COLOURS[n - 1]).swatch(colour_of(c)).checked(h.event.colour == Some(c));
+    }
+    menu.separator().item(w("The Calendar’s Colour"), "colour:none").english("The Calendar’s Colour").swatch(colour_of(v.colour_in(&h.event.calendar))).checked(h.event.colour.is_none())
+}
+
+/// The same colours for a calendar.
+pub fn calendar_colours(id: &CalId, now: datebook_core::model::Rgb) -> Menu {
+    let mut menu = Menu::new(w("Colour"));
+    for n in ORDER {
+        let c = EVENT_COLOURS[n - 1];
+        menu = menu.item(w(COLOURS[n - 1]), format!("calendar-colour:{n}:{}", id.key())).english(COLOURS[n - 1]).swatch(colour_of(c)).checked(now == c);
+    }
+    menu
+}
+
+pub fn move_menu(v: &Main, h: &Happening) -> Menu {
+    calendars_menu(v, h, false)
+}
+
+/// What a calendar is called when it is about who sees it: the account,
+/// for its main one.
+pub fn seen_in(v: &Main, id: &CalId) -> String {
+    match v.book.calendar(id) {
+        Some(c) if !c.primary => v.calendar_name(c),
+        _ => v.account_name(&id.account),
+    }
+}
+
+/// The calendars where others can see that the person is busy at this
+/// event: the main ones of the other accounts. None: there are none.
+pub fn busy_menu(v: &Main, h: &Happening) -> Option<Menu> {
+    if !busy::may(&h.event) {
+        return None;
+    }
+    let there = busy::blocks(&v.book, &h.event);
+    let on = |c: &CalId| there.iter().any(|b| b.calendar == *c);
+    let own = |c: &CalId| h.copies().any(|e| e.block.is_none() && e.calendar == *c);
+    let all: Vec<_> = v.book.calendars().filter(|c| on(&c.id) || c.primary && c.access >= Access::Write && !c.closed && !own(&c.id)).collect();
+    let mut menu = Menu::new(w("Show as Busy In"));
+    for c in &all {
+        menu = menu.item(seen_in(v, &c.id), format!("busy:{}", c.id.key())).swatch(colour_of(c.colour)).checked(on(&c.id)).enabled(v.takes(c));
+    }
+    (!all.is_empty()).then_some(menu)
+}
+
+/// Where someone works, with the name that goes with it.
+fn works(at: &Work) -> Parts {
+    Parts::from_iter([("workingLocationProperties".to_owned(), status::work(at)), ("summary".to_owned(), json!(words::work(at)))])
+}
+
+fn guarded(kind: Kind, g: &Guard) -> Parts {
+    status::part(kind).map(|name| one(name, status::guard(kind, g))).unwrap_or_default()
+}
+
+/// What focus time and an absence do with invitations, or where someone
+/// works.
+fn status_menu(h: &Happening) -> Menu {
+    if let Some(at) = &h.event.work {
+        return Menu::new(w("Working Location"))
+            .item(w("Home"), "work-at:home")
+            .english("Home")
+            .checked(*at == Work::Home)
+            .item(w("Office"), "work-at:office")
+            .english("Office")
+            .checked(matches!(at, Work::Office(_)))
+            .item(w("Another Place…"), "edit:place")
+            .english("Another Place…")
+            .checked(matches!(at, Work::Elsewhere(_)));
+    }
+    let g = h.event.guard.clone().unwrap_or_default();
+    let mut menu = Menu::new(w("Invitations"));
+    for (n, d) in [Decline::Nothing, Decline::New, Decline::All].into_iter().enumerate() {
+        menu = menu.item(words::declines(d), format!("declines:{n}")).checked(g.decline == d);
+    }
+    menu = menu.separator().item(w("Change Message…"), "edit:declined").english("Change Message…").enabled(g.decline != Decline::Nothing);
+    let long = status::is_long(&h.event.start, &h.event.end);
+    if h.event.kind == Kind::Focus { menu.separator().item(w("Quiet in Google Chat"), "quiet-chat").english("Quiet in Google Chat").checked(g.quiet).enabled(!long) } else { menu }
+}
+
+fn more_menu(v: &Main, h: &Happening) -> Menu {
+    let e = &h.event;
+    let (rest, guests, own) = (v.may(h, Touch::Rest), v.may(h, Touch::Guests), v.may(h, Touch::Own));
+    let mut menu = Menu::new(w("Add"));
+    let mut add = |english: &'static str, command: &str, on: bool, may: bool| {
+        if on && may {
+            menu = std::mem::replace(&mut menu, Menu::new("")).item(w(english), command.to_owned()).english(english);
+        }
+    };
+    let takes = |part: &str| status::takes(e.kind, part);
+    add("Place", "edit:place", e.place.trim().is_empty() && takes("location"), rest);
+    add("Guests", "edit:guests", true, guests && !e.more_guests);
+    add("Google Meet", "add-meet", e.video.is_none() && !e.meet_comes && takes("conferenceData"), rest);
+    add("Notes", "edit:notes", e.notes.trim().is_empty() && takes("description"), rest);
+    if own && minutes(v, h).is_empty() {
+        menu = menu.submenu(reminder_menu(v, h));
+    }
+    if rest && v.series_of(e).is_none() && e.repeat.is_empty() {
+        menu = menu.submenu(repeat_menu(v, h));
+    }
+    if rest && takes("visibility") {
+        menu = menu.separator();
+        if takes("transparency") {
+            menu = menu.item(w("Shown as Free"), "free").english("Shown as Free").checked(e.free);
+        }
+        menu = menu.item(w("Private"), "private").english("Private").checked(e.private);
+    }
+    // (Once it does, the card has a line for it.)
+    if v.card.as_ref().is_some_and(|c| c.fresh.is_none())
+        && !v.read_only()
+        && busy::blocks(&v.book, e).is_empty()
+        && let Some(busy) = busy_menu(v, h)
+    {
+        menu = menu.submenu(busy);
+    }
+    menu
+}
+
+/// Opens one of the card's menus.
+pub fn menu(v: &mut Main, which: &str, at: Point<Pixels>, cx: &mut Cx<Main>) -> bool {
+    commit(v, cx);
+    let Some(c) = &v.card else { return false };
+    let h = c.happening().clone();
+    let menu = match which {
+        "reminder" => reminder_menu(v, &h),
+        "repeat" => repeat_menu(v, &h),
+        "calendar" => calendars_menu(v, &h, c.fresh.is_some()),
+        "add" => more_menu(v, &h),
+        "status" => status_menu(&h),
+        "busy" => match busy_menu(v, &h) {
+            Some(menu) => menu,
+            None => return false,
+        },
+        _ => return false,
+    };
+    v.menu_at(menu, at, cx);
+    true
+}
+
+/// What the menus of an event do. None: another command.
+pub fn act(v: &mut Main, name: &str, rest: &str, cx: &mut Cx<Main>) -> Option<bool> {
+    let key = v.on.clone();
+    let i = key.as_ref().and_then(|k| v.item(k));
+    let mut change = |v: &mut Main, said: &'static str, parts: Parts| key.as_ref().is_some_and(|k| v.edit(said, k, parts, cx));
+    let h = i.map(|i| i.h);
+    Some(match (name, h) {
+        ("remind", Some(h)) => {
+            let to = match rest {
+                "usual" => None,
+                "none" => Some(Vec::new()),
+                n => {
+                    let n: i64 = n.parse().ok()?;
+                    let mut has = minutes(v, &h);
+                    if has.contains(&n) { has.retain(|m| *m != n) } else { has.push(n) }
+                    has.sort_unstable();
+                    Some(has)
+                }
+            };
+            change(v, "Change Reminder", one("reminders", change::reminders(to.as_deref())))
+        }
+        ("repeat", Some(h)) => {
+            let rule = Some(rest).filter(|r| *r != "none");
+            let part = recurrence(v, &h, rule);
+            change(v, "Change Repeat", one("recurrence", part))
+        }
+        ("colour", Some(_)) => {
+            let to = if rest == "none" { Value::Null } else { json!(rest) };
+            change(v, "Change Colour", one("colorId", to))
+        }
+        ("free", Some(h)) => change(v, "Change", one("transparency", json!(if h.event.free { "opaque" } else { "transparent" }))),
+        ("private", Some(h)) => change(v, "Change", one("visibility", if h.event.private { Value::Null } else { json!("private") })),
+        ("declines", Some(h)) => {
+            let decline = [Decline::Nothing, Decline::New, Decline::All][rest.parse::<usize>().unwrap_or(0).min(2)];
+            let was = h.event.guard.clone().unwrap_or_default();
+            let words = if was.words.is_empty() { words::declined_words(h.event.kind).into() } else { was.words.clone() };
+            change(v, "Change", guarded(h.event.kind, &Guard { decline, words, ..was }))
+        }
+        ("quiet-chat", Some(h)) => {
+            let was = h.event.guard.clone().unwrap_or_default();
+            change(v, "Change", guarded(h.event.kind, &Guard { quiet: !was.quiet, ..was }))
+        }
+        ("work-at", Some(_)) => change(v, "Change Place", works(&if rest == "home" { Work::Home } else { Work::Office(String::new()) })),
+        ("add-meet", Some(_)) => change(v, "Add Google Meet", one("meet", json!({ "new": change::new_id() }))),
+        ("remove-meet", Some(_)) => change(v, "Remove Google Meet", one("meet", Value::Null)),
+        ("all-day", Some(h)) => {
+            whole_day(v, !h.all_day, cx);
+            true
+        }
+        ("into", Some(_)) => {
+            let (Some(to), Some(key)) = (CalId::parse(rest), key) else { return Some(false) };
+            v.move_to_calendar(&key, &to, cx);
+            true
+        }
+        ("remind" | "repeat" | "colour" | "free" | "private" | "add-meet" | "remove-meet" | "all-day" | "into" | "declines" | "quiet-chat" | "work-at", None) => false,
+        _ => return None,
+    })
+}
+
+impl Main {
+    /// The calendar of an event that isn't made yet, for its field's hint.
+    fn home_of_new(&self, h: &Happening) -> CalId {
+        self.card.as_ref().and_then(|c| c.fresh.as_ref()).map_or_else(|| CalId::new("", ""), |_| h.event.calendar.clone())
+    }
+
+    /// An event to another day, at the same hour.
+    pub fn move_to_day(&mut self, key: &str, h: &Happening, d: Date, cx: &mut Cx<Main>) {
+        let by = words::away(d, h.first_day());
+        if by == 0 {
+            return;
+        }
+        let zone = self.now.time_zone().clone();
+        let there = |z: &jiff::Zoned| plus(z.date(), by.into()).to_datetime(z.time()).to_zoned(zone.clone()).unwrap_or_else(|_| z.clone());
+        let part = when_part(&h.event, &there(&h.start), &there(&h.end), h.all_day);
+        self.edit("Move", key, one("when", part), cx);
+    }
+}
+
+/// The time an event would have that begins and ends then.
+pub fn at(h: &Happening, start: &jiff::Zoned, end: &jiff::Zoned, all_day: bool) -> Parts {
+    one("when", when_part(&h.event, start, end, all_day))
+}
+

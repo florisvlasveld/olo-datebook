@@ -1,0 +1,30 @@
+[package]
+name = "datebook"
+description = "Datebook for Google Calendar: a calendar for Olo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "datebook"
+path = "src/main.rs"
+
+[dependencies]
+datebook-core = { path = "../../crates/datebook-core" }
+jiff = "0.2"
+olo-calendar.workspace = true
+olo-crash.workspace = true
+olo-kit.workspace = true
+olo-net.workspace = true
+olo-sync.workspace = true
+olo-theme.workspace = true
+olo-xdg.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+zbus = { version = "5.19", default-features = false, features = ["blocking-api", "async-io"] }
+
+[dev-dependencies]
+olo-kit = { workspace = true, features = ["lint"] }
+tempfile = "3"

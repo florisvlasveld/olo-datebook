@@ -1,0 +1,321 @@
+//! The invented accounts. Their events are around the present week, or
+//! around the one that `DATEBOOK_NOW` is in. Every name and address is
+//! made up.
+
+use jiff::{ToSpan as _, civil::Date, tz::TimeZone};
+use serde_json::{Value, json};
+
+use super::{Account, Cal, State, people::Other};
+
+pub const PRIVATE: &str = "sam@example.com";
+pub const STUDIO: &str = "sam@harbour.example";
+
+/// The studio's shared calendar.
+pub const SHARED: &str = "studio@group.calendar.google.com";
+
+/// - "ordinary": a private account and one of a small studio.
+/// - "one": the private one alone. "empty": one with nothing in it.
+/// - "off": as ordinary, with the Calendar API off for the studio.
+/// - "readers": one where nothing can be changed.
+/// - "full": as ordinary, with twenty thousand events more.
+/// - "none": no account at all.
+pub(super) fn fill(s: &mut State, which: &str) {
+    let monday = {
+        let today = crate::clock::now().date();
+        today.checked_sub(i64::from(today.weekday().to_monday_zero_offset()).days()).unwrap_or(today)
+    };
+    let zone = crate::clock::now().time_zone().iana_name().unwrap_or("Europe/Amsterdam").to_owned();
+    let w = Week { monday, zone };
+    match which {
+        "none" => {}
+        "one" => _ = s.accounts.insert(PRIVATE.into(), private(&w)),
+        "empty" => _ = s.accounts.insert(PRIVATE.into(), Account { calendars: vec![w.calendar(PRIVATE, PRIVATE, "#0b8043", "owner", true, vec![])], settings: settings(&w), ..Account::default() }),
+        "ordinary" | "off" | "full" => {
+            s.accounts.insert(PRIVATE.into(), private(&w));
+            s.accounts.insert(STUDIO.into(), Account { off: which == "off", ..studio(&w) });
+            s.people = others(&w);
+            if which == "full" {
+                full(s, &w);
+            }
+        }
+        "readers" => {
+            let mut of = private(&w);
+            for c in &mut of.calendars {
+                c.item["accessRole"] = json!("reader");
+            }
+            s.accounts.insert(PRIVATE.into(), of);
+        }
+        other => panic!("no accounts are called {other}"),
+    }
+    s.change = 1;
+}
+
+fn settings(w: &Week) -> Value {
+    json!({ "weekStart": "1", "timezone": w.zone, "format24HourTime": "true", "defaultEventLength": "60", "locale": "en" })
+}
+
+struct Week {
+    monday: Date,
+    zone: String,
+}
+
+/// Hours as a clock shows them: 9.3 is half past nine.
+fn clock(h: f64) -> jiff::civil::Time {
+    let minutes = (h * 100.0).round() as i64;
+    jiff::civil::time((minutes / 100) as i8, (minutes % 100) as i8, 0, 0)
+}
+
+impl Week {
+    fn day(&self, n: i64) -> Date {
+        self.monday.checked_add(n.days()).unwrap()
+    }
+
+    fn at(&self, day: i64, h: f64) -> Value {
+        let z = self.day(day).to_datetime(clock(h)).to_zoned(TimeZone::get(&self.zone).unwrap_or(TimeZone::UTC)).unwrap();
+        json!({ "dateTime": z.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string(), "timeZone": self.zone })
+    }
+
+    fn calendar(&self, id: &str, name: &str, colour: &str, access: &str, ticked: bool, events: Vec<Value>) -> Cal {
+        let primary = id == PRIVATE || id == STUDIO;
+        let mut item = json!({ "kind": "calendar#calendarListEntry", "etag": "\"1\"", "id": id, "summary": name, "timeZone": self.zone, "backgroundColor": colour, "foregroundColor": "#ffffff",
+            "accessRole": access, "selected": ticked, "defaultReminders": if primary || id == SHARED { json!([{ "method": "popup", "minutes": 10 }]) } else { json!([]) } });
+        if primary {
+            item["primary"] = json!(true);
+        }
+        let events = events
+            .into_iter()
+            .map(|mut e| {
+                if e.get("organizer").is_none() {
+                    e["organizer"] = json!({ "email": id, "displayName": name, "self": true });
+                }
+                (e["id"].as_str().unwrap().to_owned(), (e, 1))
+            })
+            .collect();
+        Cal { item, changed: 1, events, ..Cal::default() }
+    }
+
+    /// An event on a day of this week, from and to these hours.
+    fn event(&self, day: i64, from: f64, to: f64, title: &str, more: Value) -> Value {
+        self.make(title, self.at(day, from), self.at(day, to), &format!("{day}"), more)
+    }
+
+    /// One of whole days.
+    fn days(&self, day: i64, days: i64, title: &str, more: Value) -> Value {
+        self.make(title, json!({ "date": self.day(day).to_string() }), json!({ "date": self.day(day + days).to_string() }), &format!("{day}d"), more)
+    }
+
+    fn make(&self, title: &str, start: Value, end: Value, mark: &str, more: Value) -> Value {
+        // (Google's IDs are letters up to v and digits.)
+        let id: String = format!("{title}{mark}").to_lowercase().replace('-', "0").chars().filter(|c| matches!(c, 'a'..='v' | '0'..='9')).collect();
+        let mut e = json!({ "kind": "calendar#event", "etag": "\"1\"", "id": id, "iCalUID": format!("{id}@google.com"), "status": "confirmed", "summary": title, "start": start, "end": end,
+            "htmlLink": format!("https://www.google.com/calendar/event?eid={id}"), "reminders": { "useDefault": true }, "eventType": "default" });
+        for (k, v) in more.as_object().into_iter().flatten() {
+            e[k] = v.clone();
+        }
+        e
+    }
+}
+
+fn guest(name: &str, address: &str, reply: &str) -> Value {
+    json!({ "email": address, "displayName": name, "responseStatus": reply })
+}
+
+/// Sam, who the accounts belong to.
+fn me(address: &str, reply: &str) -> Value {
+    json!({ "email": address, "displayName": "Sam", "responseStatus": reply, "self": true })
+}
+
+fn with(mut a: Value, b: Value) -> Value {
+    for (k, v) in b.as_object().into_iter().flatten() {
+        a[k] = v.clone();
+    }
+    a
+}
+
+fn private(w: &Week) -> Account {
+    let at = |place: &str| json!({ "location": place });
+    let every = |rule: &str| json!({ "recurrence": [format!("RRULE:{rule}")] });
+    let main = vec![
+        w.event(1, 12.3, 13.3, "Lunch with Eva", at("Café Noord")),
+        w.event(2, 14.3, 15.3, "Dentist", at("Kade 12")),
+        w.event(3, 20.0, 21.0, "Call Dad", json!({})),
+        // (Also in the studio's calendar.)
+        w.event(4, 12.3, 13.3, "Team lunch", json!({ "location": "Canteen", "iCalUID": "teamlunch@google.com", "organizer": { "email": "mona@harbour.example", "displayName": "Mona Visser" }, "attendees": [me(PRIVATE, "accepted")] })),
+        w.event(-3, 20.0, 22.3, "Film with Eva", json!({})),
+        w.event(10, 18.0, 18.45, "Haircut", at("Kapsalon Noord")),
+        w.event(11, 19.3, 22.3, "Dinner at Eva’s", json!({})),
+    ];
+    let family = vec![
+        w.event(2, 19.0, 20.3, "Parents’ evening", at("School")),
+        w.event(5, 15.0, 17.3, "Noor’s party", at("Climbing hall")),
+        w.event(6, 11.0, 13.0, "Walk in the dunes", at("Bergen")),
+        with(w.days(4 - 28, 1, "Paper bin out", json!({})), every("FREQ=WEEKLY;INTERVAL=2")),
+        w.event(-1, 14.0, 16.3, "Museum", json!({})),
+        w.event(17, 19.0, 20.3, "School concert", at("School")),
+        w.days(12, 2, "Weekend in Ghent", json!({})),
+    ];
+    let rowing = vec![
+        with(w.event(0 - 7 * 20, 18.0, 19.3, "Rowing", at("Boathouse")), every("FREQ=WEEKLY;BYDAY=MO")),
+        with(w.event(5 - 7 * 20, 9.3, 11.3, "Rowing", at("Boathouse")), every("FREQ=WEEKLY;BYDAY=SA")),
+    ];
+    let birthday = json!({ "eventType": "birthday", "transparency": "transparent", "visibility": "private", "recurrence": ["RRULE:FREQ=YEARLY"] });
+    let born = |day: i64, title: &str, years: i16| {
+        let d = w.day(day);
+        let d = d.with().year(d.year() - years).build().unwrap_or(d);
+        let to = d.tomorrow().unwrap();
+        w.make(title, json!({ "date": d.to_string() }), json!({ "date": to.to_string() }), "b", birthday.clone())
+    };
+    Account {
+        calendars: vec![
+            w.calendar(PRIVATE, PRIVATE, "#0b8043", "owner", true, main),
+            w.calendar("family@group.calendar.google.com", "Family", "#f4511e", "owner", true, family),
+            w.calendar("rowing@group.calendar.google.com", "Rowing club", "#8e24aa", "reader", true, rowing),
+            w.calendar("birthdays@group.v.calendar.google.com", "Birthdays", "#d81b60", "reader", true, vec![born(5, "Noor’s birthday", 8), born(-13, "Eva’s birthday", 30)]),
+            w.calendar("en.dutch#holiday@group.v.calendar.google.com", "Holidays", "#616161", "reader", false, vec![w.days(-10, 1, "New Year’s Day", json!({ "transparency": "transparent" }))]),
+        ],
+        settings: settings(w),
+        ..Account::default()
+    }
+}
+
+fn studio(w: &Week) -> Account {
+    let at = |place: &str| json!({ "location": place });
+    let meet = |code: &str| {
+        json!({ "hangoutLink": format!("https://meet.google.com/{code}"), "conferenceData": { "conferenceId": code, "conferenceSolution": { "name": "Google Meet", "key": { "type": "hangoutsMeet" } },
+            "entryPoints": [{ "entryPointType": "video", "uri": format!("https://meet.google.com/{code}"), "label": format!("meet.google.com/{code}") }] } })
+    };
+    let mona = || json!({ "email": "mona@harbour.example", "displayName": "Mona Visser" });
+    let main = vec![
+        w.event(0, 10.3, 12.0, "Budget with Mona", with(at("Room 1"), json!({ "organizer": { "email": STUDIO, "displayName": "Sam", "self": true }, "attendees": [me(STUDIO, "accepted"), guest("Mona Visser", "mona@harbour.example", "accepted")] }))),
+        w.event(0, 14.0, 15.0, "Brand book", meet("brd-book-abc")),
+        w.event(1, 11.0, 12.0, "Interview", at("Room 2")),
+        w.event(1, 15.0, 17.0, "Write the website copy", json!({})),
+        w.event(2, 10.3, 12.0, "Call with the ferry company", json!({ "description": "Join: https://harbour.zoom.us/j/9812345678?pwd=ab" })),
+        w.event(3, 10.0, 11.0, "Print proofs", json!({})),
+        w.days(3, 2, "Trade fair, Utrecht", json!({ "transparency": "transparent" })),
+        w.event(4, 10.0, 12.0, "Focus time", json!({ "eventType": "focusTime", "transparency": "opaque", "focusTimeProperties": { "autoDeclineMode": "declineOnlyNewConflictingInvitations", "chatStatus": "doNotDisturb", "declineMessage": "I’m in focus time then." } })),
+        w.event(
+            4,
+            14.0,
+            15.0,
+            "Walk with Joost",
+            with(at("Harbour"), json!({ "organizer": { "email": "joost@harbour.example", "displayName": "Joost Bakker" }, "attendees": [me(STUDIO, "tentative"), guest("Joost Bakker", "joost@harbour.example", "accepted")] })),
+        ),
+        w.days(2, 1, "Working from home", json!({ "eventType": "workingLocation", "transparency": "transparent", "visibility": "public", "workingLocationProperties": { "type": "homeOffice", "homeOffice": {} } })),
+        w.event(3, 16.0, 17.0, "Printer demo", json!({ "organizer": mona(), "attendees": [me(STUDIO, "declined"), guest("Mona Visser", "mona@harbour.example", "accepted")] })),
+        w.event(-5, 10.0, 11.3, "Quarter plan", json!({})),
+        w.event(8, 14.0, 15.3, "Supplier visit", at("Haarlem")),
+        w.event(15, 11.0, 13.0, "Photo shoot", at("Studio")),
+        w.event(18, 13.0, 14.0, "Hand over the site", json!({})),
+    ];
+    let review = json!({ "email": STUDIO, "self": true });
+    let shared = vec![
+        with(w.event(-7 * 12, 9.3, 9.45, "Stand-up", json!({})), json!({ "recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"] })),
+        with(
+            w.event(2 - 14 * 4, 14.0, 15.0, "Design review", at("Room 2")),
+            with(
+                meet("dsg-revw-abc"),
+                json!({ "recurrence": ["RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=WE"], "organizer": mona(), "creator": mona(), "description": "Bring the two cover versions and <a href=\"https://harbour.example/board\">the board</a>.",
+                    "attendees": [with(guest("Mona Visser", "mona@harbour.example", "accepted"), json!({ "organizer": true })), with(guest("Sam", STUDIO, "accepted"), review), guest("Eva de Wit", "eva@harbour.example", "accepted"),
+                        with(guest("Joost Bakker", "joost@harbour.example", "tentative"), json!({ "comment": "in at 14:30" })), guest("Karim Aziz", "karim@harbour.example", "needsAction")] }),
+            ),
+        ),
+        w.event(
+            3,
+            15.0,
+            16.0,
+            "Plan the spring fair",
+            json!({ "organizer": { "email": "joost@harbour.example", "displayName": "Joost Bakker" }, "attendees": [with(guest("Joost Bakker", "joost@harbour.example", "accepted"), json!({ "organizer": true })), with(guest("Sam", STUDIO, "needsAction"), json!({ "self": true })),
+                guest("Mona Visser", "mona@harbour.example", "accepted")] }),
+        ),
+        w.days(0, 2, "Joost away", json!({ "transparency": "transparent" })),
+        w.event(4, 12.3, 13.3, "Team lunch", json!({ "location": "Canteen", "iCalUID": "teamlunch@google.com" })),
+        w.event(4, 17.0, 18.0, "Drinks", at("Office")),
+        w.event(-6, 13.0, 14.0, "New year lunch", at("Canteen")),
+        w.days(9, 3, "Studio move", json!({})),
+    ];
+    let rooms = vec![w.event(2, 14.0, 15.0, "Room 2: Design review", json!({})), w.event(0, 10.3, 12.0, "Room 1: Budget", json!({}))];
+    Account {
+        calendars: vec![
+            w.calendar(STUDIO, STUDIO, "#3f51b5", "owner", true, main),
+            w.calendar(SHARED, "Studio", "#009688", "writer", true, shared),
+            w.calendar("rooms@group.calendar.google.com", "Meeting rooms", "#616161", "reader", false, rooms),
+        ],
+        settings: settings(w),
+        hours: hours(9, 18),
+        ..Account::default()
+    }
+}
+
+/// Hours as Google writes them, the same on every day from Monday to
+/// Friday.
+fn hours(from: i64, to: i64) -> Value {
+    let days = ["monday", "tuesday", "wednesday", "thursday", "friday"];
+    json!({ "workingHoursEnabled": true, "availableTimes": days.map(|d| json!({ "dayOfWeek": d, "periodStart": from * 60, "periodEnd": to * 60 })) })
+}
+
+/// The people around Sam. What they have together with Sam is in Sam's own
+/// calendars.
+fn others(w: &Week) -> Vec<Other> {
+    let private = || json!({ "visibility": "private" });
+    let busy = |all: &[(i64, f64, f64)]| all.iter().map(|(d, a, b)| w.event(*d, *a, *b, &format!("Busy{a}"), private())).collect::<Vec<_>>();
+    let other = |account: &str, address: &str, name: &str, shares: &str, hours: Value, events: Vec<Value>| Other {
+        account: account.into(),
+        address: address.into(),
+        shares: shares.into(),
+        hours,
+        calendar: w.calendar(address, name, "#616161", "reader", false, events),
+    };
+    let mut mona = vec![
+        with(w.event(-7 * 12, 9.3, 9.45, "Stand-up", json!({})), json!({ "recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"] })),
+        w.event(2, 15.0, 17.0, "Cover shoot", json!({})),
+        w.event(3, 11.0, 12.0, "Printer, on site", json!({})),
+        w.event(4, 9.45, 10.3, "Payroll", json!({})),
+        w.event(7, 10.0, 11.0, "Week plan", json!({})),
+        w.event(8, 9.45, 12.0, "Interviews", json!({})),
+        w.event(8, 13.0, 14.0, "Lunch with the printer", json!({})),
+        w.days(14, 5, "Holiday", json!({ "eventType": "outOfOffice" })),
+        w.event(3, 14.0, 15.0, "Maybe a walk", json!({ "transparency": "transparent" })),
+    ];
+    mona.extend(busy(&[(3, 12.3, 13.3), (4, 16.3, 17.0), (7, 14.0, 15.0)]));
+    let joost = busy(&[(3, 10.0, 10.45), (3, 13.0, 14.0), (4, 10.0, 12.3), (7, 13.0, 14.3), (8, 9.0, 10.3), (8, 16.0, 17.0)]);
+    let karim = busy(&[(3, 9.3, 11.0), (3, 13.0, 13.3), (3, 17.0, 19.0), (4, 13.3, 15.0), (7, 9.0, 10.3), (7, 16.3, 17.3), (8, 11.0, 12.0)]);
+    let eva = vec![w.event(1, 9.0, 16.0, "Teaching", json!({})), w.event(3, 9.0, 13.0, "Teaching", json!({})), w.event(4, 19.0, 22.0, "Choir", json!({}))];
+    vec![
+        other(STUDIO, "mona@harbour.example", "Mona Visser", "details", hours(9, 17), mona),
+        other(STUDIO, "joost@harbour.example", "Joost Bakker", "busy", Value::Null, joost),
+        other(STUDIO, "karim@harbour.example", "Karim Aziz", "busy", Value::Null, karim),
+        other(PRIVATE, "eva@example.com", "Eva de Wit", "details", Value::Null, eva),
+    ]
+}
+
+/// Years of a busy person: twenty thousand events more in the studio's
+/// main calendar, up to nine a day, from ten years ago to a year ahead.
+fn full(s: &mut State, w: &Week) {
+    const TITLES: [&str; 8] = ["Call", "Review", "Interview", "Site visit", "Planning", "Budget", "Workshop", "Coffee"];
+    let events = &mut s.accounts.get_mut(STUDIO).unwrap().calendars[0].events;
+    let mut seed = 3u32;
+    let mut next = |n: u32| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+        (seed >> 16) % n
+    };
+    let mut n = 0;
+    let mut day = -3650;
+    while n < 20_000 {
+        for _ in 0..3 + next(7) {
+            let (from, long) = (8 + next(10), 1 + next(2));
+            let title = format!("{} {}", TITLES[next(8) as usize], n % 97);
+            let guests: Vec<Value> = (0..next(6)).map(|g| guest(&format!("Guest {g}"), &format!("guest{g}@harbour.example"), "accepted")).collect();
+            let mut e = w.event(day, f64::from(from) + f64::from(next(4)) * 0.15, f64::from(from + long), &title, json!({ "attendees": guests, "description": "What we said last time, and what comes next." }));
+            let id = format!("full{n}");
+            e["iCalUID"] = json!(format!("{id}@google.com"));
+            e["id"] = json!(id);
+            events.insert(id, (e, 1));
+            n += 1;
+        }
+        day += 1;
+        if day > 365 {
+            day = -3650;
+        }
+    }
+}

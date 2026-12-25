@@ -1,0 +1,562 @@
+//! What this program's windows share: the copy in memory, one thread that
+//! reads and writes it, and one for each account that talks with Google.
+//!
+//! Every change of the copy, by this program or another, reaches the
+//! windows as [`Told::Book`]. An account that fails has a thread and a
+//! waiting time of its own, so it never holds up another.
+
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc,
+    },
+    time::{Duration, Instant},
+};
+
+use datebook_core::{
+    Book, Store,
+    account::{self, Account},
+    change::{Act, DELETE_WAIT, No},
+    clock,
+    net::{Api, Fault, Mode},
+    queue::Done,
+    store::Trouble,
+    sync::{self, Failure},
+    tasks,
+};
+use olo_sync::{Condvar, Mutex};
+
+use crate::tasks::Beside;
+
+/// With a window in front.
+const IN_FRONT: Duration = Duration::from_secs(60);
+/// A window that comes forward asks Google unless it was asked just now.
+const FRESH: Duration = Duration::from_secs(10);
+/// Another program of ours has the sync: look again.
+const BUSY: Duration = Duration::from_secs(3);
+/// A change goes to Google this long after it was made, so that a few in
+/// a row go together. The service leaves it to a window for a while.
+const SEND: Duration = Duration::from_millis(1000);
+const SEND_FOR_OTHERS: Duration = Duration::from_secs(6);
+
+#[derive(Clone)]
+pub enum Told {
+    Book(Arc<Book>),
+    /// A round began or ended, or the network changed.
+    Sync,
+    /// A window saved the settings.
+    Settings,
+    /// Tickbox's tasks.
+    Tasks(Arc<Beside>),
+}
+
+type Ears = Vec<(u64, Arc<dyn Fn(Told) + Send + Sync>)>;
+type Job = Box<dyn FnOnce(&mut Desk) + Send>;
+
+/// One account's talk with Google.
+#[derive(Debug, Default, Clone)]
+struct Talk {
+    running: bool,
+    due: Option<Instant>,
+    last: Option<Instant>,
+    /// How often in a row Google couldn't be reached, and when it is tried
+    /// again.
+    tries: u32,
+    again: Option<Instant>,
+    /// The next change that waits can go.
+    send: Option<Instant>,
+    /// Google won't have this account before the person did something.
+    stuck: bool,
+    /// Someone asked for it: also calendars that were refused before.
+    thorough: bool,
+    /// Its account left Olo: the thread ends.
+    gone: bool,
+}
+
+/// A change that goes to Google within so many seconds is waited for by a
+/// program that ends. (A deletion can be taken back for ten.)
+pub const SOON: i64 = 15;
+
+struct Shared {
+    book: Arc<Book>,
+    loaded: bool,
+    trouble: Option<Trouble>,
+    talks: HashMap<String, Talk>,
+    ears: Ears,
+    front: usize,
+}
+
+pub struct Hub {
+    shared: Mutex<Shared>,
+    bell: Condvar,
+    jobs: Mutex<mpsc::Sender<Job>>,
+    next_ear: AtomicU64,
+    /// No thread talks with Google: a one-job command.
+    quiet: AtomicBool,
+    /// A window sends first.
+    behind: AtomicBool,
+}
+
+/// What the store's thread has.
+struct Desk {
+    store: Option<Store>,
+    book: Book,
+    watch: Option<olo_kit::watch::Watch>,
+    tasks: Tasks,
+}
+
+/// What the store's thread knows of Tickbox's copy.
+#[derive(Default)]
+struct Tasks {
+    on: bool,
+    now: Arc<Beside>,
+    folder: Option<PathBuf>,
+    watch: Option<olo_kit::watch::Watch>,
+}
+
+/// While it lives, its window hears what changes.
+pub struct Ear(u64);
+
+impl Drop for Ear {
+    fn drop(&mut self) {
+        let gone = {
+            let mut s = hub().shared.lock().unwrap();
+            let at = s.ears.iter().position(|e| e.0 == self.0);
+            at.map(|i| s.ears.remove(i))
+        };
+        drop(gone);
+    }
+}
+
+/// This program's one hub, started the first time it is asked for.
+pub fn hub() -> &'static Hub {
+    static HUB: OnceLock<Hub> = OnceLock::new();
+    HUB.get_or_init(|| {
+        let (jobs, inbox) = mpsc::channel::<Job>();
+        std::thread::Builder::new()
+            .name("datebook-store".into())
+            .spawn(move || {
+                let mut desk = Desk { store: None, book: Book::default(), watch: None, tasks: Tasks::default() };
+                while let Ok(job) = inbox.recv() {
+                    job(&mut desk);
+                }
+            })
+            .expect("a thread for the store");
+        Hub {
+            shared: Mutex::new(Shared { book: Arc::default(), loaded: false, trouble: None, talks: HashMap::new(), ears: Vec::new(), front: 0 }),
+            bell: Condvar::new(),
+            jobs: Mutex::new(jobs),
+            next_ear: AtomicU64::new(1),
+            quiet: AtomicBool::new(false),
+            behind: AtomicBool::new(false),
+        }
+    })
+}
+
+impl Hub {
+    /// Reads the copy and the accounts, watches both, and starts the sync.
+    pub fn start(&'static self) {
+        olo_net::watch();
+        olo_net::on_change(|| {
+            if olo_net::online() {
+                hub().ask(|t| t.again.is_some() || t.last.is_none());
+            }
+            hub().tell(Told::Sync);
+        });
+        self.open();
+        // (Olo's list of accounts, which Preferences writes.)
+        std::mem::forget(olo_kit::watch::watch([account::listed()], move |_| hub().refresh()));
+    }
+
+    /// Without a sync of its own.
+    pub fn start_quietly(&'static self) {
+        self.quiet.store(true, Ordering::Relaxed);
+        self.open();
+    }
+
+    /// For the service: a window that is open sends its own changes.
+    pub fn stay_behind(&self) {
+        self.behind.store(true, Ordering::Relaxed);
+    }
+
+    fn open(&'static self) {
+        self.job(move |desk| {
+            let opened = Store::open(&account::data()).and_then(|store| {
+                desk.watch = olo_kit::watch::watch([store.marker()], move |_| hub().refresh());
+                desk.book = Book::open(&store)?;
+                desk.store = Some(store);
+                Ok(())
+            });
+            {
+                let mut s = self.shared.lock().unwrap();
+                s.loaded = true;
+                s.trouble = opened.err();
+            }
+            self.publish(desk);
+        });
+    }
+
+    fn job(&self, f: impl FnOnce(&mut Desk) + Send + 'static) {
+        let _ = self.jobs.lock().unwrap().send(Box::new(f));
+    }
+
+    /// Does something with the store on its thread, and shows what
+    /// changed.
+    pub fn with<T: Send + 'static>(&'static self, f: impl FnOnce(&Store) -> Result<T, Trouble> + Send + 'static, then: impl FnOnce(Result<T, Trouble>) + Send + 'static) {
+        self.job(move |desk| {
+            let done = match &desk.store {
+                Some(s) => f(s),
+                None => Err(self.trouble().unwrap_or(Trouble::DiskFull)),
+            };
+            if let Err(e) = &done {
+                tracing::warn!("the copy: {e}");
+            }
+            self.read(desk);
+            then(done);
+        });
+    }
+
+    /// The same, for what nobody waits for.
+    pub fn write(&'static self, f: impl FnOnce(&Store) -> Result<(), Trouble> + Send + 'static) {
+        self.with(f, |_| {});
+    }
+
+    /// The same, waited for: for a program without a window.
+    pub fn wait<T: Send + 'static>(&'static self, f: impl FnOnce(&Store) -> Result<T, Trouble> + Send + 'static) -> Result<T, Trouble> {
+        let (to, from) = mpsc::channel();
+        self.with(f, move |r| _ = to.send(r));
+        from.recv().unwrap_or(Err(Trouble::DiskFull))
+    }
+
+    /// The last thing a program does. What was done just before its last
+    /// window closed is on the disk, and still goes to Google when no
+    /// service is there to send it.
+    pub fn finish(&'static self) {
+        let soon = clock::seconds() + SOON;
+        let waits = self.wait(move |s| {
+            for a in account::all().iter().filter(|a| a.allowed) {
+                if s.next_due(&a.address)?.is_some_and(|t| t <= soon) {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        });
+        if waits.unwrap_or(false) && olo_net::online() && !crate::service::running() {
+            crate::service::start(&["--sync"], None);
+        }
+    }
+
+    /// Puts what a person did in the queue. `then` hears of it before any
+    /// window has the copy with it: what can be undone, or nothing when
+    /// nothing changed.
+    pub fn act(&'static self, f: impl FnOnce(&Store) -> Result<Act, No> + Send + 'static, then: impl FnOnce(Result<Option<Done>, No>) + Send + 'static) {
+        self.change(
+            move |s| {
+                let act = f(s)?;
+                let mode = Mode::of(s)?;
+                if !act.iter().all(|c| mode.allows(c)) {
+                    return Err(No::Off);
+                }
+                Ok(if act.is_empty() { None } else { Some(s.put(&act)?) })
+            },
+            then,
+        );
+    }
+
+    /// Takes a step back. What `then` gets does it again.
+    pub fn undo(&'static self, done: Done, then: impl FnOnce(Result<Option<Done>, No>) + Send + 'static) {
+        self.change(
+            move |s| {
+                let mode = Mode::of(s)?;
+                if !done.act.iter().all(|c| mode.allows(c)) {
+                    return Err(No::Off);
+                }
+                Ok(Some(s.take_back(&done)?))
+            },
+            then,
+        );
+    }
+
+    /// Does a step again that was taken back.
+    pub fn redo(&'static self, done: Done, then: impl FnOnce(Result<Option<Done>, No>) + Send + 'static) {
+        let mut act = done.act;
+        // (A deletion can be taken back for as long as the first time.)
+        for c in act.iter_mut().filter(|c| c.after > 0) {
+            c.after = clock::seconds() + DELETE_WAIT;
+        }
+        self.act(move |_| Ok(act), then);
+    }
+
+    fn change(&'static self, f: impl FnOnce(&Store) -> Result<Option<Done>, No> + Send + 'static, then: impl FnOnce(Result<Option<Done>, No>) + Send + 'static) {
+        self.job(move |desk| {
+            let done = match &desk.store {
+                Some(s) => f(s),
+                None => Err(No::Store(self.trouble().unwrap_or(Trouble::DiskFull))),
+            };
+            if let Err(No::Store(e)) = &done {
+                tracing::warn!("a change: {e}");
+            }
+            then(done);
+            self.read(desk);
+        });
+    }
+
+    fn publish(&'static self, desk: &Desk) {
+        let book = Arc::new(desk.book.clone());
+        self.shared.lock().unwrap().book = book.clone();
+        self.staff(&book);
+        self.tell(Told::Book(book));
+    }
+
+    fn read(&'static self, desk: &mut Desk) {
+        let Some(store) = &desk.store else { return };
+        let (was, accounts, meta) = (desk.book.read_to(), desk.book.accounts.clone(), desk.book.meta.clone());
+        match desk.book.refresh(store, account::all()) {
+            Ok(()) if desk.book.read_to() == was && desk.book.accounts == accounts && desk.book.meta == meta => {}
+            Ok(()) => self.publish(desk),
+            Err(e) => tracing::warn!("reading the copy: {e}"),
+        }
+    }
+
+    /// Reads Tickbox's tasks from now on, or only whether it is here. It
+    /// is watched while they are wanted.
+    pub fn tasks(&'static self, on: bool) {
+        self.job(move |desk| {
+            desk.tasks.on = on;
+            if !on {
+                (desk.tasks.watch, desk.tasks.folder) = (None, None);
+            }
+            self.read_tasks(&mut desk.tasks);
+        });
+    }
+
+    fn read_tasks(&'static self, t: &mut Tasks) {
+        let data = tasks::data();
+        let found = tasks::folder(&data);
+        let mut new = Beside { here: found.is_some(), ..Beside::default() };
+        if t.on {
+            let folder = found.as_ref().map(|f| f.0.clone());
+            if t.watch.is_none() || t.folder != folder {
+                let files = folder.iter().map(|f| tasks::marker(f)).chain([tasks::listed(&data)]);
+                t.watch = olo_kit::watch::watch(files, move |_| hub().job(move |desk| hub().read_tasks(&mut desk.tasks)));
+                t.folder = folder;
+            }
+            if let Some((folder, me)) = found {
+                match tasks::read(&folder, &me) {
+                    Ok(all) => new.tasks = all,
+                    Err(tasks::Trouble::Newer) => new.newer = true,
+                    Err(tasks::Trouble::Other(why)) => {
+                        // (What was read before stays: it is busy, or gone
+                        // for a moment.)
+                        tracing::warn!("Tickbox's copy: {why}");
+                        new.tasks = t.now.tasks.clone();
+                    }
+                }
+            }
+        }
+        if *t.now != new {
+            t.now = Arc::new(new);
+            self.tell(Told::Tasks(t.now.clone()));
+        }
+    }
+
+    pub fn refresh(&'static self) {
+        self.job(move |desk| self.read(desk));
+    }
+
+    /// A thread for each account that Olo has, and none for the others.
+    fn staff(&'static self, book: &Book) {
+        if self.quiet.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut new = Vec::new();
+        {
+            let mut s = self.shared.lock().unwrap();
+            let has = |a: &str| book.accounts.iter().any(|x| x.account.address == a && x.account.allowed);
+            for (address, t) in &mut s.talks {
+                t.gone = !has(address);
+            }
+            for Account { address, .. } in book.accounts.iter().map(|a| &a.account).filter(|a| a.allowed) {
+                if !s.talks.contains_key(address) {
+                    s.talks.insert(address.clone(), Talk { due: Some(Instant::now()), ..Talk::default() });
+                    new.push(address.clone());
+                }
+                let first = Instant::now() + if self.behind.load(Ordering::Relaxed) { SEND_FOR_OTHERS } else { SEND };
+                let send = book.next_due(address).map(|t| first.max(Instant::now() + Duration::from_secs((t - clock::seconds()).clamp(0, 24 * 3600) as u64)));
+                let t = s.talks.get_mut(address).expect("just put there");
+                // (Another edit doesn't put the first one off.)
+                t.send = send.map(|s| t.send.filter(|was| *was > Instant::now()).map_or(s, |was| was.min(s)));
+            }
+        }
+        self.bell.notify_all();
+        for address in new {
+            let started = std::thread::Builder::new().name("datebook-sync".into()).spawn(move || self.syncing(&address));
+            if let Err(e) = started {
+                tracing::warn!("no thread for the sync: {e}");
+            }
+        }
+    }
+
+    /// A round now, for the accounts `which` picks.
+    fn ask(&self, which: impl Fn(&Talk) -> bool) {
+        {
+            let mut s = self.shared.lock().unwrap();
+            for t in s.talks.values_mut().filter(|t| which(t)) {
+                (t.due, t.tries, t.stuck) = (Some(Instant::now()), 0, false);
+            }
+        }
+        self.bell.notify_all();
+    }
+
+    /// The person asked for it.
+    pub fn sync_now(&self) {
+        for t in self.shared.lock().unwrap().talks.values_mut() {
+            t.thorough = true;
+        }
+        self.ask(|_| true);
+    }
+
+    /// The service's regular round. An account that waits goes on waiting.
+    pub fn sync_quietly(&self) {
+        self.ask(|t| t.again.is_none());
+    }
+
+    /// A window came to the front, or left it.
+    pub fn front(&self, on: bool) {
+        {
+            let mut s = self.shared.lock().unwrap();
+            s.front = if on { s.front + 1 } else { s.front.saturating_sub(1) };
+        }
+        if on {
+            self.ask(|t| t.again.is_none() && t.last.is_none_or(|l| l.elapsed() > FRESH));
+        }
+    }
+
+    pub fn book(&self) -> Arc<Book> {
+        self.shared.lock().unwrap().book.clone()
+    }
+
+    /// Whether the copy has been looked for.
+    pub fn loaded(&self) -> bool {
+        self.shared.lock().unwrap().loaded
+    }
+
+    /// Why the copy can't be used.
+    pub fn trouble(&self) -> Option<Trouble> {
+        self.shared.lock().unwrap().trouble.clone()
+    }
+
+    /// Whether a round is running for any account.
+    pub fn running(&self) -> bool {
+        self.shared.lock().unwrap().talks.values().any(|t| t.running)
+    }
+
+    /// When an account that couldn't be reached is tried again.
+    pub fn again(&self, address: &str) -> Option<Instant> {
+        self.shared.lock().unwrap().talks.get(address)?.again
+    }
+
+    /// Calls `f` with what changes from now on, on another thread: a
+    /// window sends itself a message.
+    #[must_use]
+    pub fn listen(&self, f: impl Fn(Told) + Send + Sync + 'static) -> Ear {
+        let id = self.next_ear.fetch_add(1, Ordering::Relaxed);
+        self.shared.lock().unwrap().ears.push((id, Arc::new(f)));
+        Ear(id)
+    }
+
+    pub fn settings(&self) {
+        self.tell(Told::Settings);
+    }
+
+    fn tell(&self, told: Told) {
+        let ears: Vec<_> = self.shared.lock().unwrap().ears.iter().map(|e| e.1.clone()).collect();
+        for f in ears {
+            f(told.clone());
+        }
+    }
+
+    /// One account's thread: sleeps until a round is due.
+    fn syncing(&'static self, address: &str) {
+        let api = Api::new(address);
+        let mut store: Option<Store> = None;
+        loop {
+            let thorough = {
+                let mut s = self.shared.lock().unwrap();
+                loop {
+                    let now = Instant::now();
+                    let Some(t) = s.talks.get_mut(address) else { return };
+                    if t.gone {
+                        s.talks.remove(address);
+                        return;
+                    }
+                    // (A change doesn't wake an account that Google can't be
+                    // reached for: it goes with the next round.)
+                    let send = t.send.filter(|_| t.again.is_none() && !t.stuck);
+                    match [t.due, send].into_iter().flatten().min() {
+                        Some(due) if due <= now => {
+                            (t.due, t.send, t.running) = (None, None, true);
+                            break std::mem::take(&mut t.thorough);
+                        }
+                        Some(due) => s = self.bell.wait_timeout(s, due - now).unwrap().0,
+                        None => s = self.bell.wait(s).unwrap(),
+                    }
+                }
+            };
+            self.tell(Told::Sync);
+            let gone = || self.shared.lock().unwrap().talks.get(address).is_none_or(|t| t.gone);
+            let done = match &store {
+                Some(_) => Ok(()),
+                None => Store::open(&account::data()).map(|s| store = Some(s)),
+            };
+            let done = match (done, &store) {
+                (Ok(()), Some(store)) => sync::round(store, &api, clock::seconds(), thorough, &gone),
+                (Err(e), _) => Err(Failure::Store(e)),
+                (Ok(()), None) => Err(Failure::Busy),
+            };
+            self.refresh();
+            {
+                let mut s = self.shared.lock().unwrap();
+                let next = (s.front > 0).then(|| Instant::now() + IN_FRONT);
+                let Some(t) = s.talks.get_mut(address) else { return };
+                (t.running, t.last) = (false, Some(Instant::now()));
+                let wait = match &done {
+                    Ok(_) => None,
+                    Err(Failure::Busy) => Some(BUSY),
+                    Err(Failure::Net(Fault::Stopped)) => None,
+                    Err(Failure::Store(e)) => {
+                        tracing::warn!("sync: {e}");
+                        Some(Duration::from_secs(60))
+                    }
+                    Err(Failure::Net(f)) => {
+                        tracing::info!("sync: {f}");
+                        t.tries += 1;
+                        match f {
+                            Fault::Wait(Some(n)) => Some(Duration::from_secs((*n).clamp(1, 3600) as u64)),
+                            // (These need the person: not before a window
+                            // comes to the front again.)
+                            Fault::SignIn | Fault::ApiOff(_) | Fault::NotAllowed => None,
+                            _ => Some(Duration::from_secs(60 << (t.tries - 1).min(4))),
+                        }
+                    }
+                };
+                if done.is_ok() {
+                    t.tries = 0;
+                }
+                t.stuck = matches!(done, Err(Failure::Net(Fault::SignIn | Fault::ApiOff(_) | Fault::NotAllowed)));
+                let busy = matches!(done, Err(Failure::Busy));
+                t.again = wait.filter(|_| !busy).map(|w| Instant::now() + w);
+                let after = wait.map(|w| Instant::now() + w).or(next);
+                // (Someone may have asked during the round.)
+                t.due = match (t.due, after) {
+                    (Some(a), Some(b)) => Some(a.min(b)),
+                    (a, b) => a.or(b),
+                };
+            }
+            self.tell(Told::Sync);
+        }
+    }
+}

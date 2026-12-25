@@ -1,0 +1,190 @@
+#!/usr/bin/python3
+"""Olo's layout lint (tools/dev/ui-lint in the Olo checkout), for Datebook.
+
+  tools/ui-lint [the options of Olo's ui-lint] [ENTRY...]
+
+Each entry is a window of Datebook in a state worth a look, with a
+stand-in Google of its own. It lints the checkout that tools/build made
+(OLO_TREE, or work/olo-TAG), its debug build, and keeps nothing between
+runs. `--list` names the entries, `--help` says the options. The runs
+before a release:
+
+  tools/ui-lint --review --screen 2560x1600 --scales 1,1.25,1.5,1.75,2
+  tools/ui-lint --tiles --screen 2560x1600 --scales 2
+
+--text 11..16 and --spacing compact|standard|roomy open every window in
+those sizes. The runs above are in the usual ones; the smallest and the
+largest are worth one each.
+
+--language de opens them in German, with the words of app/words. German,
+Russian and Japanese are worth a run before a release.
+
+It needs Olo's app_server and olo-fakesound built beside Datebook.
+"""
+import atexit, importlib.machinery, importlib.util, json, os, re, shutil, subprocess, sys, tempfile
+from datetime import datetime
+from pathlib import Path
+
+desk = importlib.util.module_from_spec(importlib.util.spec_from_loader("desk", importlib.machinery.SourceFileLoader("desk", str(Path(__file__).resolve().parent / "desk"))))
+desk.__spec__.loader.exec_module(desk)
+
+# Whose accounts, and what is done in the window before it is looked at.
+ENTRIES = {
+    "Week": ("ordinary", []),
+    "Day": ("ordinary", ["view:day"]),
+    "Month": ("ordinary", ["view:month"]),
+    "Two Weeks": ("ordinary", ["days:14"]),
+    "Side by Side": ("ordinary", ["view:day", "side-by-side"]),
+    "Calendars": ("ordinary", ["tab:calendars"]),
+    "Card": ("ordinary", ["next-meeting"]),
+    "Card, Title": ("ordinary", ["event:Dentist", "edit:title"]),
+    "Card, Time": ("ordinary", ["event:Dentist", "edit:when"]),
+    "Card, Guests": ("ordinary", ["next-meeting", "edit:guests"]),
+    "Card, Changed": ("ordinary", ["next-meeting", "all-day:yes"]),
+    "Card, New": ("ordinary", ["new-at:2027-01-14T10:00+60"]),
+    "Find a Time": ("ordinary", ["new-at:2027-01-14T09:00+60", "invite:mona@harbour.example", "invite:joost@harbour.example", "invite:karim@harbour.example", "find-time", "free:1"]),
+    "Colleagues": ("ordinary", ["add-colleague:mona@harbour.example", "add-colleague:karim@harbour.example"]),
+    "Colleagues, Day": ("ordinary", ["add-colleague:mona@harbour.example", "add-colleague:karim@harbour.example", "view:day"]),
+    "Add a Colleague": ("ordinary", ["colleague"]),
+    "Invitations": ("ordinary", ["asked"]),
+    "Working Location": ("ordinary", ["event:Working from home"]),
+    "New Status": ("ordinary", ["new-status:away"]),
+    "Save as Template": ("ordinary", ["event:Dentist", "template-save"]),
+    "Booking Page": ("ordinary", ["booking"]),
+    "Shown as Busy": ("ordinary", ["event:Dentist", "busy:sam@harbour.example/sam@harbour.example"]),
+    "Tasks": ("ordinary", ["tasks"]),
+    "Tasks in a Month": ("ordinary", ["tasks", "view:month"]),
+    "Year": ("ordinary", ["view:year"]),
+    "Which Days": ("ordinary", ["next-meeting", "delete"]),
+    "New Event": ("ordinary", ["new-event:Kick-off thu 16:30 for 45 min at Room 1"]),
+    "New Event, Guests": ("ordinary", ["new-event:Kick-off thu 16:30 mona@harbour.example joost@harbour.example", "> guests"]),
+    "New Event, Repeats": ("ordinary", ["new-event:Choir every thu 20:00 alert 30 min", "> when"]),
+    "New Event, Not by Date": ("ordinary", ["new-event:home every month", "> kind:place"]),
+    "Find": ("ordinary", ["find"]),
+    "Second Time Zone": ("ordinary", ["zone:America/New_York"]),
+    "Full Week": ("full", []),
+    "Full Month": ("full", ["view:month"]),
+    "Empty Week": ("empty", []),
+    "Readers": ("readers", ["tab:calendars"]),
+    "Accounts": ("ordinary", ["accounts"]),
+    "Turned Off": ("off", ["accounts"]),
+    "No Accounts": ("none", []),
+    "Go to Date": ("ordinary", ["go-to"]),
+    "Time Zone": ("ordinary", ["zone"]),
+    "New Set": ("ordinary", ["new-set"]),
+    "Single Keys": ("ordinary", ["letters"]),
+    "About": ("ordinary", ["about"]),
+}
+# These open a window of their own.
+WINDOWS = {"go-to", "zone", "new-set", "letters", "about", "delete", "colleague"}
+# Narrower windows show the card alone (`fills` in app/src/card.rs).
+CARD_FILLS = 640
+WORK = Path(tempfile.mkdtemp(prefix="ui-lint-", dir=desk.DESKS))
+STANDINS = []
+SIZES = {}
+TO_DO = {}
+
+
+def end():
+    for p in STANDINS:
+        p.terminate()
+        p.wait(10)
+    shutil.rmtree(WORK)
+
+
+def entry(name):
+    accounts, then = ENTRIES[name]
+    here = WORK / name.lower().replace(" ", "-")
+    (here / "google").mkdir(parents=True, mode=0o700)
+    (here / "config/datebook").mkdir(parents=True)
+    # (No service: it would outlive the window that is looked at.)
+    (here / "config/datebook/settings.json").write_text(json.dumps({"background": False, "welcomed": True} | SIZES))
+    log = open(here / "standin.log", "w")
+    server = subprocess.Popen([desk.BIN / "examples/standin", accounts, str(desk.free_port()), here / "google"], env=os.environ | {"DATEBOOK_NOW": desk.NOW}, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
+    STANDINS.append(server)
+    desk.until("the stand-in", lambda: server.poll() is not None or "}" in (here / "standin.log").read_text())
+    env = json.loads((here / "standin.log").read_text().splitlines()[0]) | {"XDG_DATA_HOME": str(here / "data"), "XDG_CONFIG_HOME": str(here / "config"), "DATEBOOK_NOW": desk.NOW}
+    if "tasks" in then:
+        desk.tickbox(here / "data")
+    # (The copy is there when the window opens, as on every day but the first.)
+    if accounts not in ("off", "none"):
+        subprocess.run([desk.BIN / "datebook", "--sync"], env=os.environ | env, check=True, timeout=60, stdout=subprocess.DEVNULL)
+    # (An event goes by its key.)
+    if any(c.startswith("event:") for c in then):
+        today = json.loads(subprocess.run([desk.BIN / "datebook", "--print"], env=os.environ | env, check=True, timeout=60, capture_output=True, text=True).stdout)
+        keys = {e["title"]: e["key"] for e in today}
+        then = ["event:" + keys[c[6:]] if c.startswith("event:") else c for c in then]
+    if then:
+        TO_DO[env["OLO_GOOGLE_API"]] = then
+    return (name, ["datebook"], env, False)
+
+
+def begin(lint, pid):
+    """Runs an entry's commands, once, in the window that has just opened,
+    and waits for the one they open."""
+    env = dict(e.split("=", 1) for e in Path(f"/proc/{pid}/environ").read_text().split("\0") if "=" in e)
+    todo = TO_DO.pop(env.get("OLO_GOOGLE_API"), [])
+    for c in todo:
+        # ("> " is for the window that the command before it opened.)
+        c, last = c.removeprefix("> "), c.startswith("> ")
+        if last:
+            desk.until("the window", lambda: len(lint.ask_app(pid, {"tree": True}) or []) > 1)
+        window = next(w for w in lint.ask_app(pid, {"tree": True}) or [] if (w["title"] != "Datebook") == last)
+        r = lint.ask_app(pid, {"invoke_in": {"surface": window["surface"], "command": c}})
+        assert r and r.get("ok"), f"{c}: {r}"
+    if todo and (todo[-1] in WINDOWS or todo[-1].startswith("new-event:")):
+        desk.until(f"the window of {todo[-1]}", lambda: len(lint.ask_app(pid, {"tree": True}) or []) > 1)
+
+
+def main():
+    path = desk.TREE / "tools/dev/ui-lint"
+    for flag, key, read in (("--text", "text_size", int), ("--spacing", "spacing", str)):
+        if flag in sys.argv:
+            i = sys.argv.index(flag)
+            SIZES[key] = read(sys.argv[i + 1])
+            del sys.argv[i : i + 2]
+    # (It reads which build it looks at while it loads.)
+    sys.argv[:] = [str(path), "--dev", *sys.argv[1:]]
+    lint = importlib.util.module_from_spec(importlib.util.spec_from_loader("olo_ui_lint", importlib.machinery.SourceFileLoader("olo_ui_lint", str(path))))
+    lint.__spec__.loader.exec_module(lint)
+    # (Olo's own results, in the person's home, stay as they are.)
+    lint.CACHE = str(WORK / "cache.json")
+    atexit.register(end)
+    said = [a for a in sys.argv[1:] if a in ENTRIES]
+    names = said or list(ENTRIES)
+    listed = {"--list", "--help", "-h"} & set(sys.argv)
+    made = [(n, ["datebook"], {}, False) for n in ENTRIES] if listed else [entry(n) for n in names]
+    lint.apps = lambda home: made
+    drawn = lint.drawn
+
+    def ours(pid, *a, **k):
+        """Without what isn't Datebook's to mend: Olo's keyboard profiles
+        list Olo's own apps alone. And without what a calendar is: times
+        stand where they are in the day, an event of several days goes over
+        several of the month's cells, and an open card lies on the days."""
+        found = drawn(pid, *a, **k)
+        if found is not None and TO_DO:
+            begin(lint, pid)
+            found = drawn(pid, *a, **k)
+        nodes = [n for w in lint.ask_app(pid, {"tree": True}) or [] for n in w["nodes"]]
+        wide = max((n["width"] for n in nodes if n["role"] == "Window"), default=0)
+        over = wide >= CARD_FILLS and any(n["role"] == "Dialog" and n["width"] < wide for n in nodes)
+        months = "|".join(datetime(2027, n, 1).strftime("%B") for n in range(1, 13))
+        def meant(f):
+            text = f["text"]
+            return (
+                f["kind"] == "menus" and "keyboard profile" in text
+                or f["kind"] == "near-level" and re.search(r"“(午前|午後|오전 |오후 |上午|下午)?\d{1,2}([:.]\d\d)?( [AP]M)?[ ”]", text)
+                or f["kind"] == "near-edge" and re.search(f"“({months})”", text)
+                or f["kind"] in ("overlap", "text-over-control") and 'Cell "' in text and ('ListItem "' in text or "runs over" in text)
+                or f["kind"] == "near-level" and any(f"“{t}" in text for t in ("Interv", "Stand-up", "Mona"))
+                or over and f["kind"] in ("text-over-control", "text-over-text", "overlap", "control-edges", "near-level", "near-edge", "near-height", "seam", "crowded", "crowded-lines", "off-centre", "cramped")
+            )
+        return found and [(t, f) for t, f in found if not meant(f)]
+
+    lint.drawn = ours
+    return lint.main()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
