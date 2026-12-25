@@ -1047,8 +1047,7 @@ def the_keys_for_a_new_event_work_everywhere():
     """With the desktop's own portal: it asks, and what it says is kept."""
     ours, desktops = shutil.which("olo-portal"), Path("/usr/libexec/xdg-desktop-portal")
     if not ours or not desktops.exists():
-        print("      (not run: this computer has no olo-portal or xdg-desktop-portal)")
-        return
+        raise NotHere("this computer has no olo-portal or xdg-desktop-portal")
     t = yield T("keys", "--set", json.dumps({"background": True}))
     portals = t.d.dir / "portals"
     portals.mkdir()
@@ -1905,6 +1904,11 @@ def an_invitation_is_told_of_and_answered():
     t.wait("no more of it", lambda: not any(n["shown"] for n in t.noted()["notifications"]))
 
 
+class NotHere(Exception):
+    """This computer lacks what the test is about. It says so, and counts
+    neither as passed nor as failed."""
+
+
 def run(name):
     out, t = io.StringIO(), None
     try:
@@ -1913,6 +1917,8 @@ def run(name):
         with contextlib.suppress(StopIteration):
             g.send(t)
         return name, None
+    except NotHere as e:
+        return name, e
     except BaseException:
         traceback.print_exc(file=out)
         if t:
@@ -1943,13 +1949,17 @@ def main():
         del args[i : i + 2]
     if wrong := [a for a in args if a not in TESTS]:
         sys.exit(f"app-test: no test is called {', '.join(wrong)}")
-    failed = 0
+    failed = skipped = 0
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         for r in concurrent.futures.as_completed([pool.submit(run, n) for n in args or TESTS]):
             name, why = r.result()
+            if isinstance(why, NotHere):
+                skipped += 1
+                print(f"-     {name}: not run, {why}", flush=True)
+                continue
             print("ok    " + name if why is None else f"FAILED {name}\n{why}", flush=True)
             failed += why is not None
-    print(f"{len(args or TESTS) - failed} passed, {failed} failed")
+    print(f"{len(args or TESTS) - failed - skipped} passed, {failed} failed" + (f", {skipped} not run" if skipped else ""))
     sys.exit(failed > 0)
 
 
