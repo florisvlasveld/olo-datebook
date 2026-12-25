@@ -244,13 +244,18 @@ fn paint(v: &Main, g: &mut Painter, b: Bounds<Pixels>) {
             style::label(g, at.x + px(c.cell.0 * (n as f32 + 1.5)), letters, style::Align::Center, name, z.small(), marks::plain(), quiet);
         }
         let days: Vec<Date> = (0..month.days_in_month()).map(|n| plus(month, i64::from(n))).collect();
+        // (The lines have the foot of the day.)
+        let tall = c.cell.1 - LINE * LINES as f32 - 1.0;
+        let boxed = |g: &Painter, d: Date| {
+            let r = place(c, d, start);
+            style::snap(g, Bounds { origin: b.origin + r.origin + point(px(1.0), px(0.5)), size: size(r.size.width - px(2.0), px(tall)) })
+        };
         // The numbers of the weeks.
         for week in days.chunk_by(|_, b| b.weekday() != start) {
-            let r = place(c, week[0], start);
-            let y = b.top() + r.top() + px((c.cell.1 - 4.0) / 2.0);
+            let y = boxed(g, week[0]).center().y;
             // (By the week's Thursday, wherever it begins.)
             let of = plus(week_of(week[0], start), i64::from((4 - start.to_monday_one_offset()).rem_euclid(7)));
-            style::label(g, at.x + px(c.cell.0 - 5.0), y, style::Align::Right, of.iso_week_date().week().to_string(), z.small(), marks::plain(), faint);
+            marks::beside(g, at.x + px(c.cell.0 - 5.0), y, style::Align::Right, of.iso_week_date().week().to_string(), (z.small(), z.event()), marks::plain(), faint);
             // The lines of whole days, week by week.
             let (from, to) = (away(week[0], first), away(week[week.len() - 1], first));
             for s in c.spans.iter().filter(|s| s.from <= to && s.to >= from) {
@@ -272,9 +277,7 @@ fn paint(v: &Main, g: &mut Painter, b: Bounds<Pixels>) {
                 180..330 => 2,
                 _ => 3,
             };
-            // (The lines have the foot of the day.)
-            let tall = c.cell.1 - LINE * LINES as f32 - 1.0;
-            let box_ = style::snap(g, Bounds { origin: r.origin + point(px(1.0), px(0.5)), size: size(r.size.width - px(2.0), px(tall)) });
+            let box_ = boxed(g, d);
             let mut behind = mix(ground, p.control_highlight, SHADES[shade]);
             if d == on && d != today {
                 behind = style::selection_ground(&p, ground, v.focused);

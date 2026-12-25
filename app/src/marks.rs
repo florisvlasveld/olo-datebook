@@ -1,6 +1,6 @@
 //! The small signs Datebook draws, and the text and lines they stand with.
 
-use olo_kit::{Bounds, Font, FontWeight, Hsla, Painter, PathBuilder, Pixels, Point, point, px, size, style};
+use olo_kit::{Bounds, Font, FontWeight, Hsla, Painter, PathBuilder, Pixels, Point, SharedString, point, px, size, style};
 use olo_theme::{Palette, Rgba, ThemeMode, mix};
 
 /// `points` as a whole number of device pixels, one at the least.
@@ -64,6 +64,15 @@ pub fn task(g: &mut Painter, middle: Point<Pixels>, c: Hsla) {
 /// a sign that is put there stands level with its words.
 pub fn level(g: &Painter, cy: Pixels, points: f32) -> Pixels {
     style::baseline_at(g, cy, points) - px(points * style::CAP_HEIGHT / 2.0)
+}
+
+/// Words of another size than those beside them, which are `larger` points
+/// and drawn at `cy`: on one baseline with them. (With both in the middle of
+/// the row they are a pixel off.)
+#[allow(clippy::too_many_arguments)]
+pub fn beside(g: &mut Painter, x: Pixels, cy: Pixels, align: style::Align, said: impl Into<SharedString>, (points, larger): (f32, f32), font: Font, ink: Hsla) -> Bounds<Pixels> {
+    let on = style::baseline_at(g, cy, larger);
+    style::label_on_baseline(g, x, on, align, said, points, font, ink)
 }
 
 /// A number in a pill of ink: today's.

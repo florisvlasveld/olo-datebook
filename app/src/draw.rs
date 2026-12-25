@@ -343,7 +343,7 @@ fn written(g: &mut Painter, r: Bounds<Pixels>, seen: Bounds<Pixels>, h: &Happeni
             let at = text(g, x, cy, title.clone(), points, marks::strong(), l.ink, room, struck);
             let from = if title.is_empty() { x } else { at.right() + px(6.0) };
             if style::text_width_app(&when, z.small(), &marks::plain()) <= f32::from(r.right() - px(5.0) - from) {
-                style::label(g, from, cy, style::Align::Left, when, z.small(), marks::plain(), l.quiet);
+                marks::beside(g, from, cy, style::Align::Left, when, (z.small(), points), marks::plain(), l.quiet);
             }
             note(g, &title, points, room, r);
         } else {
@@ -459,7 +459,7 @@ fn bar_in(g: &mut Painter, r: Bounds<Pixels>, h: &Happening, s: State, (before, 
     if let Some(t) = first
         && style::text_width_app(&t, z.small(), &marks::plain()) <= f32::from(end - at.right()) - 6.0
     {
-        style::label(g, at.right() + px(6.0), cy, style::Align::Left, t, z.small(), marks::plain(), l.quiet);
+        marks::beside(g, at.right() + px(6.0), cy, style::Align::Left, t, (z.small(), z.event()), marks::plain(), l.quiet);
     }
     if style::text_width_app(&title, z.event(), &marks::plain()) > f32::from(end - x) {
         olo_kit::cut::note(g, title.into(), r);
@@ -501,7 +501,7 @@ fn line_in(g: &mut Painter, r: Bounds<Pixels>, h: &Happening, s: State, behind: 
     let (wide, time) = (style::text_width_app(&title, z.event(), &marks::plain()), style::text_width_app(&when, z.small(), &marks::plain()));
     // (In a narrow cell the name comes before the time.)
     if f32::from(end - x) - time - 5.0 >= wide.min(z.wide(46.0)) {
-        style::label(g, end, cy, style::Align::Right, when, z.small(), marks::plain(), l.quiet);
+        marks::beside(g, end, cy, style::Align::Right, when, (z.small(), z.event()), marks::plain(), l.quiet);
         end -= px(time + 5.0);
     }
     text(g, x, cy, title.clone(), z.event(), marks::plain(), l.ink, end - x, sure == Sure::No);

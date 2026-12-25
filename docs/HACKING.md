@@ -210,8 +210,11 @@ What it assumes about Google, to check when the first real account is read:
   about reminders.
 - A window answers before it has its place on the screen. A script that clicks at once
   clicks beside it. `T.drawn` in `tools/app-test` waits for the place and the picture.
-- Smaller words beside larger ones go on one baseline (`style::baseline_at`), not on one
-  middle. The lint finds them when they are a pixel apart.
+- Smaller words beside larger ones go on one baseline (`marks::beside`), not on one middle.
+  The lint finds them when they are a pixel apart.
+- A label beside a paragraph (`StringView` with `wrap`) needs `line`, or it stands 4 points
+  lower. The lint can't find this: it doesn't see paragraphs. So a test measures the letters
+  (`a-key-stands-on-the-line-of-what-it-does`).
 - What stands under something else has to be rounded in the same way as that. The day
   names take their left edge from the bars under them.
 - The kit draws a stretch above and below what shows of a scroll view, and the window's tree

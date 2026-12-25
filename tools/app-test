@@ -1043,6 +1043,30 @@ def what_others_change_is_there_at_once():
 
 
 @test
+def a_key_stands_on_the_line_of_what_it_does():
+    """The first letters are the same (T, Today): in the picture they begin
+    and end as high as each other."""
+    from PIL import Image
+    t = yield T("letters")
+    t.app()
+    t.do("letters")
+    w = t.wait("the window", lambda: t.d.window("Single Keys"))
+    t.drawn(w)
+    c = next(v for v in json.loads(t.ts("ipc", '{"type":"list_windows"}'))["windows"] if v["id"] == w["id"])["content"]
+    def ink(name):
+        """The rows of the picture that a word's first letter is in."""
+        n = t.wait(name, lambda: next((n for n in t.nodes("Single Keys") if n["name"] == name), None))
+        t.ts("shot", t.d.dir / "letter.png", c["x"] + n["x"], c["y"] + n["y"], 6, n["height"])
+        g = Image.open(t.d.dir / "letter.png").convert("L")
+        ground = g.getpixel((g.width - 1, 0))
+        dark = [y for y in range(g.height) if any(ground - g.getpixel((x, y)) > 90 for x in range(g.width))]
+        return n["y"] + dark[0] * n["height"] / g.height, n["y"] + (dark[-1] + 1) * n["height"] / g.height
+    for key, what in (("T", "Today"), ("D", "Day"), ("M", "Month"), ("F", "Find a time")):
+        a, b = ink(key), ink(what)
+        assert max(abs(a[0] - b[0]), abs(a[1] - b[1])) <= 0.5, (key, a, what, b)
+
+
+@test
 def a_window_rests_once_nothing_moves():
     """No frame is drawn after a movement, nor once the light is out."""
     t = yield T("rests", now=clock("13:52"))

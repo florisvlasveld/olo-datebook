@@ -470,7 +470,7 @@ pub fn view(v: &Main, room: f32, cx: &mut Cx<Main>) -> Option<(Element, f32)> {
                     let at = style::label_fit(g, b.left() + px(m::TEXT_INSET), b.center().y, style::Align::Left, shown.called().to_owned(), z.plain(), marks::plain(), style::c(p.document_text), b.size.width * 0.6);
                     if !shown.name.is_empty() {
                         let x = at.right() + px(8.0);
-                        style::label_fit(g, x, b.center().y, style::Align::Left, shown.address.clone(), z.small(), marks::plain(), marks::quiet(&p, ground), b.right() - x - px(4.0));
+                        style::label_on_baseline_fit(g, x, style::baseline_at(g, b.center().y, z.plain()), style::Align::Left, shown.address.clone(), z.small(), marks::plain(), marks::quiet(&p, ground), b.right() - x - px(4.0));
                     }
                 })
                 .look((&p.address, on))

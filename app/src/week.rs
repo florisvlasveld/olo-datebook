@@ -900,12 +900,18 @@ fn paint_head(v: &Main, g: &mut Painter, b: Bounds<Pixels>) {
         let at = v.now.timestamp();
         let short = |t: &jiff::tz::TimeZone| t.to_offset_info(at).abbreviation().to_owned();
         if let Some(there) = v.settings.other_zone() {
-            let on = style::baseline_at(g, cy, z.plain());
+            let on = style::baseline_at(g, cy, day_points());
             style::label_on_baseline_fit(g, b.left() + px(other - 8.0), on, style::Align::Right, short(&there), z.small(), marks::plain(), quiet, px(other - 8.0));
             style::label_on_baseline_fit(g, b.left() + px(gutter - 8.0), on, style::Align::Right, short(v.now.time_zone()), z.small(), marks::plain(), quiet, px(gutter - other - 8.0));
         }
     }
     style::hline_above(g, b.left(), b.right(), b.bottom(), marks::line(&p));
+}
+
+/// How large a day's number at its head is. What is beside it stands on its
+/// line.
+fn day_points() -> f32 {
+    sized().plain() + 1.0
 }
 
 /// The names over the columns, and how many events have no row.
@@ -936,7 +942,7 @@ fn paint_names(v: &Main, s: &Sheet, g: &mut Painter, b: Bounds<Pixels>, stands: 
             None => {
                 let short = words::weekday_short(col.day);
                 let number = col.day.day().to_string();
-                let points = z.plain() + 1.0;
+                let points = day_points();
                 let pill = (style::text_width_app(&number, points, &marks::bold()) + 12.0, z.grown(18.0, 1.5));
                 let is = col.day == today;
                 let need = |name: &str| style::text_width_app(name, z.plain(), &marks::plain()) + 8.0 + if is { pill.0 } else { pill.0 - 12.0 };
@@ -946,7 +952,7 @@ fn paint_names(v: &Main, s: &Sheet, g: &mut Painter, b: Bounds<Pixels>, stands: 
                 let mut x = x;
                 if let Some(name) = name {
                     let ink = if hover { style::c(p.document_text) } else { quiet };
-                    x = style::label(g, x, cy, style::Align::Left, name, z.plain(), marks::plain(), ink).right() + px(6.0);
+                    x = marks::beside(g, x, cy, style::Align::Left, name, (z.plain(), points), marks::plain(), ink).right() + px(6.0);
                 }
                 if is {
                     marks::pill(g, point(x + px(pill.0 / 2.0), cy), &number, pill, points, marks::bold(), p);

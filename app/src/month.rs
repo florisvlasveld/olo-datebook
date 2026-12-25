@@ -436,7 +436,7 @@ fn paint(v: &Main, g: &mut Painter, b: Bounds<Pixels>) {
             if col == 0 {
                 let said = crate::say!("week {}", d.iso_week_date().week());
                 if style::text_width_app(&said, z.small(), &marks::plain()) + 8.0 <= f32::from(cell.right() - px(7.0) - end) {
-                    style::label(g, cell.right() - px(7.0), cy, style::Align::Right, said, z.small(), marks::plain(), faint);
+                    marks::beside(g, cell.right() - px(7.0), cy, style::Align::Right, said, (z.small(), z.plain()), marks::plain(), faint);
                 }
             }
             g.agent(agent::Node { role: "Cell", name: Some(words::date_long(d, today).into()), bounds: to_stand(cell), enabled: true, clickable: true, ..Default::default() });

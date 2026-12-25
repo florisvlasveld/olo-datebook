@@ -494,8 +494,11 @@ const LETTERS: [(&str, &str); 15] = [
     ("/", "Find"),
     ("R", "Sync Now"),
     ("← ↑ → ↓", "From event to event"),
-    ("⌃1 to ⌃9", "Show a set of calendars"),
+    (SETS, "Show a set of calendars"),
 ];
+
+/// Its keys have a word between them.
+const SETS: &str = "⌃1 to ⌃9";
 
 pub struct Letters;
 
@@ -510,19 +513,23 @@ impl View for Letters {
     }
 
     fn body(&mut self, cx: &mut Cx<Self>) -> Element {
-        let half = |some: &[(&'static str, &'static str)]| {
-            div().flex_1().min_w_0().flex().flex_col().gap(px(4.0)).children(some.iter().map(|(key, what)| {
+        // (Each key stands on the first line of what it does, which may be
+        // a paragraph.)
+        let line = style::PLAIN_SIZE * style::LINE_HEIGHT;
+        let half = |some: &[(&'static str, &'static str)], keys: f32| {
+            div().min_w_0().flex().flex_col().gap(px(m::CONTROL_HEIGHT + 4.0 - line)).children(some.iter().map(|(key, what)| {
+                let key = if *key == SETS { say!("{} to {}", "⌃1", "⌃9") } else { (*key).to_owned() };
                 div()
                     .flex()
                     .flex_row()
-                    .child(div().w(px(64.0)).flex_shrink_0().child(StringView::new(SharedString::from((*key).to_owned())).bold(true)))
+                    .child(div().w(px(keys)).flex_shrink_0().child(StringView::new(SharedString::from(key)).bold(true).line(line)))
                     .child(div().flex_1().min_w_0().child(StringView::new(w(what)).wrap(true)))
             }))
         };
         let (a, b) = LETTERS.split_at(LETTERS.len() / 2);
         form(cx)
             .child(StringView::new(w("These keys work while you aren’t typing.")).wrap(true))
-            .child(div().mt(px(m::TIGHT)).flex().flex_row().gap(px(m::WINDOW_INSET)).child(half(a)).child(half(b)))
+            .child(div().mt(px(m::TIGHT)).flex().flex_row().gap(px(m::WINDOW_INSET)).child(half(a, 30.0).w(px(140.0)).flex_shrink_0()).child(half(b, 68.0).flex_1()))
             .child(div().mt(px(m::SPACING)).flex().justify_end().child(Button::new(w("Done")).id("done").default(true).on_click(cx.listener(|_: &mut Letters, _: &ClickEvent, cx| cx.close_window()))))
             .into_element()
     }

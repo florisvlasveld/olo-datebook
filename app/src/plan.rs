@@ -726,7 +726,7 @@ fn guest(who: &Who, busy: bool, may: bool, wide: f32, cx: &mut Cx<Main>) -> Elem
             }
             if !state.is_empty() {
                 let ink = if amber { style::c(p.hue_text(Hue::Yellow)) } else { quiet };
-                end = style::label(g, end, cy, style::Align::Right, state.clone(), z.small(), marks::plain(), ink).left() - px(8.0);
+                end = marks::beside(g, end, cy, style::Align::Right, state.clone(), (z.small(), z.plain()), marks::plain(), ink).left() - px(8.0);
             }
             let x = b.left() + px(LEFT + across + 8.0);
             style::label_fit(g, x, cy, style::Align::Left, shown.clone(), z.plain(), marks::plain(), style::c(p.panel_text), end - x);
