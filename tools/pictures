@@ -10,6 +10,8 @@ cd "$(dirname "$0")/.."
 out=$(realpath -m "${1:-docs/pictures}")
 mkdir -p "$out"
 desk=tools/desk
+# (Nothing is caught on its way.)
+export DATEBOOK_MOTION=0
 
 # begin NAME [what tools/desk start takes]: a desktop with the app on it.
 begin() {

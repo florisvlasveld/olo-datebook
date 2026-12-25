@@ -1258,3 +1258,24 @@ Dauer
 
 {0} to {1}
 {0} bis {1}
+
+Every guest has answered
+Alle Gäste haben geantwortet
+
+No guest is coming
+Kein Gast kommt
+
+Not every guest has said yes or no
+Nicht alle Gäste haben zu- oder abgesagt
+
+Previous Occurrence
+Vorheriger Termin der Serie
+
+Next Occurrence
+Nächster Termin der Serie
+
+This is the last one.
+Dies ist der letzte.
+
+This is the first one.
+Dies ist der erste.

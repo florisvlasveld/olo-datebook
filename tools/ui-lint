@@ -32,11 +32,16 @@ desk.__spec__.loader.exec_module(desk)
 ENTRIES = {
     "Week": ("ordinary", []),
     "Day": ("ordinary", ["view:day"]),
+    "Day, No Sidebar": ("ordinary", ["sidebar", "view:day"]),
+    "Day, Card": ("ordinary", ["view:day", "next-meeting"]),
+    "Day, Card, New": ("ordinary", ["sidebar", "view:day", "new-at:2027-01-14T10:00+60"]),
     "Month": ("ordinary", ["view:month"]),
     "Two Weeks": ("ordinary", ["days:14"]),
     "Side by Side": ("ordinary", ["view:day", "side-by-side"]),
     "Calendars": ("ordinary", ["tab:calendars"]),
     "Card": ("ordinary", ["next-meeting"]),
+    "Card, One of a Series": ("ordinary", ["event:Stand-up", "occurrence:next"]),
+    "A Set, No Sidebar": ("ordinary", ["sidebar", "set:account:sam@harbour.example"]),
     "Card, Title": ("ordinary", ["event:Dentist", "edit:title"]),
     "Card, Time": ("ordinary", ["event:Dentist", "edit:when"]),
     "Card, Guests": ("ordinary", ["next-meeting", "edit:guests"]),
@@ -47,6 +52,7 @@ ENTRIES = {
     "Colleagues, Day": ("ordinary", ["add-colleague:mona@harbour.example", "add-colleague:karim@harbour.example", "view:day"]),
     "Add a Colleague": ("ordinary", ["colleague"]),
     "Invitations": ("ordinary", ["asked"]),
+    "Invitations, No Sidebar": ("ordinary", ["sidebar", "asked"]),
     "Working Location": ("ordinary", ["event:Working from home"]),
     "New Status": ("ordinary", ["new-status:away"]),
     "Save as Template": ("ordinary", ["event:Dentist", "template-save"]),
@@ -176,7 +182,9 @@ def main():
             found = drawn(pid, *a, **k)
         nodes = [n for w in lint.ask_app(pid, {"tree": True}) or [] for n in w["nodes"]]
         wide = max((n["width"] for n in nodes if n["role"] == "Window"), default=0)
-        over = wide >= CARD_FILLS and any(n["role"] == "Dialog" and n["width"] < wide for n in nodes)
+        # (In Day it has a panel of its own, down to the foot, and lies on nothing.)
+        high = max((n["height"] for n in nodes if n["role"] == "Window"), default=0)
+        over = wide >= CARD_FILLS and any(n["role"] == "Dialog" and n["width"] < wide and n["y"] + n["height"] < high - 2 for n in nodes)
         months = "|".join(datetime(2027, n, 1).strftime("%B") for n in range(1, 13))
         def meant(f):
             text = f["text"]

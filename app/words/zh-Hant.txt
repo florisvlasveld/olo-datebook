@@ -1220,3 +1220,24 @@ Length
 
 {0} to {1}
 {0} 至 {1}
+
+Every guest has answered
+所有受邀者都已回覆
+
+No guest is coming
+沒有受邀者會參加
+
+Not every guest has said yes or no
+還有受邀者未確定是否參加
+
+Previous Occurrence
+上一次重複
+
+Next Occurrence
+下一次重複
+
+This is the last one.
+這是最後一次。
+
+This is the first one.
+這是第一次。

@@ -1261,3 +1261,24 @@ Duur
 
 Agenda
 Planning
+
+Every guest has answered
+Alle gasten hebben geantwoord
+
+No guest is coming
+Geen van de gasten komt
+
+Not every guest has said yes or no
+Nog niet alle gasten hebben ja of nee gezegd
+
+Previous Occurrence
+Vorige in de reeks
+
+Next Occurrence
+Volgende in de reeks
+
+This is the last one.
+Dit is de laatste.
+
+This is the first one.
+Dit is de eerste.

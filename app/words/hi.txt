@@ -1264,3 +1264,24 @@ Length
 
 {0} to {1}
 {0} से {1} तक
+
+Every guest has answered
+सभी अतिथियों ने जवाब दे दिया है
+
+No guest is coming
+कोई अतिथि नहीं आ रहा है
+
+Not every guest has said yes or no
+कुछ अतिथियों ने अभी हाँ या ना नहीं कहा है
+
+Previous Occurrence
+शृंखला में पिछला
+
+Next Occurrence
+शृंखला में अगला
+
+This is the last one.
+यह आख़िरी है।
+
+This is the first one.
+यह पहला है।

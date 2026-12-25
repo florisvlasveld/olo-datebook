@@ -26,7 +26,7 @@ use crate::{
     marks::{self},
     say,
     sizes::sized,
-    win::{Main, colour_of},
+    win::{Main, Opens, colour_of},
     words::{self, plus, w},
 };
 
@@ -227,8 +227,16 @@ pub fn edit(v: &mut Main, what: What, cx: &mut Cx<Main>) -> bool {
     if let Some(c) = &mut v.card {
         c.edit = Some(Edit { what, field, was, month: (d.year().into(), d.month() as u8), people: Rc::new(people), at: 0 });
     }
+    v.opens(Opens::Card, cx);
     cx.invalidate();
     true
+}
+
+/// Types into the open field.
+pub fn type_in(v: &mut Main, text: &str, cx: &mut Cx<Main>) {
+    if let Some(e) = v.card.as_ref().and_then(|c| c.edit.as_ref()) {
+        e.field.update(cx, |f, cx| f.insert(text, cx));
+    }
 }
 
 /// Saves what the open field says, and closes it. Words that can't be

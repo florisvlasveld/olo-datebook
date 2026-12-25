@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use datebook_core::days::{Happening, midnight};
 use jiff::{ToSpan as _, Zoned, civil::Date};
-use olo_kit::{Bounds, Cx, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, TimerId, px, size};
+use olo_kit::{
+    Bounds, Cx, Element, InteractiveElement as _, IntoElement as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Styled as _, TimerId, div, px, size,
+};
 
 use crate::{
     acts::{COPY, Touch, one, when_part},
@@ -25,6 +27,10 @@ const STILL: f64 = 5.0;
 const NEAR: f32 = 22.0;
 const TICK: Duration = Duration::from_millis(16);
 const DAY: i32 = 24 * 60;
+/// A second click comes within this time and this near to the first, as Olo
+/// counts them.
+const TWICE: Duration = Duration::from_millis(400);
+const NEAR_TO: f32 = 5.0;
 
 /// Where the pointer is, as a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,7 +108,15 @@ pub fn press(v: &mut Main, item: Option<Item>, end: Option<End>, at: At, (accoun
         }
         return;
     }
-    v.choose(item.as_ref().map(|i| i.key.clone()), cx);
+    match &item {
+        // (The panel stays while it goes from one event to the next, or the
+        // hours would widen for as long as the button is down.)
+        Some(i) if v.docked() => {
+            v.on = Some(i.key.clone());
+            cx.invalidate();
+        }
+        _ => v.choose(item.as_ref().map(|i| i.key.clone()), cx),
+    }
     // (An event that isn't made yet moves in its card.)
     let doing = match (&item, end) {
         (None, _) => Doing::New,
@@ -347,6 +361,33 @@ fn pull(v: &Main, d: &Drag) -> f32 {
     }
 }
 
+/// The card may have come under the pointer. For as long as a second click
+/// can follow, that place is still the event's: it opens the title, and
+/// not what is on the card there.
+fn keep_second(v: &mut Main, at: Point<Pixels>, cx: &mut Cx<Main>) {
+    let timer = cx.after_do(TWICE, |v: &mut Main, cx| {
+        v.second = None;
+        cx.invalidate();
+    });
+    if let Some((_, old)) = v.second.replace((at, timer)) {
+        cx.cancel(old);
+    }
+}
+
+/// That place, over the card.
+pub fn cover(v: &Main, cx: &mut Cx<Main>) -> Option<Element> {
+    let at = v.second.as_ref()?.0;
+    let click = cx.listener(|v: &mut Main, e: &MouseDownEvent, cx| {
+        cx.stop_propagation();
+        let may = v.card.as_ref().is_some_and(|c| v.may(c.happening(), Touch::Rest));
+        if e.click_count == 2 && may {
+            card::edit(v, What::Title, cx);
+        }
+    });
+    let (left, top) = (at.x - px(NEAR_TO), at.y - px(NEAR_TO + olo_kit::menu::BAR_HEIGHT));
+    Some(div().absolute().left(left).top(top).w(px(2.0 * NEAR_TO)).h(px(2.0 * NEAR_TO)).occlude().on_mouse_down(MouseButton::Left, click).into_element())
+}
+
 pub fn let_go(v: &mut Main, _: &MouseUpEvent, cx: &mut Cx<Main>) {
     let Some(d) = v.drag.take() else { return };
     if let Some(t) = d.timer {
@@ -355,6 +396,7 @@ pub fn let_go(v: &mut Main, _: &MouseUpEvent, cx: &mut Cx<Main>) {
     if !d.started {
         if let Some(i) = d.item.filter(|_| v.plan.is_none()) {
             v.open(&i.key, cx);
+            keep_second(v, d.press, cx);
         }
         return;
     }

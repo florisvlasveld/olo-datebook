@@ -1264,3 +1264,24 @@ giornata
 
 {0} to {1}
 {0} - {1}
+
+Every guest has answered
+Tutti gli invitati hanno risposto
+
+No guest is coming
+Nessun invitato partecipa
+
+Not every guest has said yes or no
+Non tutti gli invitati hanno detto sì o no
+
+Previous Occurrence
+Precedente della serie
+
+Next Occurrence
+Successivo della serie
+
+This is the last one.
+Questo è l’ultimo.
+
+This is the first one.
+Questo è il primo.

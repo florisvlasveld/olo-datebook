@@ -11,7 +11,7 @@ use std::{
 
 use datebook_core::{
     Book, CalId,
-    days::{self, Happening, Pick, between},
+    days::{self, Happening, Pick, between, neighbour},
     model::{Access, Calendar, Id, Reply},
     net::Fault,
     people::{Hours, Person},
@@ -49,6 +49,8 @@ pub const MIN: (f32, f32) = (346.0, 220.0);
 pub const WIDE: f32 = 900.0;
 /// Seven days fit from here on, and three under it.
 pub const SEVEN: f32 = 640.0;
+/// What one day keeps for its hours beside a panel.
+const HOURS: f32 = 300.0;
 /// Under this the week is a strip of days with a list.
 pub const NARROW: f32 = 480.0;
 
@@ -259,6 +261,14 @@ impl Found {
     }
 }
 
+/// A field that opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opens {
+    Search,
+    /// The one in the card or in Find a Time.
+    Card,
+}
+
 pub struct Main {
     pub book: Arc<Book>,
     pub sets: Sets,
@@ -321,6 +331,11 @@ pub struct Main {
     starting: Option<String>,
     pub acts: acts::State,
     pub drag: Option<drag::Drag>,
+    /// Where an event was just clicked, for as long as a second click can
+    /// follow.
+    pub second: Option<(olo_kit::Point<olo_kit::Pixels>, olo_kit::TimerId)>,
+    /// The field that was just opened, until it has the keyboard.
+    opening: Option<Opens>,
     /// The next event that lands opens its card.
     pub go_open: bool,
     /// What the version this one replaced had open.
@@ -446,6 +461,8 @@ impl Main {
             starting: saved.on.filter(|_| saved.card),
             acts: acts::State::default(),
             drag: None,
+            second: None,
+            opening: None,
             go_open: false,
             kept: saved.kept,
             here: Here::default(),
@@ -829,17 +846,22 @@ impl Main {
         self.found.is_some() && !self.beside(self.wide) && view::found_width(self, self.wide) == 0.0
     }
 
-    /// Day has a list at its right when there is room for both, and when
-    /// the agenda beside it doesn't say the same.
+    /// One day has a panel at its right when there is room for both: with
+    /// the event that is open, or else with a list of that day, when the
+    /// agenda beside it doesn't say the same.
     pub fn list_width(&self, main: f32) -> f32 {
-        if self.plan.is_some() {
+        if self.plan.is_some() || self.found.is_some() && !self.beside(self.wide) {
             return 0.0;
         }
-        if self.found.is_some() && !self.beside(self.wide) {
-            return 0.0;
-        }
+        let one = self.settings.kind() == Kind::Day && !self.settings.side_by_side && self.others.list.shown().next().is_none();
         let agenda = main < self.wide && !self.settings.calendars && self.found.is_none();
-        if self.settings.kind() == Kind::Day && !self.settings.side_by_side && self.others.list.shown().next().is_none() && main >= SEVEN && !agenda { sized().wide(264.0) } else { 0.0 }
+        let panel = sized().card();
+        if one && main >= SEVEN && main - panel >= HOURS && (self.card.is_some() || !agenda) { panel } else { 0.0 }
+    }
+
+    /// Whether the card stands in the panel beside one day.
+    pub fn docked(&self) -> bool {
+        self.card.is_some() && self.list_width(self.main_width(self.wide)) > 0.0
     }
 
     fn hours_width(&self, main: f32) -> f32 {
@@ -939,6 +961,32 @@ impl Main {
         did
     }
 
+    /// The one of its series before or after this one, if there is one that
+    /// shows.
+    pub fn occurrence(&self, h: &Happening, after: bool) -> Option<String> {
+        neighbour(&self.book, h, after, self.settings.declined).map(|h| h.key())
+    }
+
+    /// Goes to it, with its card open when this one's was.
+    fn occur(&mut self, after: bool, cx: &mut Cx<Self>) -> bool {
+        let Some(i) = self.about().filter(|i| i.key != acts::NEW && i.h.copies().any(|e| e.repeats())) else { return false };
+        let Some(key) = self.occurrence(&i.h, after) else {
+            self.say_why(&if after { w("This is the last one.") } else { w("This is the first one.") }, &i.key, cx);
+            return true;
+        };
+        if self.card.is_none() {
+            let Some(i) = self.item(&key) else { return false };
+            self.bring(&i, cx);
+            self.light_up(&key, cx);
+            return true;
+        }
+        let did = self.open_lit(&key, cx);
+        if let Some(c) = &mut self.card {
+            c.stands();
+        }
+        did
+    }
+
     pub fn in_view(&self, day: Date) -> bool {
         match self.shape {
             Shape::Hours => self.columns().contains(&day),
@@ -1010,6 +1058,7 @@ impl Main {
             self.over = false;
         }
         self.search.update(cx, |f, cx| f.focus(cx));
+        self.opens(Opens::Search, cx);
         // (A field in the header has its list only while it has words.)
         if words.trim().is_empty() && view::has_field(self, self.wide) {
             self.found = None;
@@ -1018,6 +1067,16 @@ impl Main {
         }
         self.look(cx);
         cx.invalidate();
+    }
+
+    /// A new field has the keyboard once the window is laid out with it.
+    /// What is typed until then comes to the days (on a busy computer, or
+    /// by quick fingers), where every letter is a command. It is for the
+    /// field.
+    pub fn opens(&mut self, what: Opens, cx: &mut Cx<Self>) {
+        self.opening = Some(what);
+        let view = cx.view_ref();
+        cx.after_flush(move |cx| view.update(cx, |v: &mut Main, _| v.opening = None));
     }
 
     /// The words in the field changed.
@@ -1236,11 +1295,19 @@ impl Main {
         if key == "escape" {
             return self.escape(cx);
         }
-        if m.control && !m.alt && !m.platform && !m.shift {
-            if let Some(n) = key.parse::<usize>().ok().filter(|n| *n > 0) {
-                return self.command(&format!("set:{n}"), cx);
+        if let Some(to) = self.opening.filter(|_| !m.control && !m.alt && !m.platform) {
+            // (A key that types nothing does nothing: Delete is not for the
+            // event now either.)
+            match (e.keystroke.key_char.as_deref().filter(|t| !t.is_empty() && !t.chars().any(char::is_control)), to) {
+                (Some(typed), Opens::Search) => self.search.update(cx, |f, cx| f.field().update(cx, |f, cx| f.insert(typed, cx))),
+                (Some(typed), Opens::Card) => card::type_in(self, typed, cx),
+                (None, _) => {}
             }
-            return false;
+            return true;
+        }
+        // (What Olo makes of ⌘[ and ⌘] for the apps that aren't its own.)
+        if m.alt && !m.control && !m.platform && !m.shift && matches!(key, "left" | "right") && !self.welcomes() && self.trouble.is_none() {
+            return self.command(if key == "left" { "back" } else { "next" }, cx);
         }
         if m.control || m.alt || m.platform || !self.focus.is_focused(cx) || self.welcomes() {
             return false;
@@ -1318,6 +1385,21 @@ impl Main {
         all.names().next().is_some().then(|| menu.separator().submenu(less))
     }
 
+    /// The sets of calendars, the one in use ticked.
+    pub fn sets_menu(&self) -> Menu {
+        let mut sets = Menu::new(w("Sets"));
+        for (n, set) in self.sets.all(&self.book).into_iter().enumerate() {
+            sets = sets.item(self.set_name(&set), format!("set:{set}")).checked(self.sets.now == set);
+            if n < 9 {
+                // (Not ⌃: Olo goes to a workspace with that.)
+                let key = olo_kit::keys::evdev(&(n + 1).to_string());
+                sets = sets.shortcut(olo_kit::keys::Shortcut { key, shift: false, command: true, alt: true });
+            }
+        }
+        let sets = sets.separator().item(w("New Set…"), "new-set").english("New Set…");
+        sets.item(w("Remove This Set"), "remove-set").english("Remove This Set").enabled(self.sets.now.starts_with("set:"))
+    }
+
     pub fn menus(&self) -> Vec<Menu> {
         let add = |m: Menu, english: &'static str, command: &str| m.item(w(english), command.to_owned()).english(english);
         let plans = self.plan.is_some();
@@ -1379,6 +1461,10 @@ impl Main {
         let finds = days && !plans && one.as_ref().is_some_and(|i| plan::may(self, &i.h));
         let mut event = add(event, "Find a Time…", "find-time").enabled(finds);
         if let Some(i) = one.as_ref().filter(|_| ready) {
+            if i.key != acts::NEW && i.h.copies().any(|e| e.repeats()) {
+                event = add(event, "Previous Occurrence", "occurrence:back").shift_key("[");
+                event = add(event, "Next Occurrence", "occurrence:next").shift_key("]").separator();
+            }
             if let Some(now) = i.h.copies().find_map(|e| e.reply).filter(|_| may(Touch::Answer)) {
                 let mut reply = Menu::new(w("Reply"));
                 for (said, r) in [("Yes", Reply::Yes), ("Maybe", Reply::Maybe), ("No", Reply::No)] {
@@ -1403,8 +1489,10 @@ impl Main {
         let event = add(event, "Open in Google Calendar", "google").enabled(has && link);
 
         let go = add(Menu::new(w("Go")), "Today", "today").key("t").enabled(days);
-        let go = add(go, "Back", "back").key("left").enabled(days);
-        let go = add(go, "Forward", "next").key("right").enabled(days);
+        // (Not ⌘ with an arrow: Olo makes Home and End of those, but for its
+        // own apps.)
+        let go = add(go, "Back", "back").key("[").enabled(days);
+        let go = add(go, "Forward", "next").key("]").enabled(days);
         let go = add(go, "Go to Date…", "go-to").shift_key("t").enabled(ready).separator();
         let go = add(go, "Next Meeting", "next-meeting").enabled(ready);
         let go = add(go, "Unanswered Invitations", "asked").checked(self.found.as_ref().is_some_and(|f| f.asks)).enabled(ready);
@@ -1448,16 +1536,7 @@ impl Main {
         let hours = add(hours, "Shorter Hours", "hours:shorter").enabled(z.zoomed(z.zoom() * 0.99) != z).separator();
         let hours = add(hours, "Usual Hour Height", "hours:usual").enabled(z.zoom() != 1.0);
         let look = add(look.submenu(hours), "Animations", "animations").checked(s.animations).separator();
-        let mut sets = Menu::new(w("Sets"));
-        for (n, set) in self.sets.all(&self.book).into_iter().enumerate() {
-            sets = sets.item(self.set_name(&set), format!("set:{set}")).checked(self.sets.now == set);
-            if n < 9 {
-                sets = sets.detail(format!("⌃{}", n + 1));
-            }
-        }
-        sets = add(sets.separator(), "New Set…", "new-set").enabled(ready);
-        sets = add(sets, "Remove This Set", "remove-set").enabled(self.sets.now.starts_with("set:"));
-        let look = look.submenu(sets.enabled(ready)).separator();
+        let look = look.submenu(self.sets_menu().enabled(ready)).separator();
         let side = if self.beside(self.wide) || self.wide == 0.0 { s.sidebar } else { self.over };
         let look = add(look, "Show Sidebar", "sidebar").key("s").checked(side).enabled(ready);
         vec![app, edit, event, go, look]
@@ -1811,6 +1890,7 @@ impl Main {
                 Some(k) => return self.open(&k, cx),
                 None => return false,
             },
+            "occurrence" => return self.occur(rest == "next", cx),
             "close-card" => return self.close_card(cx),
             "card-guests" => match &mut self.card {
                 Some(c) => c.unfold(),

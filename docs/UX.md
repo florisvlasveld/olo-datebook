@@ -27,27 +27,41 @@ It opens at 1180 × 780. The header is 46 high, the sidebar 208 wide and an hour
 
 ### Header
 
+All words of the header stand on the line of the words on its buttons, whatever their size.
+
 The month and week number, then the next meeting, ‹ Today ›, Day Week Month Year,
 search and New Event. Search is a button while the sidebar shows, and a field while it is
 hidden (section 10). The next meeting shows from 10 minutes before its start until 5
 minutes after. Join is there when it has a video link. When two start together, the
 one you accepted comes first.
 
+While the agenda doesn't show, a count beside the search tells how many invitations wait
+for an answer. A click opens their list, and another closes it. Without invitations there is
+no count, and in a narrow window Join comes before it.
+
+While the sidebar is hidden, the set of calendars in use stands behind the week's number,
+as long as there is more than one to choose from. A click opens the menu with all of them.
+When the room gets short, “Everything” goes first and any other set last: that one explains
+why something doesn't show.
+
 ### Sidebar
 
 The small month has up to three dots under a day, in the colours of that day's
 calendars. A click goes to a day, and dragging over days shows exactly those. The
-band is what the main view shows.
+band is what the main view shows. The numbers of the weeks are at the left, and a click on
+one shows that week. In a sidebar too narrow for both, the days have all of the room.
 
 **Agenda** lists what is left of today, then the days after it. A click selects the
-event in the week and opens its card.
+event in the week and opens its card. Events of whole days are labels under the name of the
+day, beside each other where they fit, so four of them don't take four rows. A task keeps
+its row, with the box to tick.
 
 **Calendars** groups them by account. An account has a name of your own choosing,
 such as “Private”. A click on the square shows or hides a calendar. A right click
 has Show Only This, Colour, Rename, Reminders and New Events Go Here.
 
 The menu above the list holds **sets**: named choices of calendars, such as Work,
-Private or Everything. ⌃1 to ⌃9 switch between them.
+Private or Everything. ⌥⌘1 to ⌥⌘9 switch between them.
 
 ### The week
 
@@ -73,7 +87,23 @@ Private or Everything. ⌃1 to ⌃9 switch between them.
 | The same event in two calendars | One event, its edge in both colours |
 | Shorter than 20 minutes | One small line |
 
-Text is the title, then the start time and place if there is room.
+Text is the title, then the start time and place if there is room. A long place goes on in
+the lines under it, four at most. An address on the web stays on one line.
+
+Small signs stand at the bottom right, or at the end of an event of one line. They give way
+to the title and the time.
+
+| Sign | Means |
+| --- | --- |
+| A camera, headphones or another kind | The meeting has a video link, or it is focus time, an absence and so on |
+| A person with ? | Your own meeting, and not every guest has said yes or no |
+| A person with ✓ | Your own meeting, and every guest has answered |
+| A person with ✕ | Nobody else comes, also when somebody else holds it |
+| A lock | Private: who may see your calendar doesn't see this |
+
+In a meeting that somebody else holds, the replies of the others are not yours to chase, so
+it has no sign for them. A meeting that is over has none
+either, nor one whose guests haven’t been asked yet.
 
 **Two events at the same time**, after Fantastical:
 
@@ -126,14 +156,17 @@ week. In a small window the months scroll, and it opens at the month you were in
 ### Day
 
 One day, with its list at the right when the sidebar is hidden or shows the calendars.
-(Beside the agenda, the list would say the same twice.) With View ▸ Side by Side each calendar set or
+(Beside the agenda, the list would say the same twice.) An event that is open has that
+panel, after Fantastical, so its card covers nothing. Closing it brings the list back, or
+gives the hours their width again. With View ▸ Side by Side each calendar set or
 account has a column of its own, so work stands beside private.
 
 ## 3. The event card
 
 ![The card beside its event](pictures/event.png)
 
-The card is 336 wide and stands beside its event, at the side with more room. The
+The card is 336 wide and stands beside its event, at the side with more room. One as wide
+as the week has it over its end, and in Day it stands in the panel at the right. The
 week stays bright and usable: clicking another event shows that one in the card.
 Escape, the cross or a click on an empty place closes it.
 
@@ -150,7 +183,7 @@ be seen and opened, not added: that takes access to Google Drive.
 | Place | A click edits it. The button beside it opens the browser's map |
 | Guests | Name, reply and the note they sent. Type a name to add one |
 | Reminder | As many as Google allows. “10 minutes before”, “1 day before at 9:00” |
-| Repeat | Every Day, Weekday, Week, Month, Year, or Custom… |
+| Repeat | Every Day, Weekday, Week, Month, Year, or Custom…. Its two arrows go to the one before and the one after |
 | Notes | Links work. A click edits |
 
 **Replying.** Yes, Maybe and No are at the foot, only for an event you are invited
@@ -256,7 +289,7 @@ offers New Event with Mona…
 
 “1 invitation to answer” stands at the top of the agenda while there is one. It opens a
 list with everything you haven't answered, with Yes, Maybe and No at each and a word on
-what it crosses. Go ▸ Unanswered Invitations and I open it too.
+what it crosses. Go ▸ Unanswered Invitations, I and the count in the header open it too.
 
 ### Focus time, out of office and working location
 
@@ -359,12 +392,13 @@ the answer it had, and tells them that too.
   Invitations, New Event from Anywhere ▸, Read-only, Close ⌘W, Quit ⌘Q
 - **Edit**: Undo ⌘Z, Redo ⇧⌘Z, Copy ⌘C, Duplicate ⌘D, Delete… ⌘⌫, Find… ⌘F
 - **Event**: Open ⌘O, Join ⌘J, Find a Time…, Reply ▸, Move to Calendar ▸, Colour ▸, Show as
-  Busy In ▸, Save as Template…, Copy Link, Copy as Text, Open in Google Calendar
-- **Go**: Today ⌘T, Back ⌘←, Forward ⌘→, Go to Date… ⇧⌘T, Next Meeting, Unanswered
+  Busy In ▸, Save as Template…, Copy Link, Copy as Text, Open in Google Calendar. A repeating
+  event also has Previous Occurrence ⇧⌘[ and Next Occurrence ⇧⌘]
+- **Go**: Today ⌘T, Back ⌘[, Forward ⌘], Go to Date… ⇧⌘T, Next Meeting, Unanswered
   Invitations
 - **View**: Day ⌘1, Week ⌘2, Month ⌘3, Year ⌘4, Days ▸, Start on Today, Hide Weekends,
   Declined Events, Tasks from Tickbox, Side by Side, Colleague…, Time Zone…, Text Size ▸,
-  Spacing ▸, Hour Height ▸, Animations, Sets ▸, Show Sidebar ⌘S
+  Spacing ▸, Hour Height ▸, Animations, Sets ▸ (⌥⌘1 to ⌥⌘9), Show Sidebar ⌘S
 
 Google's single keys work too: C or N new, T today, J and K forward and back, D W M Y
 for the views, G go to a date, E open, F find a time, I invitations, / search, Z undo,

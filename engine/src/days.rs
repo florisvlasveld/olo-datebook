@@ -167,6 +167,38 @@ pub fn between(book: &Book, from: &Zoned, to: &Zoned, pick: &Pick) -> Vec<Happen
     out
 }
 
+/// The one of its series before or after this one, wherever it was moved
+/// to. None: this is the first or the last.
+pub fn neighbour(book: &Book, h: &Happening, after: bool, declined: bool) -> Option<Happening> {
+    let wanted = |e: &Event| e.status != Status::Cancelled && (declined || e.reply != Some(Reply::No));
+    let zone = h.start.time_zone();
+    let now = h.start.timestamp();
+    let further = |start: &Zoned| if after { start.timestamp() > now } else { start.timestamp() < now };
+    let nearest = |all: Vec<Happening>| {
+        let all = all.into_iter().filter(|o| further(&o.start) && wanted(&o.event));
+        if after { all.min_by_key(|o| o.start.timestamp()) } else { all.max_by_key(|o| o.start.timestamp()) }
+    };
+    h.copies().filter(|e| e.repeats()).find_map(|e| {
+        let (events, colour) = (book.events(&e.calendar)?, book.calendar(&e.calendar)?.colour);
+        let id = e.series.as_ref().unwrap_or(&e.id);
+        let Some(s) = events.series.get(id) else {
+            // (Only some of its days are here: the person was asked for those.)
+            return nearest(events.days_of(id).map(|e| Happening::of(Event::clone(e), colour, zone)).collect());
+        };
+        // (Most come back within weeks. What comes every few years is looked
+        // for further on, and no further than its series goes.)
+        [45, 400, 4 * 366, 30 * 366].into_iter().find_map(|days: i64| {
+            let to = h.start.checked_add(if after { days.days() } else { -days.days() }).ok()?;
+            let (from, to) = if after { (&h.start, &to) } else { (&to, &h.start) };
+            let of = |o: olo_calendar::event::Occurrence| {
+                let e = o.changed.map_or(&s.of, |i| &s.days[i]);
+                Happening { colours: vec![e.colour.unwrap_or(colour)], event: e.clone(), also: Vec::new(), start: o.start, end: o.end, all_day: o.all_day }
+            };
+            nearest(occurrences(&s.rule, &s.changed, from, to, zone).into_iter().map(of).collect())
+        })
+    })
+}
+
 /// What waits for the person's answer, a series once, at the first of its
 /// days that isn't over. An event of their own never does.
 pub fn unanswered(book: &Book, now: &Zoned) -> Vec<Happening> {

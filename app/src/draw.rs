@@ -25,6 +25,15 @@ const EDGE: f32 = 3.0;
 const FAINT: f32 = 3.0;
 /// Under this an event has one small line.
 const LOW: f32 = 20.0;
+/// The most lines for the time and the place.
+const PLACE: usize = 4;
+/// What the signs in the corner take from below, and one of them from the
+/// right.
+const SIGNS: f32 = 17.0;
+/// Each one more of them.
+const SIGN: f32 = 16.0;
+/// How large they are.
+const ACROSS: f32 = 12.0;
 
 /// A calendar's colour, moved until it can be told from its ground.
 pub fn colour(c: Rgb, ground: Rgba) -> Rgba {
@@ -99,12 +108,79 @@ pub fn sign(h: &Happening) -> Option<Mark> {
     })
 }
 
+/// Whether those who were asked come: of a meeting of the person's own that
+/// isn't over, and of any that nobody comes to. (Whether another's guests
+/// have answered is for them to know.) `quiet`: it is over, or its guests
+/// haven't been asked yet.
+fn guests(h: &Happening, quiet: bool) -> Option<Mark> {
+    let e = &h.event;
+    if quiet || e.more_guests || matches!(e.reply, Some(Reply::Waiting | Reply::No)) || e.others().next().is_none() {
+        return None;
+    }
+    let own = e.organiser.as_ref().is_none_or(|o| o.me);
+    match () {
+        () if e.others().all(|g| g.reply == Reply::No) => Some(Mark::Nobody),
+        () if !own => None,
+        () if e.others().any(|g| matches!(g.reply, Reply::Waiting | Reply::Maybe)) => Some(Mark::Unsure),
+        () => Some(Mark::Come),
+    }
+}
+
+/// What such a sign says.
+fn guests_said(k: Mark) -> SharedString {
+    match k {
+        Mark::Come => w("Every guest has answered"),
+        Mark::Nobody => w("No guest is coming"),
+        _ => w("Not every guest has said yes or no"),
+    }
+}
+
+/// Others see no more of it than that the person is busy. (Every birthday is
+/// private at Google. That says nothing.)
+fn private(h: &Happening) -> bool {
+    h.event.private && !matches!(h.event.kind, Kind::Birthday | Kind::Place)
+}
+
+/// The signs in an event's corner, from the right.
+fn signs(h: &Happening, quiet: bool) -> Vec<Mark> {
+    let first = if h.event.video.is_some() { Some(Mark::Video) } else { sign(h) };
+    first.into_iter().chain(guests(h, quiet)).chain(private(h).then_some(Mark::Lock)).collect()
+}
+
+/// What so many signs take, with the space before them.
+fn signs_wide(n: usize) -> f32 {
+    if n == 0 { 0.0 } else { SIGNS + SIGN * (n - 1) as f32 }
+}
+
+/// Those signs from `right` to the left. Each says in its tip what it is
+/// for, where that isn't plain.
+fn paint_signs(g: &mut Painter, right: Pixels, cy: Pixels, all: &[Mark], ink: Hsla) {
+    for (n, k) in all.iter().enumerate() {
+        let at = point(right - px(10.0 + SIGN * n as f32), cy);
+        marks::mark_of(g, *k, at, ACROSS, ink);
+        let said = match k {
+            Mark::Lock => w("Private"),
+            Mark::Come | Mark::Unsure | Mark::Nobody => guests_said(*k),
+            _ => continue,
+        };
+        olo_kit::cut::note(g, said, Bounds { origin: point(at.x - px(SIGN / 2.0), at.y - px(SIGN / 2.0)), size: size(px(SIGN), px(SIGN)) });
+    }
+}
+
 /// The colours one event is drawn in.
 pub struct Look {
     pub edge: Rgba,
     pub fill: Rgba,
     pub ink: Hsla,
     pub quiet: Hsla,
+}
+
+impl Look {
+    /// What its signs are drawn in: its colour, as far as that can be told
+    /// from the ground. (A deep blue on a dark one can't.)
+    fn sign(&self, s: State) -> Hsla {
+        if s.on { self.ink } else { style::c(readable(self.edge, self.fill, if s.over { 2.0 } else { 3.0 })) }
+    }
 }
 
 /// Colours for an event over `ground`.
@@ -238,7 +314,7 @@ fn ground(g: &mut Painter, r: Bounds<Pixels>, cy: Pixels, h: &Happening, s: Stat
 }
 
 /// What a person or another program hears of an event.
-pub fn said(h: &Happening, now: &Zoned) -> String {
+pub fn said(h: &Happening, s: State, now: &Zoned) -> String {
     let mut out = vec![words::when(h, now.date())];
     if !h.event.place.is_empty() {
         out.push(h.event.place.clone());
@@ -252,6 +328,10 @@ pub fn said(h: &Happening, now: &Zoned) -> String {
         Sure::No => out.push(w("declined").into()),
         Sure::Yes => {}
     }
+    out.extend(guests(h, s.over || s.new).map(|k| guests_said(k).into()));
+    if private(h) {
+        out.push(w("Private").into());
+    }
     out.join(", ")
 }
 
@@ -259,7 +339,7 @@ fn node(g: &mut Painter, h: &Happening, (r, clip): (Bounds<Pixels>, Bounds<Pixel
     g.agent(agent::Node {
         role: "ListItem",
         name: Some(named(h, s).into()),
-        value: Some(said(h, now).into()),
+        value: Some(said(h, s, now).into()),
         bounds: r,
         clip: Some(clip),
         enabled: true,
@@ -342,7 +422,6 @@ fn written(g: &mut Painter, r: Bounds<Pixels>, seen: Bounds<Pixels>, h: &Happeni
     let room = r.right() - px(4.0) - x;
     let struck = sure == Sure::No;
     let when = if s.moving { words::times(h) } else { words::hour(h.start.time()) };
-    let where_ = [when.as_str(), if s.moving { "" } else { h.event.place.lines().next().unwrap_or_default() }].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
     if room > px(6.0) {
         let points = if high < LOW { z.small() } else { z.event() };
         if one {
@@ -354,10 +433,15 @@ fn written(g: &mut Painter, r: Bounds<Pixels>, seen: Bounds<Pixels>, h: &Happeni
             let title = if s.moving && wide(&title, points, marks::strong()) + 6.0 + wide(&when, z.small(), marks::plain()) > f32::from(room) - 1.0 { String::new() } else { title };
             let at = text(g, x, cy, title.clone(), points, marks::strong(), l.ink, room, struck);
             let from = if title.is_empty() { x } else { at.right() + px(6.0) };
+            let mut end = from;
             if style::text_width_app(&when, z.small(), &marks::plain()) <= f32::from(r.right() - px(5.0) - from) {
-                marks::beside(g, from, cy, style::Align::Left, when, (z.small(), points), marks::plain(), l.quiet);
+                end = marks::beside(g, from, cy, style::Align::Left, when, (z.small(), points), marks::plain(), l.quiet).right();
             }
             note(g, &title, points, room, r);
+            // (As many signs as there is room for after that.)
+            let mut all = if clear.is_none() && !s.moving && high >= SIGN { signs(h, s.over || s.new) } else { Vec::new() };
+            while f32::from(r.right() - end) < signs_wide(all.len()) + 6.0 && all.pop().is_some() {}
+            paint_signs(g, r.right(), cy, &all, l.sign(s));
         } else {
             // (A long title may take all lines but the one for the time.)
             let most = if lines > 2 { lines - 1 } else { lines };
@@ -371,16 +455,43 @@ fn written(g: &mut Painter, r: Bounds<Pixels>, seen: Bounds<Pixels>, h: &Happeni
                 text(g, x, cy, line, points, marks::strong(), l.ink, room, struck);
                 cy += px(step);
             }
+            // (The signs in the corner, clear of the title. They take half of
+            // the width at most.)
+            let clears = clear.is_none() && r.size.width >= px(64.0) && high >= z.block_first() + step * (n.max(1) as f32) + 7.0;
+            let mut corner = if clears { signs(h, s.over || s.new) } else { Vec::new() };
+            while signs_wide(corner.len()) > SIGNS.max(f32::from(r.size.width) / 2.0) {
+                corner.pop();
+            }
+            let taken = px(signs_wide(corner.len()));
             if n < lines {
-                let said = if sure == Sure::Waiting && !s.moving { asked(h).map_or(where_, |a| format!("{when} {a}")) } else { where_ };
-                style::label_fit(g, x, cy, style::Align::Left, said, z.small(), marks::plain(), l.quiet, room);
+                // The time, who asks and the place. A long place goes on in
+                // the lines under it, and beside the sign in the corner.
+                let place = if s.moving { String::new() } else { place(h) };
+                let by = if sure == Sure::Waiting && !s.moving { asked(h) } else { None };
+                let free = r.bottom() - px(SIGNS + z.small() / 2.0);
+                let mut left = (lines - n).min(PLACE);
+                let wide = |t: &str| px(style::text_width_app(t, z.small(), &marks::plain()));
+                let both = format!("{when} {place}");
+                let said = match by {
+                    Some(by) => vec![format!("{when} {by}"), place],
+                    // (“Room 1” isn’t split when a line of its own holds it.)
+                    None if left > 1 && wide(&both) > room && wide(&place) <= room - taken => vec![when, place],
+                    None => vec![both],
+                };
+                for mut said in said {
+                    // (An address on the web stays on its line.)
+                    let whole = crate::card::is_address(said.rsplit(' ').next().unwrap_or_default());
+                    while left > 0 && !said.trim().is_empty() {
+                        let room = if cy > free { room - taken } else { room };
+                        let mut two = marks::wrapped(&said, z.small(), &marks::plain(), f32::from(room), if whole { 1 } else { left.min(2) });
+                        style::label_fit(g, x, cy, style::Align::Left, two.remove(0), z.small(), marks::plain(), l.quiet, room);
+                        said = two.pop().unwrap_or_default();
+                        cy += px(step);
+                        left -= 1;
+                    }
+                }
             }
-            // (The camera or the kind's sign in the corner, clear of the lines.)
-            let corner = if h.event.video.is_some() { Some(Mark::Video) } else { sign(h) };
-            if let Some(k) = corner && clear.is_none() && r.size.width >= px(64.0) && high >= z.block_first() + step * (n.max(1) as f32) + 14.0 {
-                let ink = if s.on { l.ink } else { style::c(l.edge) };
-                marks::mark_of(g, k, point(r.right() - px(10.0), r.bottom() - px(9.0)), 12.0, ink);
-            }
+            paint_signs(g, r.right(), r.bottom() - px(9.0), &corner, l.sign(s));
         }
     }
 }
@@ -388,6 +499,11 @@ fn written(g: &mut Painter, r: Bounds<Pixels>, seen: Bounds<Pixels>, h: &Happeni
 /// What it is called. One that isn't made yet needn't have a title.
 pub fn named(h: &Happening, s: State) -> String {
     if s.new && h.event.title.is_empty() { w("New Event").into() } else { words::title(&h.event) }
+}
+
+/// Where it is, as one text.
+fn place(h: &Happening) -> String {
+    h.event.place.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(", ")
 }
 
 /// Who asks, for a meeting that waits for an answer.
@@ -453,7 +569,7 @@ fn bar_in(g: &mut Painter, r: Bounds<Pixels>, h: &Happening, s: State, (before, 
         ground(g, r, cy, h, s, &l, behind, p)
     };
     if let Some(k) = sign(h).filter(|_| r.size.width >= px(40.0)) {
-        let ink = if s.on { l.ink } else { style::c(l.edge) };
+        let ink = l.sign(s);
         marks::mark_of(g, k, point(x + px(6.0), marks::level(g, cy, z.event())), 12.0, ink);
         x += px(16.0);
     }
@@ -467,6 +583,12 @@ fn bar_in(g: &mut Painter, r: Bounds<Pixels>, h: &Happening, s: State, (before, 
         end -= px(10.0);
     }
     let title = named(h, s);
+    // (The title goes before the signs at its end.)
+    let wide = style::text_width_app(&title, z.event(), &marks::plain());
+    let mut all = bar_signs(h, s.over || s.new);
+    while f32::from(end - x) < wide + signs_wide(all.len()) && all.pop().is_some() {}
+    paint_signs(g, end + px(5.0), cy, &all, l.sign(s));
+    end -= px(signs_wide(all.len()));
     // (An event with hours that runs over several days says when.)
     let first = if h.all_day || before { None } else { Some(words::hour(h.start.time())) };
     let at = text(g, x, cy, title.clone(), z.event(), marks::plain(), l.ink, end - x, sure == Sure::No);
@@ -475,9 +597,22 @@ fn bar_in(g: &mut Painter, r: Bounds<Pixels>, h: &Happening, s: State, (before, 
     {
         marks::beside(g, at.right() + px(6.0), cy, style::Align::Left, t, (z.small(), z.event()), marks::plain(), l.quiet);
     }
-    if style::text_width_app(&title, z.event(), &marks::plain()) > f32::from(end - x) {
+    if wide > f32::from(end - x) {
         olo_kit::cut::note(g, title.into(), r);
     }
+}
+
+/// The signs at the end of a bar. (Its kind has a sign before the title.)
+fn bar_signs(h: &Happening, quiet: bool) -> Vec<Mark> {
+    guests(h, quiet).into_iter().chain(private(h).then_some(Mark::Lock)).collect()
+}
+
+/// How wide a bar is that shows all of its title. `before`: it began on an
+/// earlier day.
+pub fn bar_wide(h: &Happening, before: bool) -> f32 {
+    let z = sized();
+    let left = if h.event.kind == Kind::Place { 4.0 } else { 9.0 } + if sign(h).is_some() { 16.0 } else { 0.0 } + if before { 11.0 } else { 0.0 };
+    left + style::text_width_app(&words::title(&h.event), z.event(), &marks::plain()).ceil() + signs_wide(bar_signs(h, false).len()) + 6.0
 }
 
 /// An event in a line of the month: a dot, its name, and its time at the

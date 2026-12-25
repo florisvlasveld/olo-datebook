@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use datebook_core::{
     Book, CalId,
     account::Account,
-    days::{Happening, Pick, between, parse_key, unanswered},
+    days::{Happening, Pick, between, neighbour, parse_key, unanswered},
     find::find,
     remind,
     store::{CalendarRow, EventRow, News, Standing, Told, Words},
@@ -289,4 +289,53 @@ fn an_event_that_changes_stands_in_one_place() {
     }
     b.take(News { change: 3, events: rows(&[(ME, event("trip", "2027-01-18", "2027-01-19", json!({ "recurrence": ["RRULE:FREQ=DAILY;COUNT=2"] })))]), ..News::default() }, accounts());
     assert_eq!(starts(&b, "2026-12-01T00:00", "2027-03-01T00:00"), ["01-18 00:00", "01-19 00:00"]);
+}
+
+/// From one time of a repeating event to the next and back, past a day that
+/// was cancelled or declined, and to one that was moved.
+#[test]
+fn from_one_day_of_a_series_to_the_next() {
+    let day = |id: &str, was: &str, more: Value| {
+        let mut e = event(id, "2027-01-20T09:00:00+01:00", "2027-01-20T10:00:00+01:00", json!({ "recurringEventId": "weekly", "originalStartTime": { "dateTime": was } }));
+        for (k, v) in more.as_object().unwrap() {
+            e[k] = v.clone();
+        }
+        e
+    };
+    let no = json!({ "attendees": [{ "email": ME, "self": true, "responseStatus": "declined" }] });
+    let b = book(&[
+        (ME, event("weekly", "2027-01-06T09:00:00+01:00", "2027-01-06T10:00:00+01:00", json!({ "recurrence": ["RRULE:FREQ=WEEKLY;COUNT=6"] }))),
+        (ME, day("weekly_2", "2027-01-13T09:00:00+01:00", json!({ "status": "cancelled" }))),
+        // (Moved past the one after it.)
+        (ME, day("weekly_3", "2027-01-20T09:00:00+01:00", json!({ "start": { "dateTime": "2027-01-28T15:00:00+01:00" }, "end": { "dateTime": "2027-01-28T16:00:00+01:00" } }))),
+        (ME, day("weekly_5", "2027-02-03T09:00:00+01:00", json!({ "start": { "dateTime": "2027-02-03T09:00:00+01:00" }, "end": { "dateTime": "2027-02-03T10:00:00+01:00" }, "attendees": no["attendees"] }))),
+        (ME, event("once", "2027-01-06T09:00:00+01:00", "2027-01-06T10:00:00+01:00", json!({}))),
+        (ME, event("leap", "2024-02-29", "2024-03-01", json!({ "recurrence": ["RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29"] }))),
+        // (Asked for two days of someone's series, not for all of it.)
+        (WORK, event("theirs_1", "2027-01-05T09:00:00+01:00", "2027-01-05T10:00:00+01:00", json!({ "recurringEventId": "theirs", "originalStartTime": { "dateTime": "2027-01-05T09:00:00+01:00" } }))),
+        (WORK, event("theirs_9", "2027-06-05T09:00:00+02:00", "2027-06-05T10:00:00+02:00", json!({ "recurringEventId": "theirs", "originalStartTime": { "dateTime": "2027-06-05T09:00:00+02:00" } }))),
+    ]);
+    let on = |from: &str, id: &str| {
+        let day = at(&format!("{from}T00:00"));
+        let to = day.checked_add(jiff::ToSpan::days(1)).unwrap();
+        between(&b, &day, &to, &Pick { calendar: &|_| true, declined: true }).into_iter().find(|h| h.event.id.starts_with(id)).unwrap()
+    };
+    let walk = |from: &str, id: &str, after: bool, declined: bool| {
+        let mut out = Vec::new();
+        let mut h = on(from, id);
+        while let Some(next) = neighbour(&b, &h, after, declined) {
+            out.push(next.start.strftime("%y-%m-%d %H").to_string());
+            h = next;
+            if out.len() == 9 {
+                break;
+            }
+        }
+        out
+    };
+    assert_eq!(walk("2027-01-06", "weekly", true, false), ["27-01-27 09", "27-01-28 15", "27-02-10 09"]);
+    assert_eq!(walk("2027-01-06", "weekly", true, true), ["27-01-27 09", "27-01-28 15", "27-02-03 09", "27-02-10 09"]);
+    assert_eq!(walk("2027-02-10", "weekly", false, false), ["27-01-28 15", "27-01-27 09", "27-01-06 09"]);
+    assert_eq!(walk("2027-01-06", "once", true, true), [""; 0]);
+    assert_eq!(walk("2024-02-29", "leap", true, true)[..2], ["28-02-29 00", "32-02-29 00"]);
+    assert_eq!(walk("2027-01-05", "theirs", true, true), ["27-06-05 09"]);
 }

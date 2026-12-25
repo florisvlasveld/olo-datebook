@@ -610,8 +610,8 @@ mod tests {
     /// What begins with a capital and isn't for a person: roles in the
     /// window's tree, names on the bus, and names that are the same in every
     /// language.
-    const NO_WORDS: [&str; 25] = [
-        "ListItem", "Dialog", "Heading", "Button", "Label", "Cell", "CheckBox", "Tab", "Sidebar", "Datebook", "Tickbox", "Google Meet", "Etc/", "SystemV/", "Brazil/", "Canada/", "Chile/", "Mexico/",
+    const NO_WORDS: [&str; 26] = [
+        "ListItem", "Dialog", "Heading", "Button", "PopUpButton", "Label", "Cell", "CheckBox", "Tab", "Sidebar", "Datebook", "Tickbox", "Google Meet", "Etc/", "SystemV/", "Brazil/", "Canada/", "Chile/", "Mexico/",
         "About Datebook", "Keyboard Shortcuts…", "Tickbox's copy: {why}", "Activated", "NameOwnerChanged", "Register", "Response",
     ];
 
@@ -633,8 +633,8 @@ mod tests {
                 plain.extend(handed(&code, call, before).into_iter().map(|(s, _)| s));
             }
             // (The figure may be a sum with commas in it. What is wanted is
-            // the second string after it.)
-            for (i, _) in code.match_indices("count(").filter(|(i, _)| code[..*i].ends_with([' ', '(', '\n', ':', '|', '!', '&']) && !code[..*i].ends_with("fn ")) {
+            // the second string after it. Olo's `style::count` draws one.)
+            for (i, _) in code.match_indices("count(").filter(|(i, _)| code[..*i].ends_with([' ', '(', '\n', ':', '|', '!', '&']) && !["fn ", "style::"].iter().any(|s| code[..*i].ends_with(s))) {
                 let next = |from: usize| code[from..].find('"').and_then(|n| literal(&code, from + n));
                 let one = next(i);
                 ones.extend(one.clone().map(|o| o.0));

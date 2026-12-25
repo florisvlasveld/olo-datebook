@@ -21,6 +21,9 @@ desk = importlib.util.module_from_spec(importlib.util.spec_from_loader("desk", l
 loader.exec_module(desk)
 ENTER, ESC, DOWN, UP, LEFT, RIGHT, CTRL, SHIFT, ALT, META = 28, 1, 108, 103, 105, 106, 29, 42, 56, 125
 T_, J, K, D, W, M, E, SLASH, ONE = 20, 36, 37, 32, 17, 50, 18, 53, 2
+OPENS, CLOSES, BACK, MINUS, PLUS, ZERO = 26, 27, 14, 12, 13, 11
+# The keys of the letters for more than one at once.
+KEYS = {c: n + k for n, row in ((16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxcvbnm,./")) for k, c in enumerate(row)}
 # (The service is off in the other tests.)
 RINGS = ("--set", '{"background": true}')
 PRIVATE, STUDIO = "sam@example.com", "sam@harbour.example"
@@ -1123,6 +1126,116 @@ def without_the_sidebar_a_search_leaves_the_days():
 
 
 @test
+def one_day_keeps_its_hours_free_of_the_card():
+    """It has a panel of its own there, also when the pointer goes from one
+    event to the next, and a second click is still the event's."""
+    t = yield T("panel", now=clock("13:52"), motion=0)
+    t.app()
+    t.do("view:day")
+    card = lambda name="": t.node("Dialog", name)
+    end = lambda n: n["x"] + n["width"]
+    whole = t.still("the dentist", lambda: t.slab("Dentist"))
+    t.do("next-meeting")
+    c = t.still("the card", lambda: card("Design review"))
+    n = t.still("the dentist", lambda: t.slab("Dentist"))
+    assert end(n) <= c["x"] < end(whole), (whole, n, c)
+    # The panel stays while the button is down on another event.
+    w = t.d.window("Datebook")
+    at = next(v for v in json.loads(t.ts("ipc", json.dumps({"type": "list_windows"})))["windows"] if v["id"] == w["id"])["content"]
+    x, y = at["x"] + n["x"] + n["width"] / 2, at["y"] + n["y"] + n["height"] - 8
+    t.ts("down", x, y)
+    t.wait("it chosen", lambda: t.slab("Dentist").get("selected"))
+    assert t.slab("Dentist")["width"] == n["width"] and card("Design review")
+    t.ts("up", x, y)
+    assert t.still("its card", lambda: card("Dentist"))["x"] == c["x"]
+    t.key(ESC)
+    t.wait("the whole day", lambda: not card() and t.slab("Dentist")["width"] == whole["width"])
+    # The card comes under the pointer. A second click opens the title, and
+    # presses nothing on the card.
+    x = at["x"] + c["x"] + 80
+    twice = json.dumps({"type": "synthetic", "events": [{"type": "button", "button": 0x110, "pressed": on} for on in (True, False)]})
+    for _ in range(8):
+        t.ts("move", x, y)
+        began = time.monotonic()
+        t.ts("ipc", twice)
+        t.wait("its card", lambda: card("Dentist"))
+        t.ts("ipc", twice)
+        # (On a busy computer it may have come too late to be a second one.)
+        if time.monotonic() - began < 0.35:
+            break
+        t.do("close-card")
+        t.wait("no card", lambda: not card())
+        time.sleep(0.5)
+    else:
+        raise AssertionError("two clicks took too long each time")
+    t.wait("the title's field", lambda: t.node("TextInput", "Title"))
+    t.key(ESC)
+    t.key(ESC)
+    t.wait("no card", lambda: not card())
+    # Without the agenda beside it there is a list, and the card takes its
+    # place.
+    t.do("sidebar")
+    twice = lambda: sorted((n for n in t.nodes() if n["role"] == "ListItem" and n["name"] == "Dentist"), key=lambda n: n["x"])
+    day, row = t.wait("it in the hours and in the list", lambda: (r := twice()) and len(r) == 2 and r)
+    t.click(t.still("the row", lambda: (r := twice()) and len(r) == 2 and r[1]))
+    c = t.still("the card", lambda: card("Dentist"))
+    assert len(twice()) == 1 and twice()[0]["width"] == day["width"] and end(day) <= c["x"] <= row["x"], (day, row, c)
+    t.press("Button", "Close")
+    t.wait("the list", lambda: len(twice()) == 2)
+
+
+@test
+def without_the_agenda_the_header_counts_the_invitations():
+    t = yield T("counted")
+    two_more_ask(t)
+    t.app()
+    count = lambda n: lambda: next((b for b in t.nodes() if b["role"] == "Button" and b["name"] == f"{n} invitations to answer"), None)
+    assert t.still("it in the agenda", count(3))["x"] < 200
+    t.do("tab:calendars")
+    t.wait("it in the header", lambda: (n := count(3)()) and n["x"] > 400)
+    t.do("sidebar")
+    listed = lambda: t.node("ListItem", "Coffee with Eva")
+    n = t.still("it in the header", lambda: (n := count(3)()) and n["x"] > 400 and n)
+    assert not listed()
+    t.click(n)
+    t.wait("the list", listed)
+    t.press("Button", "3 invitations to answer")
+    t.wait("no list", lambda: not listed())
+    t.do("answer:yes:" + t.key_of("Quotes for the printer"))
+    t.wait("one less", count(2))
+
+
+@test
+def what_is_typed_at_once_is_for_the_field_that_opens():
+    """On a busy computer the first letter came before the field had the
+    keyboard, and went to the days: k went back a day, m was the month."""
+    t = yield T("letters-early", motion=0)
+    t.app()
+    at_once = lambda *events: t.ts("ipc", json.dumps({"type": "synthetic", "events": [{"type": kind, **dict([(kind, code)]), "pressed": on} for kind, code in events for on in (True, False)]}))
+    keys = lambda word: [("key", KEYS[c]) for c in word]
+    t.sees("January 2027")
+    # The field of a search comes with its list.
+    at_once(*keys("/mona"))
+    t.wait("all of it", lambda: (t.node("TextInput", "Find") or {}).get("value") == "mona")
+    assert t.slab("Noor’s party"), "still the week"
+    t.key(ESC)
+    t.key(ESC)
+    t.wait("no list", lambda: not t.node("TextInput", "Find"))
+    # And that of a guest with a click.
+    t.do("new-at:2027-01-14T09:00+60")
+    t.type("Budget")
+    t.do("find-time")
+    n = t.still("the button", lambda: t.node("Button", "Add someone"))
+    w = t.d.window("Datebook")
+    c = next(v for v in json.loads(t.ts("ipc", json.dumps({"type": "list_windows"})))["windows"] if v["id"] == w["id"])["content"]
+    t.ts("move", c["x"] + n["x"] + 60, c["y"] + n["y"] + n["height"] / 2)
+    day = t.wait("the day", lambda: t.node("Heading", "January"))["name"]
+    at_once(("button", 0x110), *keys("karim"))
+    t.sees("Invite Karim Aziz")
+    assert t.node("Heading", "January")["name"] == day
+
+
+@test
 def in_half_a_screen_the_list_has_the_field():
     """The header has no room for it: that keeps the button, and the meeting
     with Join."""
@@ -1142,6 +1255,15 @@ def in_half_a_screen_the_list_has_the_field():
     # The last words come back, to go on with or to type over.
     t.do("find")
     t.wait("the same again", lambda: len(both()) == 2 and t.node("TextInput", "Find").get("value") == "bergen")
+
+
+@test
+def join_comes_before_the_number_of_the_week():
+    """Where there is no room for both, nor for the meeting's name."""
+    t = yield T("joins", now=clock("13:52"), size="1700x1600")
+    t.app()
+    t.wait("Join", lambda: t.node("Button", "Join"))
+    assert not t.node("Button", "Design review in"), t.text()
 
 
 @test
@@ -1255,7 +1377,7 @@ def the_keys_for_a_new_event_work_everywhere():
     ours, desktops = shutil.which("olo-portal"), Path("/usr/libexec/xdg-desktop-portal")
     if not ours or not desktops.exists():
         raise NotHere("this computer has no olo-portal or xdg-desktop-portal")
-    t = yield T("keys", "--set", json.dumps({"background": True}))
+    t = yield T("keys-too", "--set", json.dumps({"background": True}))
     portals = t.d.dir / "portals"
     portals.mkdir()
     (portals / "olo.portal").write_text("[portal]\nDBusName=org.freedesktop.impl.portal.desktop.olo\nInterfaces=org.freedesktop.impl.portal.GlobalShortcuts;\n")
@@ -1274,8 +1396,8 @@ def the_keys_for_a_new_event_work_everywhere():
 
     def answer(key):
         w = t.wait("the desktop's question", asks)
-        t.ts("ipc", json.dumps({"type": "activate", "id": w["id"]}))
-        t.wait("it in front", lambda: (asks() or {}).get("focused"))
+        # (Asked for before it has its place, a window stays where it is.)
+        t.wait("it in front", lambda: (t.ts("ipc", json.dumps({"type": "activate", "id": w["id"]})), asks() or {})[1].get("focused"))
         t.key(key)
         t.wait("the question gone", lambda: not asks())
 
@@ -2110,6 +2232,196 @@ def an_invitation_is_told_of_and_answered():
     t.answer("Yes")
     t.wait("the answer", lambda: any(m == "PATCH" and "tasting" in p and "sendUpdates=all" in q for m, p, q, _ in t.changes()), 30)
     t.wait("no more of it", lambda: not any(n["shown"] for n in t.noted()["notifications"]))
+
+
+def day_of(a, b):
+    """Whole days, from the first to the one after the last."""
+    return {"start": {"date": f"2027-01-{a}"}, "end": {"date": f"2027-01-{b}"}}
+
+
+@test
+def signs_say_who_comes_and_what_is_private():
+    """A meeting of one's own says whether its guests have answered. One that
+    another holds says nothing about them."""
+    t = yield T("signs", now=clock("13:52"))
+    guest = lambda name, r: {"email": f"{name.lower()}@harbour.example", "displayName": name, "responseStatus": r}
+    def meets(name, *guests, by=STUDIO, day="14T17:00", till="14T18:00", **more):
+        me = {"email": STUDIO, "self": True, "responseStatus": "accepted"}
+        host = {"email": by, "displayName": "Host"} | ({"self": True} if by == STUDIO else {})
+        t.put(STUDIO, STUDIO, id=name.lower(), summary=name, organizer=host, attendees=[me, *guests], start=at(day[3:], day[:2]), end=at(till[3:], till[:2]), **more)
+    meets("Fair", guest("Mona", "accepted"), guest("Joost", "needsAction"))
+    meets("Quay", guest("Mona", "accepted"), guest("Joost", "declined"), day="15T16:00", till="15T17:00")
+    meets("Pier", guest("Mona", "tentative"), by="eva@harbour.example", day="12T17:00", till="12T18:00")
+    meets("Dock", guest("Mona", "declined"), day="15T18:00", till="15T19:00", visibility="private")
+    t.app()
+    says = lambda name: (t.wait(name, lambda: t.slab(name)).get("value") or "")
+    waits, all, none = "Not every guest has said yes or no", "Every guest has answered", "No guest is coming"
+    assert waits in says("Fair") and all in says("Quay") and none in says("Dock"), (says("Fair"), says("Quay"), says("Dock"))
+    assert not any(x in says("Pier") for x in (waits, all, none)), says("Pier")
+    assert "Private" in says("Dock") and "Private" not in says("Quay"), says("Dock")
+    assert "Private" in says("Call Dad"), says("Call Dad")
+    # The sign is drawn in the corner, and changes with the answer.
+    def corner(name):
+        n = t.still(name, lambda: t.slab(name))
+        return [t.colour(n["x"] + n["width"] - 6 - x, n["y"] + n["height"] - 11 + y) for x in range(0, 14, 2) for y in range(-5, 6, 2)]
+    ground = lambda dots: max(set(dots), key=dots.count)
+    first = corner("Fair")
+    assert any(sum(abs(a - b) for a, b in zip(d, ground(first))) > 90 for d in first), first
+    meets("Fair", guest("Mona", "accepted"), guest("Joost", "accepted"))
+    t.sync()
+    t.wait("the answer", lambda: all in says("Fair"))
+    # Nobody was asked yet for one that is still being made.
+    t.do("new-at:2027-01-14T12:00+60")
+    t.do("invite:mona@harbour.example")
+    t.sees("Mona Visser")
+    assert waits not in says("New Event"), says("New Event")
+
+
+@test
+def days_that_are_whole_are_labels_in_the_agenda():
+    """They stand beside each other, each as wide as its title, and each can
+    be opened. A long one has the row, and no more."""
+    t = yield T("labels", now=clock("13:52"))
+    for n, name in enumerate(("Fair", "Quay", "Notice", "Submit the declaration of the turnover tax to the office")):
+        t.put(STUDIO, STUDIO, id=f"whole{n}", summary=name, **day_of(14, 15))
+    t.app()
+    side = lambda name: next((n for n in t.nodes() if n["role"] == "ListItem" and n["x"] < 200 and n["name"] == name), None)
+    fair, quay, notice, long = (t.still(name, lambda: side(name)) for name in ("Fair", "Quay", "Notice", "Submit the declaration of the turnover tax to the office"))
+    stand_up = t.still("the row under them", lambda: max((n for n in t.nodes() if n["role"] == "ListItem" and n["x"] < 200 and n["name"] == "Stand-up"), key=lambda n: n["y"], default=None))
+    assert len({n["y"] for n in (fair, quay, notice, long)}) < 4, (fair, quay, notice, long)
+    assert all(n["width"] < 90 for n in (fair, quay, notice)) and 150 < long["width"] <= stand_up["width"], (fair, quay, notice, long)
+    every = sorted((fair, quay, notice, long), key=lambda n: (n["y"], n["x"]))
+    assert all(a["y"] + a["height"] <= b["y"] or a["x"] + a["width"] <= b["x"] for a, b in zip(every, every[1:])), every
+    for n, name in ((quay, "Quay"), (notice, "Notice")):
+        t.click(n)
+        t.wait(f"the card of {name}", lambda: (lambda c: c and c["name"] == name)(t.node("Heading", name)) or (t.node("Dialog", name)))
+        assert side(name)["selected"], side(name)
+
+
+@test
+def from_one_of_a_series_to_the_next():
+    """With the arrows in its card, and with the keys. Where there is none,
+    the arrow rests and the menu says so."""
+    t = yield T("series", now=clock("13:52"))
+    t.put(STUDIO, STUDIO, id="course", summary="Course", recurrence=["RRULE:FREQ=WEEKLY;COUNT=3"], start=at("16:00", "15"), end=at("17:00", "15"))
+    t.app()
+    assert not t.node("Button", "Next Occurrence")
+    t.do("event:" + t.key_of("Course", "15"))
+    t.sees("Friday, 15 January, 16:00 to 17:00")
+    arrow = lambda name: t.still(name, lambda: t.node("Button", name))
+    assert not arrow("Previous Occurrence")["enabled"] and arrow("Next Occurrence")["enabled"]
+    t.press("Button", "Next Occurrence")
+    t.sees("Friday, 22 January, 16:00 to 17:00")
+    assert arrow("Previous Occurrence")["enabled"] and arrow("Next Occurrence")["enabled"]
+    t.key(META, SHIFT, CLOSES)
+    t.sees("Friday, 29 January, 16:00 to 17:00")
+    assert arrow("Previous Occurrence")["enabled"] and not arrow("Next Occurrence")["enabled"]
+    t.do("occurrence:next")
+    t.sees("Friday, 29 January, 16:00 to 17:00")
+    t.key(META, SHIFT, OPENS)
+    t.sees("Friday, 22 January, 16:00 to 17:00")
+    # Without a card it is chosen, and no card opens.
+    t.do("close-card")
+    t.wait("no card", lambda: not t.node("Button", "Next Occurrence"))
+    t.do("occurrence:back")
+    t.wait("the week before", lambda: (t.slab("Course", "15 January") or {}).get("selected"))
+    assert not t.node("Button", "Next Occurrence")
+    # One that doesn't repeat has no arrows.
+    t.do("event:" + t.key_of("Noor’s party", "16"))
+    t.wait("its card", lambda: t.node("Button", "Close"))
+    assert not t.node("Button", "Next Occurrence")
+    assert not t.do("occurrence:next", ok=False).get("ok")
+    assert not t.changes(), t.changes()
+
+
+@test
+def the_keys_in_the_menus_arrive():
+    """Olo changes some keys on their way to an app that isn't its own: ⌘
+    with an arrow never comes."""
+    t = yield T("chords", now=clock("13:52"))
+    t.app()
+    t.sees("Design review")
+    t.key(META, CLOSES)
+    t.wait("the next week", lambda: t.slab("Rowing", "23 January"))
+    t.key(META, OPENS)
+    t.wait("this week", lambda: t.slab("Rowing", "16 January"))
+    t.key(META, OPENS)
+    t.wait("the week before", lambda: t.slab("Rowing", "9 January"))
+    t.key(META, T_)
+    t.wait("today", lambda: t.slab("Rowing", "16 January"))
+    for n, name in ((0, "Day"), (3, "Year"), (2, "Month"), (1, "Week")):
+        t.key(META, ONE + n)
+        t.wait(name, lambda: next((s.get("selected") for s in t.nodes() if s["role"] == "Segment" and s["name"] == name), None))
+    high = lambda: t.wait("the week", lambda: t.slab("Rowing", "16 January"))["height"]
+    usual = t.still("the week", lambda: t.slab("Rowing", "16 January"))["height"]
+    t.key(META, PLUS)
+    t.wait("larger text", lambda: high() > usual)
+    t.key(META, MINUS)
+    t.wait("the usual size", lambda: high() == usual)
+    t.key(META, PLUS)
+    t.wait("larger text again", lambda: high() > usual)
+    t.key(META, ZERO)
+    t.wait("the usual size again", lambda: high() == usual)
+    # The sets: the two accounts after Everything.
+    t.key(META, ALT, ONE + 2)
+    t.wait("the studio's alone", lambda: not t.slab("Rowing") and t.slab("Print proofs"))
+    t.key(META, ALT, ONE + 1)
+    t.wait("the private ones alone", lambda: t.slab("Rowing") and not t.slab("Print proofs"))
+    t.key(META, ALT, ONE)
+    t.wait("every calendar", lambda: t.slab("Rowing") and t.slab("Print proofs"))
+    t.key(META, KEYS["f"])
+    t.wait("the field", lambda: (t.node("TextInput", "Find") or {}).get("focused"))
+    t.key(ESC)
+    t.wait("no search", lambda: not t.node("TextInput", "Find") or not t.node("TextInput", "Find").get("focused"))
+    # Delete is Backspace with ⌘, or without.
+    t.do("event:" + t.key_of("Call Dad", "14"))
+    t.wait("its card", lambda: t.node("Button", "Close"))
+    t.do("close-card")
+    t.key(META, BACK)
+    t.wait("it to go", lambda: not t.slab("Call Dad"))
+    t.do("undo")
+    t.wait("it back", lambda: t.slab("Call Dad"))
+
+
+@test
+def the_number_of_a_week_leads_to_it():
+    """In the small month, which has them at the left."""
+    t = yield T("numbers", now=clock("13:52"))
+    t.app()
+    weeks = lambda: [n for n in t.nodes() if n["role"] == "Button" and n["name"].startswith("Week ") and n["x"] < 40]
+    all = t.wait("the numbers", weeks)
+    assert [n["name"] for n in sorted(all, key=lambda n: n["y"])] == ["Week 53", "Week 1", "Week 2", "Week 3", "Week 4"], all
+    first = t.still("a day", lambda: next((n for n in t.nodes() if n["name"] == "Monday, 4 January"), None))
+    assert all[0]["x"] + all[0]["width"] <= first["x"] + 1, (all[0], first)
+    t.press("Button", "Week 4")
+    t.wait("that week", lambda: t.slab("Rowing", "30 January"))
+    # A day still leads to the day itself.
+    t.press("Button", "Friday, 8 January")
+    t.wait("the week with it", lambda: t.slab("Stand-up", "8 January"))
+
+
+@test
+def the_header_has_the_set_while_the_sidebar_is_hidden():
+    """A click on it opens the menu with all of them."""
+    t = yield T("shown", now=clock("16:20"))
+    t.app()
+    shown = lambda: t.node("PopUpButton", "Calendars shown")
+    t.sees("January 2027")
+    assert not shown()
+    t.do("sidebar")
+    n = t.still("the set", shown)
+    assert "Everything" in n["name"], n
+    t.do("set:account:" + STUDIO)
+    t.wait("the other set", lambda: STUDIO in (shown() or {}).get("name", ""))
+    t.wait("no rowing", lambda: not t.slab("Rowing"))
+    t.click(t.still("the set", shown))
+    all = t.wait("the menu", t.menu)
+    assert all[0] == "Everything" and "New Set…" in all, all
+    t.key(DOWN)
+    t.key(ENTER)
+    t.wait("every calendar", lambda: t.slab("Rowing") and "Everything" in shown()["name"])
+    t.do("sidebar")
+    t.wait("it to go", lambda: not shown())
 
 
 class NotHere(Exception):

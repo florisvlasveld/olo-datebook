@@ -138,7 +138,7 @@ fn private(w: &Week) -> Account {
     let main = vec![
         w.event(1, 12.3, 13.3, "Lunch with Eva", at("Café Noord")),
         w.event(2, 14.3, 15.3, "Dentist", at("Kade 12")),
-        w.event(3, 20.0, 21.0, "Call Dad", json!({})),
+        w.event(3, 20.0, 21.0, "Call Dad", json!({ "visibility": "private" })),
         // (Also in the studio's calendar.)
         w.event(4, 12.3, 13.3, "Team lunch", json!({ "location": "Canteen", "iCalUID": "teamlunch@google.com", "organizer": { "email": "mona@harbour.example", "displayName": "Mona Visser" }, "attendees": [me(PRIVATE, "accepted")] })),
         w.event(-3, 20.0, 22.3, "Film with Eva", json!({})),
@@ -230,7 +230,7 @@ fn studio(w: &Week) -> Account {
         ),
         w.days(0, 2, "Joost away", json!({ "transparency": "transparent" })),
         w.event(4, 12.3, 13.3, "Team lunch", json!({ "location": "Canteen", "iCalUID": "teamlunch@google.com" })),
-        w.event(4, 17.0, 18.0, "Drinks", at("Office")),
+        w.event(4, 17.0, 18.0, "Drinks", with(at("Office"), json!({ "attendees": [guest("Mona Visser", "mona@harbour.example", "accepted"), guest("Joost Bakker", "joost@harbour.example", "needsAction")] }))),
         w.event(-6, 13.0, 14.0, "New year lunch", at("Canteen")),
         w.days(9, 3, "Studio move", json!({})),
     ];

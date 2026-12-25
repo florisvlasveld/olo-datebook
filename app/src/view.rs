@@ -15,7 +15,7 @@ use olo_kit::{
 };
 
 use crate::{
-    card, draw,
+    card, drag, draw,
     hub::hub,
     marks::{self, Mark},
     month, plan, say, side,
@@ -64,7 +64,12 @@ pub fn tool(id: impl Into<SharedString>, name: impl Into<SharedString>, k: Mark,
         if s.focused {
             style::frame_rect(g, b, style::c(p.control_highlight));
         }
-        marks::mark(g, k, b.center(), if s.hovered { style::c(p.panel_text) } else { style::secondary_text(&p) });
+        let ink = match () {
+            () if !s.enabled => style::disabled_text(&p),
+            () if s.hovered => style::c(p.panel_text),
+            () => style::secondary_text(&p),
+        };
+        marks::mark(g, k, b.center(), ink);
     })
     .look(k)
     .focusable()
@@ -207,9 +212,100 @@ pub fn found_width(v: &Main, wide: f32) -> f32 {
 /// it has a button, and the field is with what was found.
 pub fn has_field(v: &Main, wide: f32) -> bool {
     let list = found_width(v, wide);
-    let others = 48.0 + button_width(&w("Today"), true) + 2.0 * m::TIGHT + segmented_width(&kinds()) + m::WINDOW_INSET + m::STACK;
+    let others = 48.0 + button_width(&w("Today"), true) + 2.0 * m::TIGHT + segmented_width(&kinds()) + m::WINDOW_INSET + m::STACK + asked_width(v);
     // (The month and a meeting that begins now, with Join, go first.)
     list > 0.0 && wide - list - others - m::WINDOW_INSET >= sized().wide(NAMED)
+}
+
+/// How many invitations the header tells of. 0 as well when the agenda
+/// beside it does.
+fn asked(v: &Main) -> usize {
+    let agenda = v.shape == Shape::Strip || v.beside(v.wide) && !v.settings.calendars;
+    if agenda { 0 } else { v.side.asks.len() }
+}
+
+fn asked_wide(n: usize) -> f32 {
+    (style::count_width(&n.to_string()) + 8.0).max(24.0)
+}
+
+/// What that count takes in the header, with the space before it.
+fn asked_width(v: &Main) -> f32 {
+    let n = asked(v);
+    if n == 0 { 0.0 } else { asked_wide(n) + m::STACK }
+}
+
+/// The line that every word of the header stands on, whatever its size: that
+/// of the words on its buttons.
+pub fn line(g: &olo_kit::Painter, b: olo_kit::Bounds<olo_kit::Pixels>) -> olo_kit::Pixels {
+    style::baseline_at(g, b.center().y, style::PLAIN_SIZE)
+}
+
+/// The set of calendars in use, for the header while the sidebar is hidden.
+/// None: there is one set, so it says nothing.
+fn set_shown(v: &Main) -> Option<(String, bool)> {
+    let shows = !v.beside(v.wide) && v.shape != Shape::Strip && v.plan.is_none() && v.sets.all(&v.book).len() > 1;
+    shows.then(|| (v.set_name(&v.sets.now), v.sets.now == datebook_core::sets::ALL))
+}
+
+/// Between the month's name, or the week's number, and the set.
+const SET: f32 = 12.0;
+
+/// What the set takes in the header, with the space before it: at most, and
+/// with its name cut as short as it may be.
+fn set_width(name: &str) -> (f32, f32) {
+    let wide = style::text_width_app(name, sized().plain(), &marks::plain()).ceil();
+    let around = 16.0 + SET;
+    (wide.min(sized().wide(140.0)) + around, wide.min(sized().wide(48.0)) + around)
+}
+
+/// That set: a click opens the menu with all of them.
+fn set_button(name: String, wide: f32, cx: &mut Cx<Main>) -> Element {
+    let points = sized().plain();
+    let said = name.clone();
+    let button = control("set-shown", wide - SET, m::SMALL_BUTTON_HEIGHT, move |g, b, s: ControlState| {
+        let p = theme::palette();
+        let ink = if s.hovered || s.focused { style::c(p.panel_text) } else { style::secondary_text(&p) };
+        let base = line(g, b);
+        let at = style::label_on_baseline_fit(g, b.left(), base, style::Align::Left, said.clone(), points, marks::plain(), ink, b.size.width - px(15.0));
+        marks::mark_of(g, Mark::Down, point(at.right() + px(9.0), base - px(points * style::CAP_HEIGHT / 2.0)), 9.0, ink);
+    })
+    .look((name.clone(), points.to_bits()))
+    .focusable()
+    .agent("PopUpButton", say!("{}, {}", w("Calendars shown"), name), None)
+    .on_click(cx.listener(|v: &mut Main, e: &ClickEvent, cx| {
+        let menu = v.sets_menu();
+        v.menu_at(menu, e.position(), cx);
+    }));
+    div().ml(px(SET)).flex_shrink_0().child(button).into_element()
+}
+
+/// The count of invitations to answer. It opens their list, and closes it.
+fn asked_button(v: &Main, cx: &mut Cx<Main>) -> Option<Element> {
+    let n = Some(asked(v)).filter(|n| *n > 0)?;
+    let open = v.found.as_ref().is_some_and(|f| f.asks);
+    let said = crate::asks::said(n);
+    let button = control("asked", asked_wide(n), 24.0, move |g, b, s: ControlState| {
+        let p = theme::palette();
+        let b = style::snap(g, b);
+        if s.pressed || open {
+            style::fill_rect(g, b, style::shade(&p, p.panel_background, 0.9));
+            style::sunken(g, b, &p, false);
+        } else if s.hovered {
+            style::raised(g, b, &p);
+        }
+        if s.focused {
+            style::frame_rect(g, b, style::c(p.control_highlight));
+        }
+        let (figures, fill) = (n.to_string(), p.control_highlight);
+        let x = b.center().x - px(style::count_width(&figures) / 2.0);
+        style::count(g, x, b.center().y, &figures, style::c(fill), style::ink_on(fill), (b.top(), b.bottom()));
+    })
+    .look((n, open))
+    .focusable()
+    .agent("Button", said.clone(), Some(open))
+    .tip(said)
+    .on_click(does(cx, if open { "stop-finding" } else { "asked" }));
+    Some(div().ml(px(m::STACK)).flex_shrink_0().child(button).into_element())
 }
 
 /// The field of the header and of the list under it.
@@ -239,7 +335,7 @@ fn header(v: &mut Main, wide: f32, low: Option<&Foot>, cx: &mut Cx<Main>) -> Ele
     let today = button_width(&w("Today"), true);
     // What the controls take, from right to left.
     let field = if has_field(v, v.wide) { sized().wide(FIELD) } else { 0.0 };
-    let mut taken = field.max(24.0) + m::STACK + 48.0 + today + 2.0 * m::TIGHT;
+    let mut taken = field.max(24.0) + m::STACK + 48.0 + today + 2.0 * m::TIGHT + asked_width(v);
     let new = button_width(&w("New Event"), true);
     let has_new = wide >= 660.0;
     taken += m::STACK + if has_new { new } else { 24.0 };
@@ -257,9 +353,23 @@ fn header(v: &mut Main, wide: f32, low: Option<&Foot>, cx: &mut Cx<Main>) -> Ele
     let named = style::text_width_app(&name, points, &marks::bold()).ceil() + if strip { 22.0 } else { 0.0 };
     let quiet_w = if quiet.is_empty() { 0.0 } else { style::text_width_app(&quiet, sized().plain(), &marks::plain()).ceil() + 8.0 };
     let mut room = wide - 2.0 * m::WINDOW_INSET - taken - named - 2.0 * m::STACK;
-    // (The week's number gives way to the name of what begins now: Join
-    // without it doesn't say what one joins.)
+    // (In a narrow window Join comes before the count of invitations.)
+    let join = Next::of(v).filter(|_| v.next.as_ref().is_some_and(|i| i.h.event.video.is_some())).map_or(0.0, |n| n.around + 1.0);
+    let counts = join <= room || join > room + asked_width(v);
+    if !counts {
+        room += asked_width(v);
+    }
+    // (The week's number gives way to the name of what begins now, as Join
+    // without it doesn't say what one joins, and otherwise to Join alone.)
     let next = Next::of(v).map_or(0.0, |n| n.around + n.name.min(120.0));
+    let next = if next > room { join } else { next };
+    // (So does a set, and one with every calendar in it to all else.)
+    let set = set_shown(v).filter(|_| low.is_none()).and_then(|(name, all)| {
+        let (most, least) = set_width(&name);
+        let left = room - if all { Next::of(v).map_or(0.0, |n| n.around + n.text) + quiet_w } else { next };
+        (left >= if all { most } else { least }).then(|| (most.min(left).floor(), name))
+    });
+    room -= set.as_ref().map_or(0.0, |s| s.0);
     let gives_way = next <= room && next > room - quiet_w;
     let shows_quiet = quiet_w > 0.0 && (room >= quiet_w && !gives_way || low.is_some());
     if shows_quiet {
@@ -271,11 +381,11 @@ fn header(v: &mut Main, wide: f32, low: Option<&Foot>, cx: &mut Cx<Main>) -> Ele
     let paint = move |g: &mut olo_kit::Painter, b: olo_kit::Bounds<olo_kit::Pixels>| {
         let p = theme::palette();
         olo_kit::review::own_grid(g, b);
-        let base = style::baseline_at(g, b.center().y, points);
+        let base = line(g, b);
         let room = b.size.width - px(if strip { 22.0 } else { 0.0 });
         let at = style::label_on_baseline_fit(g, b.left(), base, style::Align::Left, said.clone(), points, marks::bold(), style::c(p.panel_text), room);
         if strip {
-            marks::mark(g, if open { Mark::Left } else { Mark::Down }, point(at.right() + px(12.0), marks::level(g, b.center().y, points)), style::secondary_text(&p));
+            marks::mark(g, if open { Mark::Left } else { Mark::Down }, point(at.right() + px(12.0), base - px(points * style::CAP_HEIGHT / 2.0)), style::secondary_text(&p));
         }
         if !extra.is_empty() {
             let x = at.right() + px(8.0);
@@ -292,6 +402,7 @@ fn header(v: &mut Main, wide: f32, low: Option<&Foot>, cx: &mut Cx<Main>) -> Ele
         canvas(paint).paint_key(style::key((&name, &quiet, shows_quiet, points.to_bits()))).w(px((named + if shows_quiet { quiet_w.min(room + quiet_w) } else { 0.0 }).min(most))).h_full().flex_shrink_0()
     };
     let mut row = div().relative().w_full().h(px(HEADER)).flex_shrink_0().px(px(m::WINDOW_INSET)).flex().flex_row().items_center().child(title);
+    row = row.children(set.map(|(wide, name)| set_button(name, wide, cx)));
     row = row.child(div().flex_1().min_w_0().h_full().flex().flex_row().items_center().justify_end().children(meeting(v, room, cx)));
     row = row
         .child(tool("back", w("Back"), Mark::Left, does(cx, "back")))
@@ -302,6 +413,7 @@ fn header(v: &mut Main, wide: f32, low: Option<&Foot>, cx: &mut Cx<Main>) -> Ele
         let choose = cx.listener(|v: &mut Main, n: &usize, cx| v.command_later(format!("view:{}", Kind::ALL[(*n).min(3)].word()), cx));
         row = row.child(div().ml(px(m::WINDOW_INSET)).child(SegmentedControl::new("view", kinds, kind).width(seg).on_choose(choose)));
     }
+    row = row.children(if counts { asked_button(v, cx) } else { None });
     let find = if field > 0.0 { search(v, field, cx) } else { tool("find", w("Find"), Mark::Find, does(cx, "find")).into_element() };
     row = row.child(div().ml(px(m::STACK)).flex_shrink_0().child(find));
     let may = v.new_calendar(None).is_some();
@@ -331,7 +443,7 @@ impl Next {
         let join = if h.event.video.is_some() { button_width(&w("Join"), true) + m::STACK } else { 0.0 };
         let soon = wide(&words::soon(&h.start, &v.now)).max(wide(&words::soon(&h.start, &datebook_core::clock::now()))) + 2.0;
         let (name, most) = (17.0 + wide(&words::title(&h.event)) + 2.0, sized().wide(260.0));
-        Some(Next { name: name.min(most), text: (name + 3.0 + soon).min(most), around: join + m::WINDOW_INSET + m::STACK })
+        Some(Next { name: name.min(most), text: (name + 3.0 + soon).min(most), around: join + m::WINDOW_INSET })
     }
 }
 
@@ -365,9 +477,7 @@ fn meeting(v: &Main, room: f32, cx: &mut Cx<Main>) -> Option<Element> {
             let said = words::soon(&start, &now);
             let tail = if timed { style::text_width_app(&said, points, &marks::plain()).ceil() + 5.0 } else { 0.0 };
             let x = b.left() + px(17.0);
-            // (On the line of the word on the button beside it, whatever the
-            // text's size is.)
-            let on = style::baseline_at(g, cy, style::PLAIN_SIZE);
+            let on = line(g, b);
             let at = style::label_on_baseline_fit(g, x, on, style::Align::Left, title.clone(), points, marks::plain(), style::c(p.panel_text), b.right() - x - px(tail));
             if s.hovered || s.focused {
                 style::hline(g, at.left(), at.right(), at.bottom(), style::c(p.panel_text));
@@ -415,7 +525,9 @@ fn main_part(v: &mut Main, wide: f32, cx: &mut Cx<Main>) -> Element {
                 return hours.size_full().into_element();
             }
             let edge = canvas(|g, b| style::vline(g, b.left(), b.top(), b.bottom(), marks::line(&theme::palette()))).paint_key(11).absolute().inset_0();
-            let beside = div().relative().w(px(list)).flex_shrink_0().h_full().bg(style::c(p.document_background)).child(side::day_list(v, p.document_background, cx)).child(edge);
+            // (The card stands there itself, over the whole of it.)
+            let day = (!v.docked()).then(|| side::day_list(v, list, p.document_background, cx));
+            let beside = div().relative().w(px(list)).flex_shrink_0().h_full().bg(style::c(p.document_background)).children(day).child(edge);
             div().size_full().flex().flex_row().child(hours).child(beside).into_element()
         }
     }
@@ -492,7 +604,7 @@ pub fn body(v: &mut Main, cx: &mut Cx<Main>) -> Element {
                 );
             }
             if v.card.is_some() && v.plan.is_none() {
-                all = all.child(card::view(v, wide, high, cx));
+                all = all.child(card::view(v, wide, high, cx)).children(drag::cover(v, cx));
             }
             all.into_element()
         }

@@ -1296,3 +1296,24 @@ Length
 
 {0} to {1}
 {0} - {1}
+
+Every guest has answered
+Все гости ответили
+
+No guest is coming
+Никто из гостей не придёт
+
+Not every guest has said yes or no
+Не все гости ответили «да» или «нет»
+
+Previous Occurrence
+Предыдущий повтор
+
+Next Occurrence
+Следующий повтор
+
+This is the last one.
+Это последний повтор.
+
+This is the first one.
+Это первый повтор.

@@ -154,6 +154,11 @@ impl Events {
         one
     }
 
+    /// The changed days of a series.
+    pub fn days_of(&self, series: &Id) -> impl Iterator<Item = &Arc<Event>> {
+        self.days.get(series).into_iter().flatten().filter_map(|id| self.all.get(id))
+    }
+
     /// The blocks with this number.
     pub fn blocks(&self, n: u64) -> impl Iterator<Item = &Id> {
         self.blocks.get(&n).into_iter().flatten()

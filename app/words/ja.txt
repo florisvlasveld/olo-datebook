@@ -1220,3 +1220,24 @@ Length
 
 {0} to {1}
 {0}～{1}
+
+Every guest has answered
+すべてのゲストが返答しました
+
+No guest is coming
+参加するゲストはいません
+
+Not every guest has said yes or no
+まだ参加か不参加かを決めていないゲストがいます
+
+Previous Occurrence
+前の繰り返し
+
+Next Occurrence
+次の繰り返し
+
+This is the last one.
+これが最後です。
+
+This is the first one.
+これが最初です。

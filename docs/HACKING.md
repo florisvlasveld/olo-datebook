@@ -204,10 +204,19 @@ What it assumes about Google, to check when the first real account is read:
 - `tip::show_now` with the key of a tip that shows does nothing, also when the text is
   another one. `tip::retext` changes it. A tip never moves.
 - The kit takes ⌃⌘N for ⌘N while a window of the app is in front.
+- Not every key reaches an app. Olo keeps ⌃1 to ⌃9 for its workspaces. ⌘ with an arrow comes
+  as Home or End, and ⌘[ and ⌘] as Alt with an arrow, but for apps whose ID begins with
+  `olo.` (`translate` and `press` in Olo's `app_server/src/keymap.rs`). The command key comes
+  as Control, so a key of our own with Control takes the menu's away. Up to `-4`, ⌘1 to ⌘3
+  changed the set, and ⌘← and ⌘→ did nothing. `the-keys-in-the-menus-arrive` presses them
+  through Olo: `desk do` invokes a command and proves nothing about its keys.
 - SQLite doesn't wait for other programs when it switches a new file to WAL.
   `copy.lock` lets one at a time open the copy.
 - `tools/desk` and `tools/app-test` turn the reminder service off, except in the tests
   about reminders.
+- A field that opens has the keyboard only once the window is laid out with it. On a busy
+  computer the first letters came before that and went to the days, where k goes back a day.
+  Whatever opens a field says so with `Main::opens`, and `Main::key` gives it those letters.
 - A window answers before it has its place on the screen. A script that clicks at once
   clicks beside it. `T.drawn` in `tools/app-test` waits for the place and the picture.
 - Smaller words beside larger ones go on one baseline (`marks::beside`), not on one middle.

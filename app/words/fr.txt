@@ -1261,3 +1261,24 @@ Durée
 
 all day
 jour entier
+
+Every guest has answered
+Tous les invités ont répondu
+
+No guest is coming
+Aucun invité ne vient
+
+Not every guest has said yes or no
+Tous les invités n’ont pas encore dit oui ou non
+
+Previous Occurrence
+Précédent de la série
+
+Next Occurrence
+Suivant de la série
+
+This is the last one.
+C’est le dernier.
+
+This is the first one.
+C’est le premier.

@@ -5,6 +5,7 @@ use std::cell::Cell;
 
 use datebook_core::{
     CalId,
+    days::Happening,
     model::{Access, Kind, Rgb},
 };
 use jiff::{ToSpan as _, civil::Date};
@@ -39,6 +40,8 @@ const LIST: f32 = 96.0;
 /// Text begins here, under the menu bar's first word.
 const LEFT: f32 = 16.0;
 const RIGHT: f32 = 12.0;
+/// Between two labels, beside and under each other.
+const BETWEEN: f32 = 3.0;
 
 /// A row of one of the lists.
 #[derive(Debug, Clone, PartialEq)]
@@ -46,6 +49,8 @@ enum Row {
     Day(Date),
     /// One of the events, on a day it touches.
     Event(usize, Date),
+    /// That day's events of whole days, beside and under each other.
+    Labels(Vec<Label>, Date),
     /// One of the invitations.
     Ask(usize),
     /// How many of those there are, and the way to them.
@@ -65,14 +70,33 @@ enum Row {
     Gap,
 }
 
+/// An event of a whole day in the lists.
+#[derive(Debug, Clone, PartialEq)]
+struct Label {
+    /// Its place in the list's events.
+    of: usize,
+    /// From the left and the top of its row.
+    at: (f32, f32),
+    wide: f32,
+}
+
+/// An event with hours that began on an earlier day. (One of whole days is
+/// there on each of them.)
+fn goes_on(h: &Happening, day: Date) -> bool {
+    !h.all_day && h.first_day() < day
+}
+
 /// Rows under each other, each with its top.
 #[derive(Default)]
 struct List {
     items: Vec<Item>,
     rows: Vec<(Row, f32)>,
     high: f32,
+    /// How wide the list was when its rows were made.
+    wide: f32,
     rev: u64,
-    hover: Option<usize>,
+    /// The row under the pointer, and which of its labels.
+    hover: Option<(usize, usize)>,
     scroll: ScrollHandle,
 }
 
@@ -91,9 +115,67 @@ impl List {
         self.rows.get(n + 1).map_or(self.high, |r| r.1)
     }
 
-    fn at(&self, y: Pixels) -> Option<usize> {
-        let y = f32::from(y - self.scroll.bounds().top() - self.scroll.offset().y);
-        (0..self.rows.len()).find(|n| (self.rows[*n].1..self.end(*n)).contains(&y))
+    /// What is there: a row, and which of its labels.
+    fn at(&self, p: Point<Pixels>) -> Option<(usize, usize)> {
+        let b = self.scroll.bounds();
+        let (x, y) = (f32::from(p.x - b.left()), f32::from(p.y - b.top() - self.scroll.offset().y));
+        let n = (0..self.rows.len()).find(|n| (self.rows[*n].1..self.end(*n)).contains(&y))?;
+        let Row::Labels(all, _) = &self.rows[n].0 else { return Some((n, 0)) };
+        let y = y - self.rows[n].1;
+        let i = all.iter().position(|l| (l.at.0..l.at.0 + l.wide).contains(&x) && (l.at.1..l.at.1 + sized().bar()).contains(&y))?;
+        Some((n, i))
+    }
+
+    /// The event there.
+    fn event_at(&self, (n, i): (usize, usize)) -> Option<&Item> {
+        match &self.rows.get(n)?.0 {
+            Row::Event(i, _) | Row::Ask(i) => self.items.get(*i),
+            Row::Labels(all, _) => self.items.get(all.get(i)?.of),
+            _ => None,
+        }
+    }
+
+    /// Where an event stands, from the list's top: its first row, or its
+    /// label.
+    fn place(&self, key: &str) -> Option<(f32, f32)> {
+        let is = |i: usize| self.items.get(i).is_some_and(|i| i.key == key);
+        self.rows.iter().enumerate().find_map(|(n, (row, y))| match row {
+            Row::Event(i, _) | Row::Ask(i) if is(*i) => Some((*y, self.end(n))),
+            Row::Labels(all, _) => all.iter().find(|l| is(l.of)).map(|l| (y + l.at.1, y + l.at.1 + sized().bar())),
+            _ => None,
+        })
+    }
+
+    /// A day's events: those of whole days as labels, then the others.
+    fn put_day(&mut self, day: Date, of: &[usize]) {
+        let z = sized();
+        // (A task has a box to tick, so it keeps a row of its own.)
+        let whole = |i: &&usize| {
+            let h = &self.items[**i].h;
+            (h.all_day || h.first_day() < day) && h.event.kind != Kind::Task
+        };
+        let (labels, rows): (Vec<&usize>, Vec<&usize>) = of.iter().partition(whole);
+        // (The agenda is nearly always long enough for a scroll bar.)
+        let room = (self.wide - LEFT - 4.0 - olo_kit::widgets::scroll::SCROLL_BAR).max(40.0);
+        let (mut all, mut x, mut y) = (Vec::new(), 0.0, 1.0);
+        for i in labels {
+            let h = &self.items[*i].h;
+            let wide = draw::bar_wide(h, goes_on(h, day)).min(room);
+            if x > 0.0 && x + wide > room {
+                (x, y) = (0.0, y + z.bar() + BETWEEN);
+            }
+            // (Where someone works has no ground: its sign begins the line.)
+            let out = if x == 0.0 && h.event.kind == Kind::Place { 4.0 } else { 0.0 };
+            all.push(Label { of: *i, at: (LEFT + x - out, y), wide });
+            x += wide + BETWEEN;
+        }
+        if !all.is_empty() {
+            self.put(Row::Labels(all, day), y + z.bar() + if rows.is_empty() { 3.0 } else { 5.0 });
+        }
+        for i in rows {
+            let second = second_line(&self.items[*i]).is_some();
+            self.put(Row::Event(*i, day), z.agenda_row() + if second { z.agenda_second() } else { 0.0 });
+        }
     }
 }
 
@@ -106,6 +188,8 @@ pub struct State {
     dots: Vec<Vec<Rgb>>,
     rev: u64,
     pub hover: Option<usize>,
+    /// The week whose number the pointer is on.
+    hover_week: Option<usize>,
     /// The days between which the pointer is dragged.
     drag: Option<(usize, usize)>,
     pub small: std::rc::Rc<Cell<Bounds<Pixels>>>,
@@ -154,41 +238,11 @@ pub fn lay(v: &mut Main) {
     lay_month(v);
     v.side.soon = v.events(today, plus(today, 2));
 
-    let from = if v.shape == Shape::Strip { v.at() } else { today };
-    let items = v.between(from, plus(from, DAYS));
-    let z = sized();
     v.side.asks = asks::all(v, v.found.as_ref().is_some_and(|f| f.asks));
-    let waiting = v.side.asks.len();
-    let a = &mut v.side.agenda;
-    a.clear();
-    a.high = 10.0;
-    if waiting > 0 {
-        a.put(Row::Asks(waiting), z.side_row());
-        a.put(Row::Gap, 8.0);
-    }
-    for n in 0..DAYS {
-        let day = plus(from, n);
-        let of: Vec<usize> = (0..items.len()).filter(|i| (items[*i].h.first_day()..=items[*i].h.last_day()).contains(&day)).collect();
-        if of.is_empty() && day != from {
-            continue;
-        }
-        if n > 0 {
-            a.put(Row::Gap, 10.0);
-        }
-        a.put(Row::Day(day), z.side_heading());
-        if of.is_empty() {
-            a.put(Row::Nothing, z.agenda_row());
-        }
-        for i in of {
-            let second = second_line(&items[i]).is_some();
-            a.put(Row::Event(i, day), z.agenda_row() + if second { z.agenda_second() } else { 0.0 });
-        }
-    }
-    a.put(Row::Gap, 10.0);
-    a.items = items;
-
+    lay_agenda(v);
     lay_day(v);
     let people = others::wanted(v) && !v.book.accounts.is_empty();
+    let z = sized();
     let c = &mut v.side.calendars;
     c.clear();
     c.high = 2.0;
@@ -228,6 +282,36 @@ pub fn lay(v: &mut Main) {
     lay_found(v);
 }
 
+fn lay_agenda(v: &mut Main) {
+    let from = if v.shape == Shape::Strip { v.at() } else { v.today() };
+    let items = v.between(from, plus(from, DAYS));
+    let (z, waiting) = (sized(), v.side.asks.len());
+    let a = &mut v.side.agenda;
+    a.clear();
+    a.items = items;
+    a.high = 10.0;
+    if waiting > 0 {
+        a.put(Row::Asks(waiting), z.side_row());
+        a.put(Row::Gap, 8.0);
+    }
+    for n in 0..DAYS {
+        let day = plus(from, n);
+        let of: Vec<usize> = (0..a.items.len()).filter(|i| (a.items[*i].h.first_day()..=a.items[*i].h.last_day()).contains(&day)).collect();
+        if of.is_empty() && day != from {
+            continue;
+        }
+        if n > 0 {
+            a.put(Row::Gap, 10.0);
+        }
+        a.put(Row::Day(day), z.side_heading());
+        if of.is_empty() {
+            a.put(Row::Nothing, z.agenda_row());
+        }
+        a.put_day(day, &of);
+    }
+    a.put(Row::Gap, 10.0);
+}
+
 fn lay_day(v: &mut Main) {
     let day = v.at();
     let items = v.between(day, plus(day, 1));
@@ -235,15 +319,13 @@ fn lay_day(v: &mut Main) {
     let l = &mut v.side.of_day;
     l.clear();
     l.high = 8.0;
+    l.items = items;
     l.put(Row::Day(day), z.side_heading());
-    if items.is_empty() {
+    if l.items.is_empty() {
         l.put(Row::Nothing, z.agenda_row());
     }
-    for (n, i) in items.iter().enumerate() {
-        l.put(Row::Event(n, day), z.agenda_row() + if second_line(i).is_some() { z.agenda_second() } else { 0.0 });
-    }
+    l.put_day(day, &(0..l.items.len()).collect::<Vec<_>>());
     l.put(Row::Gap, 10.0);
-    l.items = items;
 }
 
 fn lay_month(v: &mut Main) {
@@ -332,8 +414,8 @@ fn second_line(i: &Item) -> Option<String> {
 
 pub fn reveal(v: &mut Main, key: &str, _: &mut Cx<Main>) {
     for a in [&v.side.agenda, &v.side.found] {
-        if let Some(n) = a.rows.iter().position(|r| matches!(r.0, Row::Event(i, _) if a.items[i].key == key)) {
-            a.scroll.reveal_span(px(a.rows[n].1 - 24.0), px(a.end(n)));
+        if let Some((top, end)) = a.place(key) {
+            a.scroll.reveal_span(px(top - 24.0), px(end));
         }
     }
 }
@@ -341,13 +423,27 @@ pub fn reveal(v: &mut Main, key: &str, _: &mut Cx<Main>) {
 /// Where a row of the agenda is in the window, for a card beside it.
 pub fn place_of(v: &Main, key: &str) -> Option<Bounds<Pixels>> {
     let a = if v.found.is_some() { &v.side.found } else { &v.side.agenda };
-    let n = a.rows.iter().position(|r| matches!(r.0, Row::Event(i, _) | Row::Ask(i) if a.items[i].key == key))?;
+    let (top, end) = a.place(key)?;
     let b = a.scroll.bounds();
-    let r = Bounds { origin: point(b.left(), b.top() + a.scroll.offset().y + px(a.rows[n].1)), size: size(b.size.width, px(a.end(n) - a.rows[n].1)) };
+    let r = Bounds { origin: point(b.left(), b.top() + a.scroll.offset().y + px(top)), size: size(b.size.width, px(end - top)) };
     r.intersects(&b).then(|| r.intersect(&b))
 }
 
 // The small month.
+
+/// What the numbers of the weeks take, before the days. 0: the days need
+/// all of the room.
+fn weeks_wide(wide: f32) -> f32 {
+    let z = sized();
+    let column = z.wide(12.0) + 8.0;
+    if (wide - column) / 7.0 >= z.grown(21.0, 1.5) { column } else { 0.0 }
+}
+
+/// A week's number: that of the day in the middle, as the header has it.
+fn number(v: &Main, week: usize) -> Option<(Date, i8)> {
+    let first = plus(v.side.first?, week as i64 * 7);
+    Some((first, plus(first, 3).iso_week_date().week()))
+}
 
 /// Its height without the header.
 fn days_high(v: &Main) -> f32 {
@@ -361,10 +457,11 @@ fn paint_month(v: &Main, g: &mut Painter, b: Bounds<Pixels>, ground: Rgba) {
     let (z, s, today) = (sized(), &v.side, v.today());
     let Some(first) = s.first else { return };
     let month = small_month(v);
-    let step = b.size.width / 7.0;
+    let column = px(weeks_wide(f32::from(b.size.width)));
+    let step = (b.size.width - column) / 7.0;
     let quiet = marks::quiet(&p, ground);
     let at = |n: usize| {
-        let (x, y) = (b.left() + step * (n % 7) as f32, b.top() + px(z.letters() + z.day_row() * (n / 7) as f32));
+        let (x, y) = (b.left() + column + step * (n % 7) as f32, b.top() + px(z.letters() + z.day_row() * (n / 7) as f32));
         Bounds { origin: point(x, y), size: size(step, px(z.day_row())) }
     };
     for n in 0..7 {
@@ -385,13 +482,22 @@ fn paint_month(v: &Main, g: &mut Painter, b: Bounds<Pixels>, ground: Rgba) {
         let r = Bounds::from_corners(at(run[0]).origin, at(run[run.len() - 1]).bottom_right());
         g.paint_quad(olo_kit::fill(style::snap(g, r), style::c(band)).corner_radii(px(5.0)));
     }
+    // (The number and its dots stand together in the middle of the row.)
+    let pill = z.grown(17.0, 1.25);
+    let level = px((z.day_row() - pill - 5.0) / 2.0 + pill / 2.0 - 0.5);
+    for n in (0..s.weeks).filter(|_| column > px(0.0)) {
+        let Some((_, week)) = number(v, n) else { continue };
+        let top = at(n * 7).top();
+        let ink = if s.hover_week == Some(n) { style::c(p.panel_text) } else { marks::faint(&p, ground) };
+        marks::beside(g, b.left() + column - px(4.0), top + level, style::Align::Right, week.to_string(), (z.small(), z.event()), marks::plain(), ink);
+        let r = Bounds { origin: point(b.left(), top), size: size(column, px(z.day_row())) };
+        g.agent(agent::Node::button(say!("Week {}", week), r));
+    }
     for n in 0..s.weeks * 7 {
         let (d, r) = (plus(first, n as i64), at(n));
         let behind = if shown.contains(&n) { band } else { ground };
         let points = z.event();
-        // (The number and its dots stand together in the middle of the row.)
-        let pill = z.grown(17.0, 1.25);
-        let middle = point(r.center().x, r.top() + px((z.day_row() - pill - 5.0) / 2.0 + pill / 2.0 - 0.5));
+        let middle = point(r.center().x, r.top() + level);
         let said = d.day().to_string();
         if d == today {
             marks::pill(g, middle, &said, (z.grown(21.0, 1.5), pill), points, marks::bold(), &p);
@@ -417,6 +523,12 @@ pub fn date_at(v: &Main, at: Point<Pixels>) -> Option<Date> {
 }
 
 pub fn day_at(v: &Main, at: Point<Pixels>) -> Option<usize> {
+    cell_at(v, at).and_then(|(week, day)| Some(week * 7 + day?))
+}
+
+/// The week under the pointer in the small month, and its day. No day: the
+/// week's number.
+fn cell_at(v: &Main, at: Point<Pixels>) -> Option<(usize, Option<usize>)> {
     if v.plan.is_some() {
         return None;
     }
@@ -424,11 +536,14 @@ pub fn day_at(v: &Main, at: Point<Pixels>) -> Option<usize> {
         return None;
     }
     let b = v.side.small.get();
-    let (x, y) = (f32::from(at.x - b.left()) / (f32::from(b.size.width) / 7.0), (f32::from(at.y - b.top()) - sized().letters()) / sized().day_row());
-    if !(0.0..7.0).contains(&x) || y < 0.0 || y >= v.side.weeks as f32 {
+    let wide = f32::from(b.size.width);
+    let column = weeks_wide(wide);
+    let (x, y) = (f32::from(at.x - b.left()), (f32::from(at.y - b.top()) - sized().letters()) / sized().day_row());
+    if !(0.0..wide).contains(&x) || y < 0.0 || y >= v.side.weeks as f32 {
         return None;
     }
-    Some(y.floor() as usize * 7 + x.floor() as usize)
+    let day = (x >= column).then_some(((x - column) / ((wide - column) / 7.0)) as usize);
+    Some((y as usize, day.map(|d| d.min(6))))
 }
 
 /// Turns the small month, and nothing else.
@@ -443,7 +558,7 @@ fn turn(v: &mut Main, by: i32, cx: &mut Cx<Main>) {
 /// the window's.
 pub fn small(v: &mut Main, named: bool, ground: Rgba, cx: &mut Cx<Main>) -> Element {
     let high = days_high(v);
-    let key = move |v: &Main| style::key((v.side.rev, v.side.hover, v.side.drag, format!("{:?}", v.columns()), v.shape, v.day.map(|d| d.to_string()), v.wide.to_bits()));
+    let key = move |v: &Main| style::key((v.side.rev, (v.side.hover, v.side.hover_week), v.side.drag, format!("{:?}", v.columns()), v.shape, v.day.map(|d| d.to_string()), v.wide.to_bits()));
     let days = olo_kit::view_canvas::<Main>(move |v, g, b| paint_month(v, g, b, ground)).key_by::<Main>(key).w_full().h(px(high));
     let days = div()
         .w_full()
@@ -453,13 +568,19 @@ pub fn small(v: &mut Main, named: bool, ground: Rgba, cx: &mut Cx<Main>) -> Elem
             cx.listener(|v: &mut Main, e: &MouseDownEvent, cx| {
                 v.focus.focus(cx);
                 v.side.drag = day_at(v, e.position).map(|n| (n, n));
+                if let Some((week, None)) = cell_at(v, e.position)
+                    && let Some((first, _)) = number(v, week)
+                {
+                    show_week(v, first, cx);
+                }
                 cx.invalidate();
             }),
         )
         .on_mouse_move(cx.listener(|v: &mut Main, e: &MouseMoveEvent, cx| {
-            let over = day_at(v, e.position);
-            if v.side.hover != over {
-                v.side.hover = over;
+            let over = cell_at(v, e.position);
+            let (day, week) = (over.and_then(|(w, d)| Some(w * 7 + d?)), over.filter(|o| o.1.is_none()).map(|o| o.0));
+            if (v.side.hover, v.side.hover_week) != (day, week) {
+                (v.side.hover, v.side.hover_week) = (day, week);
                 cx.invalidate();
             }
         }))
@@ -476,7 +597,7 @@ pub fn small(v: &mut Main, named: bool, ground: Rgba, cx: &mut Cx<Main>) -> Elem
         .on_mouse_up(MouseButton::Left, cx.listener(let_go))
         .on_mouse_up_out(MouseButton::Left, cx.listener(let_go))
         .on_hover(cx.listener(|v: &mut Main, over: &bool, cx| {
-            if !over && v.side.hover.take().is_some() {
+            if !over && (v.side.hover.take().is_some() | v.side.hover_week.take().is_some()) {
                 cx.invalidate();
             }
         }));
@@ -499,6 +620,14 @@ pub fn small(v: &mut Main, named: bool, ground: Rgba, cx: &mut Cx<Main>) -> Elem
         col = col.child(head);
     }
     col.child(days).into_element()
+}
+
+/// A click on a week's number shows that week.
+fn show_week(v: &mut Main, first: Date, cx: &mut Cx<Main>) {
+    v.command_later(format!("open-week:{first}"), cx);
+    if !v.beside(v.wide) {
+        v.over = false;
+    }
 }
 
 fn let_go(v: &mut Main, _: &MouseUpEvent, cx: &mut Cx<Main>) {
@@ -610,7 +739,7 @@ fn paint_event(v: &Main, g: &mut Painter, r: Bounds<Pixels>, i: &Item, day: Date
         let y = cy + px(z.agenda_second());
         style::label_fit(g, x, y, style::Align::Left, s, z.small(), marks::plain(), quiet, room);
     }
-    g.agent(agent::Node { role: "ListItem", name: Some(title.into()), value: Some(draw::said(&i.h, &v.now).into()), bounds: r, enabled: true, clickable: true, selected: Some(on), ..Default::default() });
+    g.agent(agent::Node { role: "ListItem", name: Some(title.into()), value: Some(draw::said(&i.h, v.state(i), &v.now).into()), bounds: r, enabled: true, clickable: true, selected: Some(on), ..Default::default() });
 }
 
 /// “Fri 15 January 2027, 14:00”.
@@ -630,8 +759,9 @@ fn paint_list(v: &Main, g: &mut Painter, b: Bounds<Pixels>, k: Which, ground: Rg
         g.agent(agent::Node { role: "Heading", name: Some(name.into()), bounds: at, enabled: true, ..Default::default() });
     };
     for (n, (row, y)) in l.rows.iter().enumerate() {
+        let row_n = n;
         let r = Bounds { origin: point(b.left(), b.top() + px(*y)), size: size(b.size.width, px(l.end(n) - y)) };
-        let hover = l.hover == Some(n);
+        let hover = l.hover.is_some_and(|h| h.0 == n);
         match row {
             Row::Day(d) => {
                 let said = words::day_heading(*d, v.today());
@@ -640,6 +770,15 @@ fn paint_list(v: &Main, g: &mut Painter, b: Bounds<Pixels>, k: Which, ground: Rg
             // (An address in capitals reads as another address.)
             Row::Heading(name, _) => caps(g, r, if name.contains('@') { name.clone() } else { name.to_uppercase() }, name.clone()),
             Row::Event(i, day) => paint_event(v, g, r, &l.items[*i], *day, (hover, k == Which::Found), ground),
+            Row::Labels(all, day) => {
+                for (n, of) in all.iter().enumerate() {
+                    let i = &l.items[of.of];
+                    let at = Bounds { origin: r.origin + point(px(of.at.0), px(of.at.1)), size: size(px(of.wide), px(z.bar())) };
+                    let s = draw::State { hover: l.hover == Some((row_n, n)), ..v.state(i) };
+                    let to = draw::Place { at, shown: 1.0, fades: false, was: None, over: false, stands: Some((at, b)) };
+                    draw::bar(g, to, &i.h, s, (goes_on(&i.h, *day), false), ground, &v.now, &p);
+                }
+            }
             Row::Ask(i) => asks::paint(v, g, r, &v.side.asks[*i], (LEFT, RIGHT), hover, ground),
             Row::Asks(n) => {
                 if hover {
@@ -709,12 +848,21 @@ fn paint_list(v: &Main, g: &mut Painter, b: Bounds<Pixels>, k: Which, ground: Rg
 
 fn drawn(v: &Main, k: Which) -> u64 {
     let l = list(v, k);
-    let hover = l.hover.filter(|n| matches!(l.rows.get(*n), Some((Row::Event(..) | Row::Ask(_) | Row::Asks(_) | Row::Calendar(_) | Row::Tasks | Row::Person(_) | Row::AddPerson, _))));
+    let hover = l.hover.filter(|(n, _)| matches!(l.rows.get(*n), Some((Row::Event(..) | Row::Labels(..) | Row::Ask(_) | Row::Asks(_) | Row::Calendar(_) | Row::Tasks | Row::Person(_) | Row::AddPerson, _))));
     style::key((l.rev, hover, &v.on, v.card.is_some(), v.sets.write()))
 }
 
 /// One of the lists, scrolled.
-fn rows(v: &mut Main, k: Which, ground: Rgba, cx: &mut Cx<Main>) -> Element {
+fn rows(v: &mut Main, k: Which, wide: f32, ground: Rgba, cx: &mut Cx<Main>) -> Element {
+    // (Its labels are as wide as it lets them.)
+    if list(v, k).wide != wide {
+        list_mut(v, k).wide = wide;
+        match k {
+            Which::Agenda => lay_agenda(v),
+            Which::Day => lay_day(v),
+            Which::Calendars | Which::Found => {}
+        }
+    }
     let l = list(v, k);
     let rows = olo_kit::view_canvas::<Main>(move |v, g, b| paint_list(v, g, b, k, ground)).key_by::<Main>(move |v| drawn(v, k)).absolute().inset_0();
     let inner = div()
@@ -727,18 +875,18 @@ fn rows(v: &mut Main, k: Which, ground: Rgba, cx: &mut Cx<Main>) -> Element {
             MouseButton::Left,
             cx.listener(move |v: &mut Main, e: &MouseDownEvent, cx| {
                 v.focus.focus(cx);
-                let Some(n) = list(v, k).at(e.position.y) else {
+                let Some(at) = list(v, k).at(e.position) else {
                     v.close_card(cx);
                     return cx.invalidate();
                 };
-                match list(v, k).rows[n].0.clone() {
-                    Row::Event(i, _) | Row::Ask(i) => {
-                        let key = list(v, k).items[i].key.clone();
-                        v.open_lit(&key, cx);
-                        if !v.beside(v.wide) && v.shape != Shape::Strip {
-                            v.over = false;
-                        }
+                if let Some(key) = list(v, k).event_at(at).map(|i| i.key.clone()) {
+                    v.open_lit(&key, cx);
+                    if !v.beside(v.wide) && v.shape != Shape::Strip {
+                        v.over = false;
                     }
+                    return cx.invalidate();
+                }
+                match list(v, k).rows[at.0].0.clone() {
                     Row::Day(d) => v.go(Some(d), cx),
                     Row::Asks(_) => v.command_later("asked".into(), cx),
                     Row::Calendar(id) => v.command_later(format!("calendar:{}", id.key()), cx),
@@ -760,12 +908,11 @@ fn rows(v: &mut Main, k: Which, ground: Rgba, cx: &mut Cx<Main>) -> Element {
             MouseButton::Right,
             cx.listener(move |v: &mut Main, e: &MouseDownEvent, cx| {
                 v.focus.focus(cx);
-                let Some(n) = list(v, k).at(e.position.y) else { return };
-                match list(v, k).rows[n].0.clone() {
-                    Row::Event(i, _) | Row::Ask(i) => {
-                        let key = list(v, k).items[i].key.clone();
-                        v.event_menu(&key, e.position, cx);
-                    }
+                let Some(at) = list(v, k).at(e.position) else { return };
+                if let Some(key) = list(v, k).event_at(at).map(|i| i.key.clone()) {
+                    return v.event_menu(&key, e.position, cx);
+                }
+                match list(v, k).rows[at.0].0.clone() {
                     Row::Calendar(id) => v.calendar_menu(&id, e.position, cx),
                     Row::Person(n) => {
                         if let Some(menu) = v.others.list.all().get(n).and_then(|c| others::menu(v, &c.address)) {
@@ -782,7 +929,7 @@ fn rows(v: &mut Main, k: Which, ground: Rgba, cx: &mut Cx<Main>) -> Element {
         )
         .on_mouse_move(cx.listener(move |v: &mut Main, e: &MouseMoveEvent, cx| {
             let l = list_mut(v, k);
-            let over = l.at(e.position.y);
+            let over = l.at(e.position);
             if l.hover != over {
                 l.hover = over;
                 cx.invalidate();
@@ -840,13 +987,13 @@ fn set_field(v: &Main, wide: f32, cx: &mut Cx<Main>) -> Element {
 
 /// The agenda without the sidebar round it.
 pub fn agenda(v: &mut Main, ground: Rgba, cx: &mut Cx<Main>) -> Element {
-    rows(v, Which::Agenda, ground, cx)
+    rows(v, Which::Agenda, v.wide, ground, cx)
 }
 
 /// The list beside the one day in the hours: that day's events, with
 /// their places and who is there.
-pub fn day_list(v: &mut Main, ground: Rgba, cx: &mut Cx<Main>) -> Element {
-    rows(v, Which::Day, ground, cx)
+pub fn day_list(v: &mut Main, wide: f32, ground: Rgba, cx: &mut Cx<Main>) -> Element {
+    rows(v, Which::Day, wide, ground, cx)
 }
 
 /// The field and what it found.
@@ -870,7 +1017,7 @@ pub fn finding(v: &mut Main, ground: Rgba, cx: &mut Cx<Main>) -> Element {
         let inner = if v.side.asks.is_empty() {
             EmptyState::new(w("Everything is answered")).detail(w("New invitations come here.")).compact(true).into_element()
         } else {
-            rows(v, Which::Found, ground, cx)
+            rows(v, Which::Found, 0.0, ground, cx)
         };
         return div().size_full().flex().flex_col().child(asks::head(side, LEFT, cx)).child(div().flex_1().min_h_0().child(inner)).into_element();
     }
@@ -881,7 +1028,7 @@ pub fn finding(v: &mut Main, ground: Rgba, cx: &mut Cx<Main>) -> Element {
     } else if f.words.is_empty() {
         EmptyState::new(w("Find an event")).detail(w("By its title, place, guests or notes, in all calendars.")).compact(true).into_element()
     } else {
-        rows(v, Which::Found, ground, cx)
+        rows(v, Which::Found, 0.0, ground, cx)
     };
     div().size_full().flex().flex_col().children((!crate::view::has_field(v, v.wide)).then_some(field)).child(div().flex_1().min_h_0().child(inner)).into_element()
 }
@@ -915,9 +1062,9 @@ pub fn view(v: &mut Main, wide: f32, cx: &mut Cx<Main>) -> Element {
         }
         col = col.child(tabs(v, cx));
         if v.settings.calendars {
-            col = col.child(set_field(v, wide - 1.0, cx)).child(div().flex_1().min_h_0().child(rows(v, Which::Calendars, ground, cx)));
+            col = col.child(set_field(v, wide - 1.0, cx)).child(div().flex_1().min_h_0().child(rows(v, Which::Calendars, wide, ground, cx)));
         } else {
-            col = col.child(div().flex_1().min_h_0().child(rows(v, Which::Agenda, ground, cx)));
+            col = col.child(div().flex_1().min_h_0().child(rows(v, Which::Agenda, wide - 1.0, ground, cx)));
         }
     }
     div().relative().size_full().bg(sidebar::ground(&p)).child(col).child(edge).into_element()

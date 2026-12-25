@@ -24,7 +24,7 @@ use olo_theme::{Hue, Palette};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use crate::fields::{Edit, What, commit, edit};
+pub use crate::fields::{Edit, What, commit, edit, type_in};
 use crate::{
     acts::Touch,
     draw::{self, Sure},
@@ -48,6 +48,9 @@ const MANY: usize = 10;
 const SOME: usize = 8;
 /// Its distance from the event and from the window's edges.
 const AWAY: f32 = 8.0;
+
+/// What it leaves free of an event that is as wide as the days.
+const TITLE: f32 = 120.0;
 
 /// It comes up from so much nearer to its event.
 const COMES: f32 = 8.0;
@@ -94,6 +97,8 @@ pub struct Card {
     pub note: String,
     /// The other events at the same time.
     crosses: Vec<Item>,
+    /// There is one of its series before it, and one after it.
+    around: (bool, bool),
     /// All guests show, not only the first.
     all: bool,
     scroll: ScrollHandle,
@@ -107,7 +112,7 @@ pub struct Card {
 
 impl Card {
     pub fn new(item: Item) -> Card {
-        Card { item, parts: Parts::new(), which: None, fresh: None, edit: None, note: String::new(), crosses: Vec::new(), all: false, scroll: ScrollHandle::new(), at: Cell::new(None), came: motion::moves().then(|| Drift::from(0.0)), from: Cell::new(0.0) }
+        Card { item, parts: Parts::new(), which: None, fresh: None, edit: None, note: String::new(), crosses: Vec::new(), around: (false, false), all: false, scroll: ScrollHandle::new(), at: Cell::new(None), came: motion::moves().then(|| Drift::from(0.0)), from: Cell::new(0.0) }
     }
 
     pub fn fresh(item: Item, f: Fresh) -> Card {
@@ -116,6 +121,11 @@ impl Card {
 
     pub fn key(&self) -> &str {
         &self.item.key
+    }
+
+    /// It is there at once, in the place of one like it.
+    pub fn stands(&mut self) {
+        self.came = None;
     }
 
     /// Where it is, in the window's own box under the menu bar.
@@ -176,6 +186,9 @@ pub fn lay(v: &mut Main) -> bool {
     };
     c.item = i;
     c.crosses = crosses(v, &c.item.h);
+    let repeats = c.fresh.is_none() && c.item.h.copies().any(|e| e.repeats());
+    let there = |after| repeats && v.occurrence(&c.item.h, after).is_some();
+    c.around = (there(false), there(true));
     v.card = Some(c);
     true
 }
@@ -195,8 +208,6 @@ enum Lead<'a> {
     None,
     /// To a page. They look like it.
     Web(&'a str),
-    /// To a command. They look like the rest.
-    Does(&'a str),
 }
 
 /// Some words of a line, and how they stand in it.
@@ -219,18 +230,13 @@ impl<'a> Run<'a> {
     fn web(self, to: Option<&'a str>) -> Run<'a> {
         Run { lead: to.map_or(Lead::None, Lead::Web), ..self }
     }
-
-    fn does(self, command: Option<&'a str>) -> Run<'a> {
-        Run { lead: command.map_or(Lead::None, Lead::Does), ..self }
-    }
 }
 
-/// A text with the links in it, and what its other words do.
+/// A text with the links in it.
 struct Words {
     para: Para,
     said: String,
     links: Vec<(Range<usize>, String)>,
-    does: Vec<(Range<usize>, String)>,
 }
 
 /// What stands at the right of a line.
@@ -245,6 +251,9 @@ enum End {
 enum Piece {
     Title { words: Words, command: Option<String> },
     Line { mark: Mark, amber: bool, words: Words, command: Option<String>, end: End },
+    /// How often it comes back, close under its time, with the way to the
+    /// one before it and the one after it.
+    Repeat { words: Words, command: Option<String>, around: (bool, bool) },
     /// A line that is typed in now.
     Field { mark: Option<Mark>, field: Box<Element>, high: f32 },
     /// A change that Google holds up, and what can be done about it.
@@ -264,12 +273,13 @@ impl Piece {
         match self {
             Piece::Title { words, .. } => (words.para.h, 0.0),
             Piece::Line { words, .. } => (words.para.h, z.card_gap()),
+            Piece::Repeat { words, .. } => (words.para.h, 0.0),
             Piece::Field { mark: None, high, .. } => (*high, 0.0),
             Piece::Field { high, .. } => (*high, z.card_gap()),
             Piece::Held { words, .. } => (words.para.h + BUTTONS, z.card_gap()),
             Piece::Join { .. } => (24.0, z.card_gap()),
             Piece::Guest { .. } | Piece::Fold(_) => (z.guest(), 0.0),
-            Piece::Add => (z.guest(), z.card_gap() - 4.0),
+            Piece::Add => (z.guest(), z.card_gap() - 3.0),
         }
     }
 }
@@ -281,7 +291,7 @@ struct Ink<'a> {
 
 impl Ink<'_> {
     fn words(&self, runs: &[Run], points: f32, colour: Option<olo_kit::Hsla>) -> Words {
-        let (mut said, mut out, mut links, mut does) = (String::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut said, mut out, mut links) = (String::new(), Vec::new(), Vec::new());
         for r in runs.iter().filter(|r| !r.text.is_empty()) {
             let accent = style::c(olo_theme::readable(self.p.control_highlight, self.p.document_background, 4.5));
             let link = matches!(r.lead, Lead::Web(_));
@@ -294,7 +304,6 @@ impl Ink<'_> {
             let span = said.len()..said.len() + r.text.len();
             match r.lead {
                 Lead::Web(to) => links.push((span, to.to_owned())),
-                Lead::Does(c) => does.push((span, c.to_owned())),
                 Lead::None => {}
             }
             said.push_str(r.text);
@@ -308,7 +317,7 @@ impl Ink<'_> {
                 size: None,
             });
         }
-        Words { para: Para::new(&said, points, &out, self.room, None), said, links, does }
+        Words { para: Para::new(&said, points, &out, self.room, None), said, links }
     }
 
     fn line(&self, mark: Mark, runs: &[Run], command: Option<&str>) -> Piece {
@@ -418,9 +427,11 @@ fn pieces(v: &Main, c: &Card, wide: f32, p: &Palette, mut field: Option<(What, E
         if e.free && !h.all_day && e.kind != Kind::Place {
             when = say!("{}, shown as free", when);
         }
-        let repeat = words::repeat(e, today).filter(|_| c.edit.as_ref().is_none_or(|e| e.what != What::Repeat)).map(|r| format!("\n{r}")).unwrap_or_default();
-        let runs = [Run::new(&when), Run::quiet(&more), Run::quiet(&repeat).does(rest.then_some("card-menu:repeat"))];
-        out.push(ink.line(Mark::Clock, &runs, time.then_some("edit:when")));
+        out.push(ink.line(Mark::Clock, &[Run::new(&when), Run::quiet(&more)], time.then_some("edit:when")));
+        if let Some(r) = words::repeat(e, today).filter(|_| c.edit.as_ref().is_none_or(|e| e.what != What::Repeat)) {
+            let room = if c.around == (false, false) { ink.room } else { ink.room - STEPS };
+            out.push(Piece::Repeat { words: Ink { p, room }.words(&[Run::quiet(&r)], sized().plain(), None), command: rest.then(|| "card-menu:repeat".into()), around: c.around });
+        }
     }
     out.extend(typed(What::Repeat, Some(Mark::Repeat)));
 
@@ -554,6 +565,9 @@ fn pieces(v: &Main, c: &Card, wide: f32, p: &Palette, mut field: Option<(What, E
 
 /// The room a place leaves for the button with the map.
 const MAP: f32 = 28.0;
+/// And what a repeating event leaves for its two arrows, which stand under
+/// the two buttons at the top.
+const STEPS: f32 = 48.0;
 
 /// Words that can be clicked: a link leads where it says, the rest does
 /// what the line is for.
@@ -593,12 +607,11 @@ fn block(id: String, words: Words, mark: Option<(Mark, olo_kit::Hsla)>, command:
                 cx.stop_propagation();
                 let b = area.get();
                 let at = words.para.index_at(point(e.position.x - b.left() - px(left), e.position.y - b.top()));
-                let on = |l: &[(Range<usize>, String)]| at.and_then(|i| l.iter().find(|l| l.0.contains(&i)).map(|l| l.1.clone()));
-                if let Some(to) = on(&words.links) {
-                    olo_kit::links::open_with_policy(&to, olo_kit::links::Policy::WebOnly);
+                if let Some((_, to)) = at.and_then(|i| words.links.iter().find(|l| l.0.contains(&i))) {
+                    olo_kit::links::open_with_policy(to, olo_kit::links::Policy::WebOnly);
                     return;
                 }
-                match on(&words.does).or_else(|| command.clone()) {
+                match command.clone() {
                     Some(c) if c.starts_with("card-menu:") => _ = fields::menu(v, &c["card-menu:".len()..], e.position, cx),
                     Some(c) => {
                         commit(v, cx);
@@ -705,8 +718,11 @@ fn place(v: &Main, c: &Card, (wide, high): (f32, f32), (w, h): (f32, f32)) -> Bo
         None => (wide / 2.0, wide / 2.0, high / 4.0),
     };
     let right = wide - r >= l;
-    let x = if right { r + AWAY } else { l - AWAY - w };
-    c.from.set(if event.is_none() { 0.0 } else if right { -COMES } else { COMES });
+    // (One as wide as the days has no side: over its end, so that its title
+    // stays in view.)
+    let over = (wide - r).max(l) < w + 2.0 * AWAY && r - l >= w + TITLE;
+    let x = if over { r - AWAY - w } else if right { r + AWAY } else { l - AWAY - w };
+    c.from.set(if event.is_none() || over { 0.0 } else if right { -COMES } else { COMES });
     let least = if h + crate::view::HEADER + AWAY <= high { crate::view::HEADER + 4.0 } else { AWAY };
     let y = (t - 12.0).min(high - AWAY - h).max(least);
     Bounds { origin: point(px(x.min(wide - AWAY - w).max(AWAY).round()), px(y.round())), size: olo_kit::size(px(w), px(h)) }
@@ -786,7 +802,10 @@ pub fn view(v: &mut Main, wide: f32, high: f32, cx: &mut Cx<Main>) -> Element {
     let p = theme::palette();
     let Some(c) = &v.card else { return div().into_element() };
     let fills = fills(wide);
-    let w_ = if fills { wide } else { sized().card().min(wide - 2.0 * AWAY) };
+    // (In the panel beside one day it has all of the height, and the days
+    // stay free.)
+    let docked = v.docked();
+    let w_ = if fills { wide } else if docked { v.list_width(v.main_width(wide)) } else { sized().card().min(wide - 2.0 * AWAY) };
     let what = c.edit.as_ref().map(|e| e.what);
     let room = w_ - LEFT - if matches!(what, Some(What::Title | What::Note)) { LEFT } else { TEXT };
     let mut field = what.zip(fields::view(v, room, cx)).map(|(what, (el, high))| (what, el, high));
@@ -797,10 +816,11 @@ pub fn view(v: &mut Main, wide: f32, high: f32, cx: &mut Cx<Main>) -> Element {
     let under = note.as_ref().map_or(0.0, |n| n.2 + 10.0);
     let foot = if buttons.is_some() { FOOT + under } else { 0.0 };
     let body: f32 = 11.0 + all.iter().map(|x| x.high().0 + x.high().1).sum::<f32>() + 13.0;
-    let h = if fills { high } else { (HEAD + body + foot).min(high - 2.0 * AWAY) };
+    let h = if fills { high } else if docked { v.high - crate::view::HEADER } else { (HEAD + body + foot).min(high - 2.0 * AWAY) };
     let size = olo_kit::size(px(w_), px(h));
     let at = match c.at.get() {
         _ if fills => Bounds { origin: point(px(0.0), px(0.0)), size: olo_kit::size(px(wide), px(high)) },
+        _ if docked => Bounds { origin: point(px(wide - w_), px(crate::view::HEADER)), size },
         Some((b, window)) if window == (wide, high) && b.size == size => b,
         // (It grows where it stands.)
         Some((b, window)) if window == (wide, high) && b.size.width == size.width => Bounds { origin: point(b.left(), b.top().min(px(high - AWAY - h)).max(px(AWAY))), size },
@@ -810,7 +830,7 @@ pub fn view(v: &mut Main, wide: f32, high: f32, cx: &mut Cx<Main>) -> Element {
     // (It is solid well before it stands: its words don't mix with those
     // under it.)
     let (left, shown) = match &c.came {
-        Some(way) if !fills => (px(motion::mixed(c.from.get(), 0.0, way.far())), (way.far() * 1.5).min(1.0)),
+        Some(way) if !fills && !docked => (px(motion::mixed(c.from.get(), 0.0, way.far())), (way.far() * 1.5).min(1.0)),
         _ => (px(0.0), 1.0),
     };
     let left = at.left() + px((f32::from(left) * cx.scale_factor()).round() / cx.scale_factor());
@@ -902,13 +922,24 @@ pub fn view(v: &mut Main, wide: f32, high: f32, cx: &mut Cx<Main>) -> Element {
                     End::None => line,
                     End::Map => {
                         let button = tool("card-map", w("Show on the Map"), Mark::Map, does(cx, "map"));
-                        div().relative().w_full().child(div().w_full().pr(px(LEFT + 19.0)).child(line)).child(div().absolute().right(px(LEFT - 5.0)).top(px((sized().plain() * style::LINE_HEIGHT - 24.0) / 2.0)).child(button)).into_element()
+                        div().relative().w_full().child(div().w_full().pr(px(LEFT + 19.0)).child(line)).child(div().absolute().right(px(LEFT - 8.0)).top(px((sized().plain() * style::LINE_HEIGHT - 24.0) / 2.0)).child(button)).into_element()
                     }
                     End::Time => {
                         let wide = find_wide();
                         let link = link("card-find", w("Find a Time"), wide, sized().plain(), "find-time", cx);
                         div().relative().w_full().child(div().w_full().pr(px(LEFT + wide)).child(line)).child(div().absolute().right(px(LEFT)).top(px((sized().plain() * style::LINE_HEIGHT - 20.0) / 2.0)).child(link)).into_element()
                     }
+                }
+            }
+            Piece::Repeat { words, command, around } => {
+                let line = block(id, words, Some((Mark::Blank, quiet)), command, high, cx);
+                if around == (false, false) {
+                    line
+                } else {
+                    let back = tool("card-before", w("Previous Occurrence"), Mark::Left, does(cx, "occurrence:back")).enabled(around.0);
+                    let next = tool("card-after", w("Next Occurrence"), Mark::Right, does(cx, "occurrence:next")).enabled(around.1);
+                    let steps = div().absolute().right(px(LEFT - 8.0)).top(px((sized().plain() * style::LINE_HEIGHT - 24.0) / 2.0)).flex().flex_row().gap(px(olo_kit::metrics::TIGHT)).child(back).child(next);
+                    div().relative().w_full().child(div().w_full().pr(px(LEFT + STEPS)).child(line)).child(steps).into_element()
                 }
             }
             Piece::Field { mark, field, high } => {
@@ -1003,11 +1034,15 @@ pub fn view(v: &mut Main, wide: f32, high: f32, cx: &mut Cx<Main>) -> Element {
         }
         face = face.child(under);
     }
-    let rim = canvas(|g, b| {
+    let rim = canvas(move |g, b| {
         let p = theme::palette();
-        style::frame_rect(g, style::snap(g, b), style::c(olo_theme::mix(p.panel_background, p.panel_text, 0.45)));
+        if docked {
+            style::vline(g, b.left(), b.top(), b.bottom(), marks::line(&p));
+        } else {
+            style::frame_rect(g, style::snap(g, b), style::c(olo_theme::mix(p.panel_background, p.panel_text, 0.45)));
+        }
     })
-    .paint_key(9)
+    .paint_key(if docked { 10 } else { 9 })
     .absolute()
     .inset_0();
     let shadow = canvas(|g, b| style::soft_shadow(g, style::snap(g, b), &theme::palette())).paint_key(8).absolute().inset_0();
@@ -1029,7 +1064,7 @@ pub fn view(v: &mut Main, wide: f32, high: f32, cx: &mut Cx<Main>) -> Element {
             }),
         )
         .on_mouse_down(MouseButton::Right, |_: &MouseDownEvent, cx| cx.stop_propagation())
-        .children((!fills).then_some(shadow))
+        .children((!fills && !docked).then_some(shadow))
         .child(face)
         .children((!fills).then_some(rim))
         .into_element()

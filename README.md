@@ -78,8 +78,13 @@ then shows your calendars and sends no change to them.
 - View ▸ Colleague… shows when somebody is busy, beside your own days.
 - Event ▸ Show as Busy In puts a private “Busy” in another calendar of yours, such
   as your work calendar. It goes along when you move the event.
-- Sets are named choices of calendars, such as Work or Private. ⌃1 to ⌃9 switch
-  between them.
+- Sets are named choices of calendars, such as Work or Private. ⌥⌘1 to ⌥⌘9 switch
+  between them, and so does the name of the set in the header while the sidebar is
+  hidden.
+- The two arrows in the card of a repeating event, or ⇧⌘[ and ⇧⌘], go to the one
+  before it and the one after it.
+- A small person on a meeting of yours says whether the guests have answered, and a
+  lock that an event is private. Rest the pointer on them for the words.
 - View ▸ Text Size, Spacing and Hour Height change how much fits. A pinch, or
   scrolling with ⌥, changes the height of an hour too.
 - With [Tickbox](https://github.com/florisvlasveld/olo-tickbox) on the same

@@ -579,7 +579,7 @@ pub fn header(v: &mut Main, wide: f32, cx: &mut Cx<Main>) -> Element {
     let said = name.clone();
     let title = canvas(move |g, b| {
         olo_kit::review::own_grid(g, b);
-        let base = style::baseline_at(g, b.center().y, points);
+        let base = crate::view::line(g, b);
         let at = style::label_on_baseline_fit(g, b.left(), base, style::Align::Left, said.clone(), points, marks::bold(), style::c(theme::palette().panel_text), b.size.width);
         g.agent(agent::Node { role: "Heading", name: Some(said.clone().into()), bounds: at, enabled: true, ..Default::default() });
     })

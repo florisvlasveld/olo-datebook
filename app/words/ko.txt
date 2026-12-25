@@ -1220,3 +1220,24 @@ Length
 
 {0} to {1}
 {0} ~ {1}
+
+Every guest has answered
+모든 참석자가 응답했습니다
+
+No guest is coming
+참석하는 사람이 없습니다
+
+Not every guest has said yes or no
+아직 참석 여부를 정하지 않은 사람이 있습니다
+
+Previous Occurrence
+이전 반복 일정
+
+Next Occurrence
+다음 반복 일정
+
+This is the last one.
+마지막 일정입니다.
+
+This is the first one.
+첫 번째 일정입니다.
