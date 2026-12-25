@@ -494,7 +494,7 @@ fn drawn(v: &Main) -> u64 {
     };
     let named = c.named.map(|d| (d.year(), d.month()));
     let far = (c.flight.as_ref().map(|f| f.far().to_bits()), motion::at(c.slide.as_ref(), 0.0).to_bits(), c.answers.as_ref().map(|a| a.far().to_bits()));
-    style::key((c.rev, hover, &v.on, v.focused, c.wide.to_bits(), named, far, v.light()))
+    style::key((c.rev, hover, &v.on, v.focused, c.wide.to_bits(), named, far, v.light(), v.faint()))
 }
 
 /// The weeks moved: the header names another month, and more of them are

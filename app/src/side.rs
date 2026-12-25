@@ -9,7 +9,7 @@ use datebook_core::{
 };
 use jiff::{ToSpan as _, civil::Date};
 use olo_kit::{
-    Bounds, ClickEvent, Cx, Element, InteractiveElement as _, IntoElement as _, Menu, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Painter, ParentElement as _, Pixels, Point,
+    Bounds, ClickEvent, Cx, Element, InteractiveElement as _, IntoElement as _, KeyDownEvent, Menu, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Painter, ParentElement as _, Pixels, Point,
     ScrollHandle, Styled as _, agent, canvas, div, metrics as m, point, px, size, style, theme,
     widgets::{EmptyState, MenuField, ScrollView, StringView, sidebar},
 };
@@ -331,9 +331,10 @@ fn second_line(i: &Item) -> Option<String> {
 }
 
 pub fn reveal(v: &mut Main, key: &str, _: &mut Cx<Main>) {
-    let a = &v.side.agenda;
-    if let Some(n) = a.rows.iter().position(|r| matches!(r.0, Row::Event(i, _) if a.items[i].key == key)) {
-        a.scroll.reveal_span(px(a.rows[n].1 - 24.0), px(a.end(n)));
+    for a in [&v.side.agenda, &v.side.found] {
+        if let Some(n) = a.rows.iter().position(|r| matches!(r.0, Row::Event(i, _) if a.items[i].key == key)) {
+            a.scroll.reveal_span(px(a.rows[n].1 - 24.0), px(a.end(n)));
+        }
     }
 }
 
@@ -851,8 +852,9 @@ pub fn day_list(v: &mut Main, ground: Rgba, cx: &mut Cx<Main>) -> Element {
 /// The field and what it found.
 pub fn finding(v: &mut Main, ground: Rgba, cx: &mut Cx<Main>) -> Element {
     // (Without a sidebar it stands under the header's own buttons.)
-    let side = if v.beside(v.wide) { RIGHT } else { m::WINDOW_INSET };
+    let side = if v.covered() { m::WINDOW_INSET } else { RIGHT };
     let field = div()
+        .capture_key_down(cx.listener(|v: &mut Main, e: &KeyDownEvent, cx| crate::view::search_key(v, e, cx)))
         .w_full()
         .flex_shrink_0()
         .px(px(side))
@@ -861,7 +863,7 @@ pub fn finding(v: &mut Main, ground: Rgba, cx: &mut Cx<Main>) -> Element {
         .flex_row()
         .items_center()
         .gap(px(m::TIGHT))
-        .child(div().flex_1().min_w_0().child(olo_kit::widgets::TextControl::new(cx, &v.search)))
+        .child(div().flex_1().min_w_0().child(olo_kit::widgets::TextControl::new(cx, v.search.read(cx).field())))
         .child(tool("stop-finding", w("Stop Finding"), Mark::Cross, does(cx, "stop-finding")));
     let Some(f) = &v.found else { return div().into_element() };
     if f.asks {
@@ -872,7 +874,7 @@ pub fn finding(v: &mut Main, ground: Rgba, cx: &mut Cx<Main>) -> Element {
         };
         return div().size_full().flex().flex_col().child(asks::head(side, LEFT, cx)).child(div().flex_1().min_h_0().child(inner)).into_element();
     }
-    let none = f.done && f.to_come.is_empty() && f.were.is_empty();
+    let none = f.done && f.listed().next().is_none();
     let inner = if none && !f.words.is_empty() {
         let words = f.words.clone();
         EmptyState::new(w("Nothing found")).detail(say!("No event has “{}”.", words)).compact(true).into_element()
@@ -881,7 +883,17 @@ pub fn finding(v: &mut Main, ground: Rgba, cx: &mut Cx<Main>) -> Element {
     } else {
         rows(v, Which::Found, ground, cx)
     };
-    div().size_full().flex().flex_col().child(field).child(div().flex_1().min_h_0().child(inner)).into_element()
+    div().size_full().flex().flex_col().children((!crate::view::has_field(v, v.wide)).then_some(field)).child(div().flex_1().min_h_0().child(inner)).into_element()
+}
+
+/// What was found, at the right of the days, while the sidebar is hidden.
+pub fn found_list(v: &mut Main, wide: f32, cx: &mut Cx<Main>) -> Element {
+    let p = theme::palette();
+    let ground = sidebar::row_behind(&p, false, false);
+    let edge = canvas(|g, b| style::vline(g, b.left(), b.top(), b.bottom(), sidebar::edge(&theme::palette()))).paint_key(12).absolute().inset_0();
+    let scale = olo_kit::scale_factor();
+    let inner = div().size_full().pl(px(style::line_pixels(scale) / scale)).child(finding(v, ground, cx));
+    div().relative().w(px(wide)).flex_shrink_0().h_full().bg(sidebar::ground(&p)).child(inner).child(edge).into_element()
 }
 
 pub fn view(v: &mut Main, wide: f32, cx: &mut Cx<Main>) -> Element {

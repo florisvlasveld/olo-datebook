@@ -41,6 +41,7 @@ light() {
     shot p1 two-weeks tab:agenda days:14
     shot p1 year days:7 view:year
     shot p1 event view:week next-meeting
+    shot p1 found sidebar find:mona
     $desk stop p1 > /dev/null
 }
 

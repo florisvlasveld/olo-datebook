@@ -411,7 +411,9 @@ impl Main {
     /// Where an event is in the window.
     pub fn place_of(&self, key: &str) -> Option<Bounds<olo_kit::Pixels>> {
         let shown = match self.shape {
-            _ if self.found.is_some() => side::place_of(self, key),
+            // (Of those that lie over the days or take the agenda's place, the
+            // row. Beside a list of its own the event itself.)
+            _ if self.found.is_some() && crate::view::found_width(self, self.wide) == 0.0 => side::place_of(self, key),
             Shape::Hours => week::place_of(self, key),
             Shape::Month => month::place_of(self, key),
             Shape::Year | Shape::Strip => None,

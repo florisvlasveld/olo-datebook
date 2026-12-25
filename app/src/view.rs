@@ -21,7 +21,7 @@ use crate::{
     month, plan, say, side,
     sizes::sized,
     strip, week, welcome, year,
-    win::{Kind, Main, Msg, Shape},
+    win::{Kind, Main, Msg, SEVEN, Shape, WIDE},
     words::{self, count, w},
 };
 
@@ -31,6 +31,10 @@ const FOOT: f32 = 30.0;
 const LOW: f32 = 300.0;
 /// The days keep at least this beside the sidebar.
 const REST: f32 = 640.0;
+/// The field of the search, where the header has room for it.
+const FIELD: f32 = 168.0;
+/// The least that is then left for the month and the meeting beside it.
+const NAMED: f32 = 340.0;
 
 /// A press that does a command of the window's.
 pub fn does(cx: &Cx<Main>, command: &'static str) -> impl Fn(&ClickEvent, &mut WindowCx) + 'static {
@@ -182,17 +186,60 @@ fn title(v: &Main) -> (String, String) {
     }
 }
 
+fn kinds() -> [Segment; 4] {
+    [w("Day"), w("Week"), w("Month"), w("Year")].map(Segment::new)
+}
+
+/// How wide the list of what was found is, at the right of the days. 0: the
+/// sidebar has it, or there is no room for it beside seven days.
+pub fn found_width(v: &Main, wide: f32) -> f32 {
+    if v.settings.sidebar && wide >= WIDE || v.plan.is_some() {
+        return 0.0;
+    }
+    // (It reaches from the field in the header to the edge of the window,
+    // past New Event.)
+    let new = button_width(&w("New Event"), true);
+    let list = (m::WINDOW_INSET + sized().wide(FIELD) + m::STACK + new + m::WINDOW_INSET).ceil();
+    if wide - list >= SEVEN { list } else { 0.0 }
+}
+
+/// Whether the header has the field of the search, over the list. If not
+/// it has a button, and the field is with what was found.
+pub fn has_field(v: &Main, wide: f32) -> bool {
+    let list = found_width(v, wide);
+    let others = 48.0 + button_width(&w("Today"), true) + 2.0 * m::TIGHT + segmented_width(&kinds()) + m::WINDOW_INSET + m::STACK;
+    // (The month and a meeting that begins now, with Join, go first.)
+    list > 0.0 && wide - list - others - m::WINDOW_INSET >= sized().wide(NAMED)
+}
+
+/// The field of the header and of the list under it.
+fn search(v: &Main, wide: f32, cx: &mut Cx<Main>) -> Element {
+    // (From a whole pixel on, or at 1.25× its words are one off those beside
+    // it.)
+    let (scale, top) = (olo_kit::scale_factor(), (HEADER - m::CONTROL_HEIGHT) / 2.0);
+    let off = (top * scale).round() / scale - top;
+    div().relative().top(px(off)).w(px(wide)).flex_shrink_0().capture_key_down(cx.listener(|v: &mut Main, e: &KeyDownEvent, cx| search_key(v, e, cx))).child(&v.search).into_element()
+}
+
+/// A key in the field, before the field has it.
+pub fn search_key(v: &mut Main, e: &KeyDownEvent, cx: &mut Cx<Main>) {
+    if !e.keystroke.modifiers.modified() && v.search_key(e.keystroke.key.as_str(), cx) {
+        cx.stop_propagation();
+    }
+}
+
 fn header(v: &mut Main, wide: f32, low: Option<&Foot>, cx: &mut Cx<Main>) -> Element {
     let (mut name, mut quiet) = title(v);
     if let Some(f) = low {
         quiet = f.0.clone();
     }
     let strip = v.shape == Shape::Strip;
-    let kinds = [w("Day"), w("Week"), w("Month"), w("Year")].map(Segment::new);
+    let kinds = kinds();
     let seg = segmented_width(&kinds);
     let today = button_width(&w("Today"), true);
     // What the controls take, from right to left.
-    let mut taken = 24.0 + m::STACK + 48.0 + today + 2.0 * m::TIGHT;
+    let field = if has_field(v, v.wide) { sized().wide(FIELD) } else { 0.0 };
+    let mut taken = field.max(24.0) + m::STACK + 48.0 + today + 2.0 * m::TIGHT;
     let new = button_width(&w("New Event"), true);
     let has_new = wide >= 660.0;
     taken += m::STACK + if has_new { new } else { 24.0 };
@@ -255,7 +302,8 @@ fn header(v: &mut Main, wide: f32, low: Option<&Foot>, cx: &mut Cx<Main>) -> Ele
         let choose = cx.listener(|v: &mut Main, n: &usize, cx| v.command_later(format!("view:{}", Kind::ALL[(*n).min(3)].word()), cx));
         row = row.child(div().ml(px(m::WINDOW_INSET)).child(SegmentedControl::new("view", kinds, kind).width(seg).on_choose(choose)));
     }
-    row = row.child(div().ml(px(m::STACK)).child(tool("find", w("Find"), Mark::Find, does(cx, "find"))));
+    let find = if field > 0.0 { search(v, field, cx) } else { tool("find", w("Find"), Mark::Find, does(cx, "find")).into_element() };
+    row = row.child(div().ml(px(m::STACK)).flex_shrink_0().child(find));
     let may = v.new_calendar(None).is_some();
     let new: Element = if has_new {
         Button::new(w("New Event")).id("new-event").small().beside(style::PLAIN_SIZE).enabled(may).on_click(does(cx, "new-event")).into_element()
@@ -349,10 +397,11 @@ fn trouble(t: &Trouble, cx: &mut Cx<Main>) -> Element {
     div().size_full().child(e.icon("calendar")).into_element()
 }
 
-/// The days, or what a search found when the sidebar has no place.
+/// The days, or what a search found when there is no room for it beside
+/// them.
 fn main_part(v: &mut Main, wide: f32, cx: &mut Cx<Main>) -> Element {
     let p = theme::palette();
-    if v.found.is_some() && !v.beside(v.wide) {
+    if v.covered() {
         return div().size_full().bg(style::c(p.document_background)).child(side::finding(v, p.document_background, cx)).into_element();
     }
     match v.shape {
@@ -394,7 +443,9 @@ pub fn body(v: &mut Main, cx: &mut Cx<Main>) -> Element {
             div().relative().size_full().child(card::view(v, wide, high, cx)).into_element()
         } else {
             let beside = v.beside(wide) && v.plan.is_none();
+            // (What was found has a place under the header, beside the days.)
             let at = v.main_width(wide);
+            let list = if v.found.is_some() { found_width(v, wide) } else { 0.0 };
             let mut row = div().relative().flex_1().min_h_0().flex().flex_row();
             if v.plan.is_some() {
                 row = row.child(div().w(px(wide - at)).flex_shrink_0().h_full().child(plan::panel(v, wide - at, cx)));
@@ -403,8 +454,11 @@ pub fn body(v: &mut Main, cx: &mut Cx<Main>) -> Element {
                 row = row.child(div().w(px(wide - at)).flex_shrink_0().h_full().child(side::view(v, wide - at, cx)));
             }
             if at > 0.0 {
-                let days = div().w_full().flex_1().min_h_0().bg(style::c(p.document_background)).child(main_part(v, at, cx));
-                let head = if v.plan.is_some() { plan::header(v, at, cx) } else { header(v, at, foot.as_ref().filter(|_| low), cx) };
+                let mut days = div().w_full().flex_1().min_h_0().bg(style::c(p.document_background)).child(main_part(v, at, cx));
+                if list > 0.0 {
+                    days = div().w_full().flex_1().min_h_0().flex().flex_row().child(days.w(px(at)).flex_shrink_0().h_full()).child(side::found_list(v, list, cx));
+                }
+                let head = if v.plan.is_some() { plan::header(v, at, cx) } else { header(v, at + list, foot.as_ref().filter(|_| low), cx) };
                 row = row.child(div().flex_1().min_w_0().h_full().flex().flex_col().child(head).child(days));
             }
             if beside {

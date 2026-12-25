@@ -175,15 +175,20 @@ fn search_looks_everywhere_and_shows_each_once() {
         (WORK, event("Review", "2027-01-21T12:00:00+01:00", "2027-01-21T13:00:00+01:00", json!({ "attendees": [{ "email": "eva@harbour.example", "displayName": "Eva de Wit" }] }))),
     ]);
     let look = |w: &str| {
-        let (a, b) = find(&b, w, &at("2027-01-13T12:00"), 50);
+        let hits = find(&b, w, &at("2027-01-13T12:00"), 50);
         let t = |v: Vec<Happening>| v.into_iter().map(|h| format!("{} {}", h.event.title, h.start.date())).collect::<Vec<_>>();
-        (t(a), t(b))
+        (t(hits.to_come), t(hits.were))
     };
     assert_eq!(look("CAFE noord"), (vec!["Coffee 2027-01-20".into()], vec!["Café Noord 2026-03-02".into()]));
     assert_eq!(look("notes").0, ["Stand-up 2027-01-18"], "a series is found once, at its next day");
     assert_eq!(look("wit").0, ["Review 2027-01-21"]);
     assert_eq!(look("nothing"), (vec![], vec![]));
     assert!(look("<b>").0.is_empty());
+    // It knows all that have the words, also past the most it lists.
+    let hits = find(&b, "cafe", &at("2027-01-13T12:00"), 1);
+    let mut ids: Vec<&str> = hits.ids.iter().map(|i| &**i).collect();
+    ids.sort_unstable();
+    assert_eq!((hits.to_come.len(), hits.were.len(), ids), (1, 1, vec!["Café Noord", "Coffee", "Stand-up"]));
 }
 
 #[test]

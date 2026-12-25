@@ -154,7 +154,7 @@ pub fn open(v: &mut Main, was: Option<Was>, cx: &mut Cx<Main>) -> bool {
         said: None,
         scroll: ScrollHandle::new(),
     });
-    v.found = None;
+    v.let_go(cx);
     v.over = false;
     v.on = Some(key);
     show(v, day);

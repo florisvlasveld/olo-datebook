@@ -1,13 +1,15 @@
 //! Search: every calendar, every year, without the network. Each event
 //! once, at its next time or else at its last.
 
+use std::{collections::HashSet, sync::Arc};
+
 use jiff::{Timestamp, ToSpan as _, Zoned};
 
 use crate::{
-    book::Book,
+    book::{Book, Events},
     days::{Happening, of_calendar},
     many,
-    model::{Event, Status},
+    model::{Calendar, Event, Id, Status},
     notes,
 };
 
@@ -77,17 +79,26 @@ fn score(e: &Event, words: &[String]) -> Option<u32> {
     Some(total)
 }
 
-/// Events with all these words. What is still to come stands first, the
-/// nearest on top, then what was, the latest on top. `most` of each.
-pub fn find(book: &Book, words: &str, now: &Zoned, most: usize) -> (Vec<Happening>, Vec<Happening>) {
+/// What a search found.
+#[derive(Default)]
+pub struct Hits {
+    /// The nearest on top.
+    pub to_come: Vec<Happening>,
+    /// The latest on top.
+    pub were: Vec<Happening>,
+    /// Every event and series that has the words, however many there are.
+    pub ids: HashSet<Id>,
+}
+
+/// Events with all these words, `most` of what is to come and of what was.
+pub fn find(book: &Book, words: &str, now: &Zoned, most: usize) -> Hits {
     let words: Vec<String> = fold(words).split_whitespace().map(str::to_owned).collect();
     let (mut to_come, mut were) = (Vec::<(u32, Happening)>::new(), Vec::<(u32, Happening)>::new());
     if words.is_empty() {
-        return Default::default();
+        return Hits::default();
     }
     let all: Vec<_> = book.calendars().filter_map(|c| Some((c, book.events(&c.id)?))).flat_map(|(c, events)| events.all.values().map(move |e| (c, events, e))).collect();
-    let found = many::each(all, |(c, events, e)| {
-        let points = score(e, &words)?;
+    let look_at = |c: &Calendar, events: &Events, e: &Arc<Event>, points: u32| {
         if e.status == Status::Cancelled {
             return None;
         }
@@ -120,17 +131,24 @@ pub fn find(book: &Book, words: &str, now: &Zoned, most: usize) -> (Vec<Happenin
             return Some((true, points, h));
         }
         [31_i64, 400, 3660, 14650].iter().find_map(|d| look(&far(&last, -d), &last).into_iter().next_back()).map(|h| (false, points, h))
-    });
-    for (comes, points, h) in found.into_iter().flatten() {
-        if comes { to_come.push((points, h)) } else { were.push((points, h)) }
+    };
+    let found = many::each(all, |(c, events, e)| score(e, &words).map(|points| (e.id.clone(), look_at(c, events, e, points))));
+    let mut ids = HashSet::new();
+    for (id, hit) in found.into_iter().flatten() {
+        ids.insert(id);
+        match hit {
+            Some((true, points, h)) => to_come.push((points, h)),
+            Some((false, points, h)) => were.push((points, h)),
+            None => {}
+        }
     }
     let good = |points: u32| points > 3 * words.len() as u32;
     let done = |mut v: Vec<(u32, Happening)>, back: i64| {
         v.sort_by_key(|(p, h)| (good(*p), back * h.start.timestamp().as_second()));
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         // (In two calendars it is found once.)
         v.retain(|(_, h)| seen.insert((h.event.uid.clone(), h.start.timestamp())));
         v.into_iter().map(|(_, h)| h).take(most).collect()
     };
-    (done(to_come, 1), done(were, -1))
+    Hits { to_come: done(to_come, 1), were: done(were, -1), ids }
 }

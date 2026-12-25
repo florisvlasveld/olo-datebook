@@ -20,6 +20,9 @@ use crate::{
 pub const ROUND: f32 = 4.0;
 /// Its edge has its calendar's colour.
 const EDGE: f32 = 3.0;
+/// How well the words of an event that isn't searched for can be told from
+/// its ground.
+const FAINT: f32 = 3.0;
 /// Under this an event has one small line.
 const LOW: f32 = 20.0;
 
@@ -32,6 +35,8 @@ pub fn colour(c: Rgb, ground: Rgba) -> Rgba {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct State {
     pub over: bool,
+    /// It isn't what is searched for.
+    pub dim: bool,
     pub on: bool,
     pub hover: bool,
     /// The window's selection is the active one.
@@ -116,6 +121,13 @@ pub fn look(c: Rgb, sure: Sure, s: State, ground: Rgba, p: &Palette) -> Look {
         let quiet = style::c(readable(mix(fill, p.document_text, 0.66), fill, 4.5));
         return Look { edge: own, fill, ink: style::c(readable(p.document_text, fill, 4.5)), quiet };
     }
+    if s.dim {
+        // (No colour, so that what was found is all that has one.)
+        let fill = if matches!(sure, Sure::Waiting | Sure::No) || s.task { ground } else { mix(ground, p.document_text, if light { 0.035 } else { 0.05 }) };
+        let fill = if s.hover { mix(fill, p.document_text, 0.05) } else { fill };
+        let ink = style::c(readable(mix(fill, p.document_text, 0.4), fill, FAINT));
+        return Look { edge: mix(fill, p.document_text, 0.2), fill, ink, quiet: ink };
+    }
     let strength = match (s.over, light) {
         (true, true) => 0.09,
         (true, false) => 0.14,
@@ -199,7 +211,7 @@ fn ground(g: &mut Painter, r: Bounds<Pixels>, cy: Pixels, h: &Happening, s: Stat
     let round = Bounds { origin: point(r.left() - gap, r.top() - gap), size: size(r.size.width + gap * 2.0, r.size.height + gap * 2.0) };
     g.paint_quad(olo_kit::fill(round, style::c(behind)).corner_radii(px(ROUND) + gap));
     g.paint_quad(olo_kit::fill(r, style::c(l.fill)).corner_radii(px(ROUND)));
-    let own = colour(h.colours.first().copied().unwrap_or([128; 3]), behind);
+    let own = if s.dim { l.edge } else { colour(h.colours.first().copied().unwrap_or([128; 3]), behind) };
     if h.event.kind == Kind::Task {
         if !s.on {
             let line = style::hairline(g);
@@ -432,8 +444,10 @@ fn bar_in(g: &mut Painter, r: Bounds<Pixels>, h: &Happening, s: State, (before, 
         if s.hover {
             g.paint_quad(olo_kit::fill(r, style::c(mix(behind, p.document_text, 0.07))).corner_radii(px(ROUND)));
         }
-        l.quiet = marks::quiet(p, behind);
-        l.ink = if s.over { l.quiet } else { style::c(p.document_text) };
+        if !s.dim {
+            l.quiet = marks::quiet(p, behind);
+            l.ink = if s.over { l.quiet } else { style::c(p.document_text) };
+        }
         r.left() + px(4.0)
     } else {
         ground(g, r, cy, h, s, &l, behind, p)
@@ -484,8 +498,10 @@ fn line_in(g: &mut Painter, r: Bounds<Pixels>, h: &Happening, s: State, behind: 
         if s.hover {
             g.paint_quad(olo_kit::fill(r, style::c(fill)).corner_radii(px(ROUND)));
         }
-        l.quiet = marks::quiet(p, fill);
-        l.ink = if s.over || sure == Sure::No { l.quiet } else { style::c(p.document_text) };
+        if !s.dim {
+            l.quiet = marks::quiet(p, fill);
+            l.ink = if s.over || sure == Sure::No { l.quiet } else { style::c(p.document_text) };
+        }
     }
     let cy = r.center().y;
     let dot = point(r.left() + px(8.5), marks::level(g, cy, z.event()));

@@ -1067,6 +1067,84 @@ def a_key_stands_on_the_line_of_what_it_does():
 
 
 @test
+def without_the_sidebar_a_search_leaves_the_days():
+    """The field is in the header and the list under it, beside the days.
+    What wasn't found loses its colour there."""
+    t = yield T("beside")
+    t.app()
+    t.do("sidebar")
+    # An event in the hours, and one in the list at their right.
+    all_of = lambda name: sorted((n for n in t.nodes() if n["role"] == "ListItem" and n["name"] == name), key=lambda n: n["x"])
+    grey = lambda n: max(c := t.colour(n["x"] + n["width"] - 6, n["y"] + n["height"] - 4)) - min(c) < 8
+    party = t.still("the party", lambda: next(iter(all_of("Noor’s party")), None))
+    field = t.still("the field", lambda: t.node("TextInput", "Find"))
+    assert not grey(party)
+    t.key(53)  # /
+    t.wait("the keyboard in it", lambda: t.node("TextInput", "Find").get("focused"))
+    assert len(all_of("Design review")) == 1, "nothing is searched for yet"
+    # (Quickly, while the list comes and the days make room.)
+    t.type("mona")
+    t.wait("both", lambda: len(all_of("Design review")) == 2 and t.node("TextInput", "Find").get("value") == "mona")
+    now = t.still("the party", lambda: next(iter(all_of("Noor’s party")), None))
+    assert now["x"] < party["x"] and now["width"] < party["width"], (party, now)
+    assert t.still("the field", lambda: t.node("TextInput", "Find"))["x"] == field["x"]
+    t.wait("the party without colour", lambda: grey(now))
+    assert not grey(all_of("Design review")[0])
+    # The arrows go through the list, and Return opens the one they are at.
+    t.key(108)
+    t.wait("the first", lambda: all_of("Design review")[-1].get("selected"))
+    t.key(108)
+    t.wait("the second", lambda: all_of("Plan the spring fair")[-1].get("selected"))
+    t.key(28)
+    t.wait("its card", lambda: t.node("Dialog", "Plan the spring fair"))
+    t.key(ESC)
+    t.wait("no card", lambda: not t.node("Dialog", ""))
+    # The sidebar takes the list over, and gives it back.
+    t.do("sidebar")
+    t.wait("it at the left", lambda: (r := all_of("Budget with Mona")) and len(r) == 2 and r[0]["x"] < 20)
+    t.do("sidebar")
+    t.wait("it at the right", lambda: (r := all_of("Budget with Mona")) and len(r) == 2 and r[1]["x"] > now["x"])
+    # Escape ends it, and the keyboard is the days' again.
+    t.key(ESC)
+    t.wait("the party as it was", lambda: (r := all_of("Noor’s party")) and r[0]["width"] == party["width"] and not grey(r[0]))
+    assert not t.node("TextInput", "Find").get("value")
+    t.key(50)  # M
+    t.wait("the month", lambda: t.node("Heading", "January 2027") and all_of("Studio move"))
+    # The button in the field ends it too.
+    t.do("find")
+    t.type("rowing")
+    t.press("Button", "Clear Search")
+    t.wait("no list", lambda: not t.node("Heading", "To come"))
+    # In an empty field Escape gives the keyboard back, and nothing else.
+    t.key(ESC)
+    t.wait("the keyboard out of it", lambda: not t.node("TextInput", "Find").get("focused"))
+    t.key(17)  # W
+    t.wait("the week", lambda: all_of("Noor’s party"))
+
+
+@test
+def in_half_a_screen_the_list_has_the_field():
+    """The header has no room for it: that keeps the button, and the meeting
+    with Join."""
+    t = yield T("half", now=clock("13:52"), size="1920x1600")
+    t.app()
+    t.do("sidebar")
+    find = t.still("the button", lambda: t.node("Button", "Find"))
+    assert not t.node("TextInput", "Find") and t.node("Button", "Join")
+    t.click(find)
+    t.wait("the keyboard in the field", lambda: (t.node("TextInput", "Find") or {}).get("focused"))
+    t.type("bergen")
+    both = lambda: [n for n in t.nodes() if n["role"] == "ListItem" and n["name"] == "Walk in the dunes"]
+    t.wait("it in the days and in the list", lambda: len(both()) == 2)
+    assert t.node("Button", "Find") and t.node("Button", "Join")
+    t.press("Button", "Stop Finding")
+    t.wait("no list", lambda: len(both()) == 1 and not t.node("TextInput", "Find"))
+    # The last words come back, to go on with or to type over.
+    t.do("find")
+    t.wait("the same again", lambda: len(both()) == 2 and t.node("TextInput", "Find").get("value") == "bergen")
+
+
+@test
 def a_window_rests_once_nothing_moves():
     """No frame is drawn after a movement, nor once the light is out."""
     t = yield T("rests", now=clock("13:52"))

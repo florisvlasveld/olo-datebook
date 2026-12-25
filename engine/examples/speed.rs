@@ -90,7 +90,7 @@ fn main() {
     println!("  what waits for an answer: {n}, {} µs", t.elapsed().as_micros());
     for words in ["e", "person 7", "meeting 119"] {
         let t = Instant::now();
-        let n = find::find(&book, words, &z, 200).0.len();
+        let n = find::find(&book, words, &z, 200).to_come.len();
         println!("  a search for “{words}”: {n} to come, {} ms", t.elapsed().as_millis());
     }
     // One change, while a window holds the same copy.

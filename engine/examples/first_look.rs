@@ -309,7 +309,7 @@ fn main() -> std::process::ExitCode {
         println!("  {what}: {n} events, worked out in {} µs", t.elapsed().as_micros());
     }
     let t = Instant::now();
-    let found = find::find(&book, "e", &z, 200).0.len();
+    let found = find::find(&book, "e", &z, 200).to_come.len();
     println!("  a search with many answers ({found} to come): {} ms", t.elapsed().as_millis());
     let t = Instant::now();
     let runs: usize = news.events.iter().filter_map(|e| e.event.as_ref()).map(|e| notes::read(&e.notes).len()).sum();

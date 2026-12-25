@@ -12,7 +12,7 @@ use std::{
 use datebook_core::{
     Book, CalId,
     days::{self, Happening, Pick, between},
-    model::{Access, Calendar, Reply},
+    model::{Access, Calendar, Id, Reply},
     net::Fault,
     people::{Hours, Person},
     sets::Sets,
@@ -23,8 +23,10 @@ use jiff::{ToSpan as _, Zoned, civil::Date, tz::TimeZone};
 use olo_kit::{
     Child, Cx, Element, FocusHandle, KeyDownEvent, Menu, SharedString, View, WindowHandle, WindowOptions,
     due::Due as Alarm,
-    open_window, style,
-    widgets::{SidePane, TextField, TextFieldEvent, text_field},
+    open_window,
+    search::{SearchEvent, SearchField, search_field},
+    style,
+    widgets::SidePane,
 };
 use olo_sync::Mutex;
 use serde::{Deserialize, Serialize};
@@ -212,7 +214,7 @@ pub enum Msg {
     Told(Told),
     Command(String),
     SearchChanged,
-    Found(u64, Vec<Happening>, Vec<Happening>),
+    Found(u64, datebook_core::find::Hits),
     /// The clock, the language or the look changed.
     Tick,
     Service(bool),
@@ -240,7 +242,21 @@ pub struct Found {
     pub words: String,
     pub to_come: Vec<Item>,
     pub were: Vec<Item>,
+    /// Every event and series with the words, and of which search that is.
+    /// The others are faint in the days. None: nothing is known yet.
+    ids: Option<(u64, HashSet<Id>)>,
     pub done: bool,
+}
+
+impl Found {
+    pub fn listed(&self) -> impl Iterator<Item = &Item> {
+        self.to_come.iter().chain(&self.were)
+    }
+
+    /// Whether an event is in the days without having the words.
+    fn lacks(&self, i: &Item) -> bool {
+        self.ids.as_ref().is_some_and(|(_, ids)| !i.h.copies().any(|e| ids.contains(&e.id)))
+    }
 }
 
 pub struct Main {
@@ -286,7 +302,11 @@ pub struct Main {
     pub plan: Option<plan::Plan>,
     pub others: others::Others,
 
-    pub search: Child<TextField>,
+    pub search: Child<SearchField>,
+    /// The last words that were searched for, and how many searches there
+    /// were.
+    sought: String,
+    searches: u64,
     pub found: Option<Found>,
 
     pub focus: FocusHandle,
@@ -369,11 +389,10 @@ impl Main {
         let settings = Settings::shared();
         sizes::set(settings.sizes());
         motion::set(settings.animations);
-        let search = text_field(cx, |f| f.name(w("Find")).hint(w("Titles, places, guests and notes")).no_controls());
-        cx.subscribe(&search, |_: &mut Main, e: &TextFieldEvent, cx| match e {
-            TextFieldEvent::Changed => cx.send(Msg::SearchChanged),
-            TextFieldEvent::Entered => cx.send(Msg::Command("found:first".into())),
-            _ => {}
+        let search = search_field(cx, w("Find"));
+        cx.subscribe(&search, |_: &mut Main, e: &SearchEvent, cx| match e {
+            SearchEvent::Changed => cx.send(Msg::SearchChanged),
+            SearchEvent::Entered => cx.send(Msg::Command("found:first".into())),
         });
         olo_kit::app_menu::on_about(cx, forms::about);
         let to = cx.messenger();
@@ -414,6 +433,8 @@ impl Main {
             plan: None,
             others: others::Others::default(),
             search,
+            sought: String::new(),
+            searches: 0,
             found: None,
             focus: FocusHandle::new(),
             focused: false,
@@ -500,7 +521,8 @@ impl Main {
 
     pub fn state(&self, i: &Item) -> draw::State {
         let new = matches!(i.key.as_str(), acts::NEW | acts::TYPED | drag::DRAWN);
-        draw::State { over: i.h.is_over(&self.now) && !new, on: self.is_on(i) && !new, hover: false, active: self.focused, new, moving: self.drag.as_ref().is_some_and(|d| d.moves(&i.key)), task: tasks::is(i) }
+        let dim = !new && self.found.as_ref().is_some_and(|f| f.lacks(i));
+        draw::State { over: i.h.is_over(&self.now) && !new, dim, on: self.is_on(i) && !new, hover: false, active: self.focused, new, moving: self.drag.as_ref().is_some_and(|d| d.moves(&i.key)), task: tasks::is(i) }
     }
 
     pub fn account_name(&self, address: &str) -> String {
@@ -566,7 +588,7 @@ impl Main {
     }
 
     pub fn go(&mut self, d: Option<Date>, cx: &mut Cx<Self>) {
-        self.uncover();
+        self.uncover(cx);
         self.turned = true;
         self.day = d.filter(|d| *d != self.today());
         self.run = None;
@@ -580,7 +602,7 @@ impl Main {
     /// Back or forward by what shows: a day, a week, a month.
     fn turn(&mut self, forward: bool, cx: &mut Cx<Self>) {
         let sign = if forward { 1 } else { -1 };
-        self.uncover();
+        self.uncover(cx);
         self.close_card(cx);
         self.turned = true;
         match self.shape {
@@ -737,6 +759,11 @@ impl Main {
         self.lit.as_ref().filter(|l| l.0 == key).map_or(0.0, |l| motion::lit(l.1))
     }
 
+    /// The search that makes events faint, for the key of a drawing.
+    pub fn faint(&self) -> Option<u64> {
+        self.found.as_ref()?.ids.as_ref().map(|i| i.0)
+    }
+
     /// The light, for the key of a drawing.
     pub fn light(&self) -> Option<(&str, u32)> {
         self.lit.as_ref().map(|l| (l.0.as_str(), motion::lit(l.1).to_bits())).filter(|l| l.1 != 0)
@@ -793,13 +820,22 @@ impl Main {
         if self.plan.is_some() {
             return wide - plan::wide(wide);
         }
-        if self.beside(wide) { wide - self.pane.width() } else { wide }
+        let side = if self.beside(wide) { self.pane.width() } else { 0.0 };
+        wide - side - if self.found.is_some() { view::found_width(self, wide) } else { 0.0 }
+    }
+
+    /// Without a place beside the days, what was found lies over them.
+    pub fn covered(&self) -> bool {
+        self.found.is_some() && !self.beside(self.wide) && view::found_width(self, self.wide) == 0.0
     }
 
     /// Day has a list at its right when there is room for both, and when
     /// the agenda beside it doesn't say the same.
     pub fn list_width(&self, main: f32) -> f32 {
         if self.plan.is_some() {
+            return 0.0;
+        }
+        if self.found.is_some() && !self.beside(self.wide) {
             return 0.0;
         }
         let agenda = main < self.wide && !self.settings.calendars && self.found.is_none();
@@ -969,32 +1005,48 @@ impl Main {
 
     pub fn find(&mut self, words: &str, cx: &mut Cx<Self>) {
         self.close_card(cx);
-        if self.found.as_ref().is_none_or(|f| f.asks) {
-            self.found = Some(Found::default());
-        }
-        if self.search.read(cx).text() != words {
-            self.search.update(cx, |f, cx| f.set_text(words, cx));
-        }
+        self.search.update(cx, |f, cx| f.set_text(words, cx));
         if !self.beside(self.wide) {
             self.over = false;
         }
-        self.search.focus(cx);
+        self.search.update(cx, |f, cx| f.focus(cx));
+        // (A field in the header has its list only while it has words.)
+        if words.trim().is_empty() && view::has_field(self, self.wide) {
+            self.found = None;
+        } else if self.found.as_ref().is_none_or(|f| f.asks) {
+            self.found = Some(Found::default());
+        }
         self.look(cx);
         cx.invalidate();
     }
 
+    /// The words in the field changed.
+    fn typed(&mut self, cx: &mut Cx<Self>) {
+        let words = self.search.read(cx).text(cx).trim().to_owned();
+        if view::has_field(self, self.wide) {
+            if words.is_empty() {
+                self.found = None;
+            } else if self.found.as_ref().is_none_or(|f| f.asks) {
+                self.close_card(cx);
+                self.found = Some(Found::default());
+            }
+        }
+        self.look(cx);
+    }
+
     fn look(&mut self, cx: &mut Cx<Self>) {
-        let words = self.search.read(cx).text().trim().to_owned();
-        let Some(f) = &mut self.found else { return };
-        f.run += 1;
+        let words = self.search.read(cx).text(cx).trim().to_owned();
+        let Some(f) = self.found.as_mut().filter(|f| !f.asks) else { return };
+        self.searches += 1;
+        f.run = self.searches;
         f.words = words.clone();
         if words.is_empty() {
-            (f.to_come, f.were, f.done) = (Vec::new(), Vec::new(), true);
+            *f = Found { run: f.run, done: true, ..Found::default() };
             return;
         }
         f.done = false;
         let (run, book, now) = (f.run, self.book.clone(), self.now.clone());
-        cx.work(move || datebook_core::find::find(&book, &words, &now, 60), move |(a, b)| Msg::Found(run, a, b));
+        cx.work(move || datebook_core::find::find(&book, &words, &now, 60), move |hits| Msg::Found(run, hits));
     }
 
     /// The copy changed: what was found may have too.
@@ -1004,16 +1056,62 @@ impl Main {
         }
     }
 
-    /// In a narrow window what was found lies over the days. It goes when
-    /// the person asks for other days.
-    fn uncover(&mut self) {
-        if !self.beside(self.wide) {
-            self.found = None;
+    /// What was found and lies over the days goes when the person asks for
+    /// other days.
+    fn uncover(&mut self, cx: &mut Cx<Self>) {
+        if self.covered() {
+            self.let_go(cx);
         }
     }
 
+    /// The search is over, and its field empty.
+    pub fn let_go(&mut self, cx: &mut Cx<Self>) -> bool {
+        let words = self.search.read(cx).text(cx).to_owned();
+        if !words.is_empty() {
+            self.search.update(cx, |f, cx| f.set_text("", cx));
+            self.sought = words;
+        }
+        self.found.take().is_some()
+    }
+
+    /// The keys of the field that go to what was found: up and down through
+    /// it, with the days along.
+    pub fn search_key(&mut self, key: &str, cx: &mut Cx<Self>) -> bool {
+        let down = match key {
+            "escape" => {
+                // (With nothing to end, the days have the keyboard again.)
+                if self.found.is_none() && self.card.is_none() {
+                    self.focus.focus(cx);
+                    cx.invalidate();
+                } else {
+                    self.escape(cx);
+                }
+                return true;
+            }
+            "up" => false,
+            "down" => true,
+            _ => return false,
+        };
+        let Some(f) = self.found.as_ref().filter(|f| !f.asks) else { return false };
+        let at = f.listed().position(|i| self.on.as_ref() == Some(&i.key));
+        let to = match (at, down) {
+            (None, _) => 0,
+            (Some(n), true) => n + 1,
+            (Some(n), false) => n.saturating_sub(1),
+        };
+        let next = f.listed().nth(to).cloned();
+        if let Some(i) = next {
+            // (A card that closes takes the keyboard along.)
+            if self.close_card(cx) {
+                self.search.update(cx, |f, cx| f.field().focus(cx));
+            }
+            self.bring(&i, cx);
+        }
+        true
+    }
+
     fn stop_finding(&mut self, cx: &mut Cx<Self>) -> bool {
-        if self.found.take().is_none() {
+        if !self.let_go(cx) {
             return false;
         }
         self.focus.focus(cx);
@@ -1380,7 +1478,7 @@ impl Main {
     }
 
     fn set_kind(&mut self, k: Kind, cx: &mut Cx<Self>) {
-        self.uncover();
+        self.uncover(cx);
         self.close_card(cx);
         if self.settings.kind() != k {
             // (A month was scrolled: its day comes along.)
@@ -1674,16 +1772,25 @@ impl Main {
             }
             "strip-month" => self.strip.month = !self.strip.month,
             "find" => {
-                let words = if rest.is_empty() { self.search.read(cx).text().to_owned() } else { rest };
+                // (Where the field comes with the list, the last search comes
+                // back, to go on with or to type over.)
+                let words = match self.search.read(cx).text(cx) {
+                    _ if !rest.is_empty() => rest,
+                    "" if !view::has_field(self, self.wide) => self.sought.clone(),
+                    now => now.to_owned(),
+                };
                 self.find(&words, cx);
             }
             "found" => {
-                let Some(key) = self.found.as_ref().and_then(|f| f.to_come.first().or(f.were.first())).map(|i| i.key.clone()) else { return false };
+                // (The one that the arrows chose, or else the first.)
+                let chosen = |f: &Found| f.listed().find(|i| self.on.as_ref() == Some(&i.key)).or(f.listed().next()).map(|i| i.key.clone());
+                let Some(key) = self.found.as_ref().filter(|f| !f.asks).and_then(chosen) else { return false };
                 return self.open_lit(&key, cx);
             }
             "stop-finding" => return self.stop_finding(cx),
             "asked" => {
                 self.close_card(cx);
+                self.let_go(cx);
                 self.found = Some(Found { asks: true, done: true, ..Found::default() });
                 if !self.beside(self.wide) {
                     self.over = false;
@@ -1958,14 +2065,10 @@ impl View for Main {
                 self.refit(cx);
             }
             Msg::Command(c) => _ = self.command(&c, cx),
-            Msg::SearchChanged => {
-                if self.found.is_some() {
-                    self.look(cx);
-                }
-            }
-            Msg::Found(run, to_come, were) => {
+            Msg::SearchChanged => self.typed(cx),
+            Msg::Found(run, hits) => {
                 if let Some(f) = self.found.as_mut().filter(|f| f.run == run) {
-                    (f.to_come, f.were, f.done) = (Item::all(to_come), Item::all(were), true);
+                    (f.to_come, f.were, f.ids, f.done) = (Item::all(hits.to_come), Item::all(hits.were), Some((run, hits.ids)), true);
                     side::found(self);
                 }
             }
@@ -2027,7 +2130,7 @@ impl View for Main {
             on: self.on.clone(),
             card: self.card.is_some(),
             asks: self.found.as_ref().is_some_and(|f| f.asks),
-            find: self.found.as_ref().is_some_and(|f| !f.asks).then(|| self.search.read(cx).text().to_owned()),
+            find: self.found.as_ref().is_some_and(|f| !f.asks).then(|| self.search.read(cx).text(cx).to_owned()),
             over: self.over,
             kept: self.card.as_ref().filter(|c| c.unsaved() || c.fresh.is_some() || c.edit.is_some() || !c.note.is_empty() || self.plan.is_some()).map(|c| Kept {
                 parts: c.parts.clone(),

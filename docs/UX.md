@@ -28,7 +28,8 @@ It opens at 1180 × 780. The header is 46 high, the sidebar 208 wide and an hour
 ### Header
 
 The month and week number, then the next meeting, ‹ Today ›, Day Week Month Year,
-search and New Event. The next meeting shows from 10 minutes before its start until 5
+search and New Event. Search is a button while the sidebar shows, and a field while it is
+hidden (section 10). The next meeting shows from 10 minutes before its start until 5
 minutes after. Join is there when it has a video link. When two start together, the
 one you accepted comes first.
 
@@ -371,7 +372,20 @@ R sync, ? all keys. In Datebook N makes a new event. In Google it goes forward, 
 does.
 
 Arrows go from event to event, Return opens the card and Tab goes through its lines.
-Search looks at titles, places, guests and notes in every calendar, offline.
+![A search while the sidebar is hidden](pictures/found.png)
+
+Search (⌘F or /) looks at titles, places, guests and notes in every calendar, offline.
+
+- What it found takes the agenda's place in the sidebar. While the sidebar is hidden it is
+  in a list at the right, under the field in the header, and the days stay beside it. The
+  list comes with the first letter and goes with the last.
+- In the week and the month, events that weren't found lose their colour.
+- Up and down in the field go through the list, with the days along. Return opens the card.
+  Escape ends the search.
+- In a window too narrow for the field in the header, that keeps the button, and the field
+  is at the top of the list. Without room for seven days beside the list, it lies over them.
+
+The invitations to answer use the same place.
 
 ## 11. Text size, spacing and the height of an hour
 

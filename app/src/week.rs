@@ -1137,7 +1137,7 @@ fn drawn(v: &Main) -> u64 {
         Some(Hit::Name(n)) => (3, n),
         _ => (0, 0),
     };
-    style::key((c.rev, hover, &v.on, v.focused, c.wide.to_bits(), far(c), v.light()))
+    style::key((c.rev, hover, &v.on, v.focused, c.wide.to_bits(), far(c), v.light(), v.faint()))
 }
 
 /// The wheel and the touchpad over the hours: sideways goes to other
