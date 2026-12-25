@@ -698,7 +698,8 @@ impl Main {
     /// Goes a step on with everything that moves, once for each frame.
     fn animate(&mut self, cx: &mut Cx<Self>) {
         let goes = self.week.go_on() | self.month.go_on();
-        if !goes {
+        // (A frame can come before the copy without it does.)
+        if !goes && self.going.as_ref().is_some_and(|k| !self.here.is() || self.real(k).is_none()) {
             self.going = None;
         }
         let more = goes | self.lit.as_ref().is_some_and(|l| motion::light_moves(l.1));
