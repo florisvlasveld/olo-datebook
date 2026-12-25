@@ -140,6 +140,8 @@ class T:
         """Red, green and blue at a place in the window."""
         from PIL import Image  # (Olo's own pictures need it too.)
         w = self.d.window("Datebook")
+        # (Until it is on the screen, what is seen there is the desktop.)
+        self.drawn(w)
         c = next(v for v in json.loads(self.ts("ipc", '{"type":"list_windows"}'))["windows"] if v["id"] == w["id"])["content"]
         self.ts("shot", self.d.dir / "dot.png", c["x"] + x, c["y"] + y, 1, 1)
         return Image.open(self.d.dir / "dot.png").convert("RGB").getpixel((0, 0))
@@ -859,7 +861,8 @@ def what_is_done_here_is_seen_to_move():
     t.wait("it chosen", lambda: t.dark(was))
     t.do("nudge:1+180")
     now = t.wait("its new place", lambda: t.slab("Print proofs", "Friday, 13:00") or t.slab("Print proofs", "13:00 to 14:00"))
-    assert t.dark(was) and not t.dark(now), "it is still on its way"
+    seen = (t.dark(was), t.dark(now))
+    assert seen == (True, False), ("it is still on its way", seen, was, now)
     t.click(now)
     t.sees("Friday, 15 January, 13:00 to 14:00")
     t.do("close-card")
