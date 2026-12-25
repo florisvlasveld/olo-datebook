@@ -47,10 +47,15 @@ pub struct State {
 /// Where an event is drawn, and where it stands: not the same while it is
 /// on its way.
 #[derive(Debug, Clone, Copy)]
-pub struct Place {
+pub struct Place<'a> {
     pub at: Bounds<Pixels>,
     /// How much of it shows, for one that comes or goes.
     pub shown: f32,
+    /// It fades as it goes, and isn't covered.
+    pub fades: bool,
+    /// How it looked before it was answered a moment ago, and how far it is
+    /// from that.
+    pub was: Option<(&'a Happening, f32)>,
     /// It goes over others, so it needs a ground of its own.
     pub over: bool,
     /// Where whoever reads the window finds it, and what cuts that. None: it
@@ -275,12 +280,33 @@ pub fn block(g: &mut Painter, to: Place, h: &Happening, s: State, behind: Rgba, 
         node(g, h, (Bounds { size: size(r.size.width, high), ..r }, clip), s, now);
     }
     let r = style::snap(g, to.at);
+    let all = |g: &mut Painter, seen| answered(g, r, (h, s), to.was, |g, h, s| written(g, r, seen, h, s, behind, clear, p));
     if to.shown >= 1.0 {
-        return written(g, r, r, h, s, behind, clear, p);
+        return all(g, r);
+    }
+    if to.fades {
+        return g.with_element_opacity(Some(to.shown), |g| all(g, r));
     }
     let seen = style::snap(g, Bounds { size: size(r.size.width, r.size.height * to.shown), ..r });
     if seen.size.height >= px(2.0) {
-        g.with_content_mask(Some(ContentMask { bounds: seen }), |g| written(g, r, seen, h, s, behind, clear, p));
+        g.with_content_mask(Some(ContentMask { bounds: seen }), |g| all(g, seen));
+    }
+}
+
+/// An event on its way from how it looked to how it looks with its answer:
+/// Yes and Maybe fill it from the left, and with No it fades to that.
+fn answered(g: &mut Painter, r: Bounds<Pixels>, (h, s): (&Happening, State), was: Option<(&Happening, f32)>, f: impl Fn(&mut Painter, &Happening, State)) {
+    let Some((old, far)) = was else { return f(g, h, s) };
+    if matches!(sure(h), Sure::No | Sure::Waiting) {
+        f(g, old, s);
+        return g.with_element_opacity(Some(far), |g| f(g, h, s));
+    }
+    // (A chosen one looks the same with every answer. It is filled as the
+    // others are, and so becomes the chosen one again.)
+    f(g, old, State { on: false, ..s });
+    let part = style::snap(g, Bounds { size: size(r.size.width * far, r.size.height), ..r });
+    if part.size.width > px(0.0) {
+        g.with_content_mask(Some(ContentMask { bounds: part }), |g| f(g, h, s));
     }
 }
 
@@ -369,12 +395,12 @@ fn note(g: &mut Painter, last: &str, points: f32, room: Pixels, r: Bounds<Pixels
 /// goes on past the days that show.
 #[allow(clippy::too_many_arguments)]
 pub fn bar(g: &mut Painter, to: Place, h: &Happening, s: State, ends: (bool, bool), behind: Rgba, now: &Zoned, p: &Palette) {
-    row(g, to, h, s, behind, now, |g, r| bar_in(g, r, h, s, ends, behind, p));
+    row(g, to, h, s, behind, now, |g, r, h, s| bar_in(g, r, h, s, ends, behind, p));
 }
 
 /// A row that `f` draws: all of it, or as much as shows of one that comes
 /// or goes.
-fn row(g: &mut Painter, to: Place, h: &Happening, s: State, behind: Rgba, now: &Zoned, f: impl FnOnce(&mut Painter, Bounds<Pixels>)) {
+fn row(g: &mut Painter, to: Place, h: &Happening, s: State, behind: Rgba, now: &Zoned, f: impl Fn(&mut Painter, Bounds<Pixels>, &Happening, State)) {
     if let Some((r, clip)) = to.stands {
         let r = style::snap(g, r);
         node(g, h, (r, clip), s, now);
@@ -383,11 +409,15 @@ fn row(g: &mut Painter, to: Place, h: &Happening, s: State, behind: Rgba, now: &
     if to.over {
         g.paint_quad(olo_kit::fill(r, style::c(behind)).corner_radii(px(ROUND)));
     }
+    let all = |g: &mut Painter| answered(g, r, (h, s), to.was, |g, h, s| f(g, r, h, s));
     if to.shown >= 1.0 {
-        return f(g, r);
+        return all(g);
+    }
+    if to.fades {
+        return g.with_element_opacity(Some(to.shown), all);
     }
     let seen = Bounds { size: size(r.size.width * to.shown, r.size.height), ..r };
-    g.with_content_mask(Some(ContentMask { bounds: seen }), |g| f(g, r));
+    g.with_content_mask(Some(ContentMask { bounds: seen }), all);
 }
 
 fn bar_in(g: &mut Painter, r: Bounds<Pixels>, h: &Happening, s: State, (before, after): (bool, bool), behind: Rgba, p: &Palette) {
@@ -439,7 +469,7 @@ fn bar_in(g: &mut Painter, r: Bounds<Pixels>, h: &Happening, s: State, (before, 
 /// An event in a line of the month: a dot, its name, and its time at the
 /// right.
 pub fn line(g: &mut Painter, to: Place, h: &Happening, s: State, behind: Rgba, now: &Zoned, p: &Palette) {
-    row(g, to, h, s, behind, now, |g, r| line_in(g, r, h, s, behind, p));
+    row(g, to, h, s, behind, now, |g, r, h, s| line_in(g, r, h, s, behind, p));
 }
 
 fn line_in(g: &mut Painter, r: Bounds<Pixels>, h: &Happening, s: State, behind: Rgba, p: &Palette) {

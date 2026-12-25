@@ -160,7 +160,7 @@ class T:
         click then goes past it."""
         placed = lambda: not next(v for v in json.loads(self.ts("ipc", json.dumps({"type": "list_windows"})))["windows"] if v["id"] == w["id"]).get("unplaced")
         self.wait("the window's place", placed)
-        self.wait("the window's picture", lambda: self.d.ask(w["pid"], {"window_picture": w["surface"]}).get("ready"))
+        self.wait(f"the picture of “{w['title']}”", lambda: self.d.ask(w["pid"], {"window_picture": w["surface"]}).get("ready"))
 
     def click(self, n, title=""):
         w = self.d.window(title)
@@ -849,7 +849,7 @@ def the_wheel_zooms_and_turns_and_scrolls():
 def what_is_done_here_is_seen_to_move():
     """Where an event stands is known at once, and what is clicked is there.
     What is drawn goes there."""
-    t = yield T("glide", now=clock("13:52"), motion=300)
+    t = yield T("glide", now=clock("13:52"), motion=3000)
     t.app()
     t.do("select:" + t.wait("its key", lambda: t.key_of("Print proofs", "14")))
     was = t.slab("Print proofs", "10:00 to 11:00")
@@ -873,6 +873,110 @@ def what_is_done_here_is_seen_to_move():
     t.do("new-at:2027-01-14T17:00+60")
     t.wait("the new one", lambda: t.slab("New Event"))
     assert t.colour(x, y) == ground, "it is still coming"
+
+
+@test
+def an_answer_is_seen_in_the_week():
+    """Yes fills the event from the left, and with No it fades. The window
+    says so at once."""
+    t = yield T("answer", now=clock("13:52"), motion=300)
+    t.app()
+    t.do("select:" + t.wait("its key", lambda: t.key_of("Plan the spring fair", "14")))
+    n = t.wait("it", lambda: t.slab("Plan the spring fair"))
+    t.wait("it chosen", lambda: t.dark(n))
+    left = lambda: sum(t.colour(n["x"] + 2, n["y"] + n["height"] / 2)) < 400
+    t.do("reply:yes")
+    t.wait("the answer", lambda: "Not answered yet" not in t.slab("Plan the spring fair")["value"])
+    t.wait("it filling", lambda: left() and not t.dark(n))
+    # Without animations it is filled there and then.
+    t.do("animations")
+    t.wait("it filled", lambda: t.dark(n))
+    t.do("animations")
+    t.do("reply:no")
+    t.wait("it gone", lambda: not t.slab("Plan the spring fair"))
+    assert t.dark(n), "it still fades"
+    t.do("animations")
+    t.wait("it out of the picture", lambda: not t.dark(n))
+
+
+@test
+def a_card_comes_from_the_side_of_its_event():
+    t = yield T("comes", now=clock("13:52"), motion=3000)
+    t.app()
+    place = lambda name: t.wait(name, lambda: (n := t.node("Dialog", name)) and n["x"])
+    for name, day, side in (("Budget with Mona", "11", 1), ("Drinks", "15", -1)):
+        t.do("event:" + t.wait("its key", lambda: t.key_of(name, day)))
+        a = place(name)
+        t.do("animations")
+        b = t.still(name, lambda: t.node("Dialog", name))["x"]
+        assert 1 < (b - a) * side <= 8, (name, a, b)
+        t.do("animations")
+        t.do("close-card")
+        t.wait("it closed", lambda: not t.node("Dialog", name))
+
+
+@test
+def the_card_goes_along_to_the_time_that_was_found():
+    """It stood where the event was, over the event itself."""
+    t = yield T("along", now=clock("13:52"), motion=0)
+    t.app()
+    t.do("new-at:2027-01-14T09:00+60")
+    t.type("Budget")
+    t.do("invite:mona@harbour.example")
+    t.do("find-time")
+    t.sees("Everyone is free")
+    found = lambda when: lambda: any(when in (n.get("value") or "") for n in t.nodes() if n["name"] == "Budget")
+    for when in ("13:30 to 14:30", "18 January, 11:00 to 12:00"):
+        t.do("next-free")
+        t.wait(when, found(when))
+    t.do("plan:done")
+    card = t.still("the card", lambda: t.node("Dialog", "Budget"))
+    n = t.slab("Budget")
+    assert card["x"] >= n["x"] + n["width"] or card["x"] + card["width"] <= n["x"], (card, n)
+
+
+@test
+def the_hours_grow_round_the_pointer():
+    """And in Find a Time the event goes to its next time over the columns."""
+    t = yield T("grow", now=clock("13:52"), motion=3000)
+    t.app()
+    t.do("select:" + t.wait("its key", lambda: t.key_of("Print proofs", "14")))
+    was = t.slab("Print proofs")
+    t.wait("it chosen", lambda: t.dark(was))
+    t.drawn(t.d.window())
+    c = json.loads(t.ts("ipc", json.dumps({"type": "list_windows"})))["windows"][0]["content"]
+    n = t.slab("Noor’s party")
+    y = n["y"] + n["height"] * 0.4
+    t.ts("move", c["x"] + n["x"] + 30, c["y"] + y)
+    time.sleep(0.3)
+    t.do("hours:taller")
+    m = t.wait("taller hours", lambda: (m := t.slab("Noor’s party")) and m["height"] > n["height"] * 1.2 and m)
+    assert abs(m["y"] + m["height"] * 0.4 - y) <= 1.5, (n, m, y)
+    now = t.slab("Print proofs")
+    assert t.dark(was) and not t.dark(now), "they are still growing"
+    t.do("animations")
+    t.wait("them grown", lambda: t.dark(now) and not t.dark(was))
+    t.do("animations")
+    t.do("hours:usual")
+    t.do("new-at:2027-01-14T09:00+60")
+    t.type("Budget")
+    t.do("invite:mona@harbour.example")
+    t.do("find-time")
+    t.sees("Everyone is free")
+    def blocks(when):
+        all = [n for n in t.nodes() if n["role"] == "ListItem" and n["name"] == "Budget" and when in (n.get("value") or "")]
+        return all if len(all) == 2 else None
+    a = t.wait("both columns", lambda: blocks("09:00 to 10:00"))[1]
+    def green(n):
+        """Whether the event is drawn there."""
+        r, g, b = t.colour(n["x"] + n["width"] - 12, n["y"] + n["height"] * 0.25)
+        return g - max(r, b) > 10
+    t.wait("it in the picture", lambda: green(a))
+    t.do("next-free")
+    b = t.wait("its new time", lambda: blocks("13:30 to 14:30"))[1]
+    assert green(a) and not green(b), "it is still on its way"
+    t.do("animations")
+    t.wait("it there", lambda: green(b) and not green(a))
 
 
 @test
@@ -944,11 +1048,12 @@ def a_window_rests_once_nothing_moves():
     t = yield T("rests", now=clock("13:52"))
     t.app()
     key = t.wait("its key", lambda: t.key_of("Print proofs", "14"))
+    asked = t.key_of("Plan the spring fair", "14")
     def rests():
         t.frames()
         time.sleep(0.5)
         return t.frames() == 0
-    for command in ("next", "back", f"event:{key}", "close-card", "nudge:0+60", "undo", "view:month", "next"):
+    for command in ("next", "back", f"event:{key}", "close-card", "nudge:0+60", "undo", "hours:taller", "hours:usual", f"select:{asked}", "reply:yes", "reply:no", "view:month", "next"):
         t.do(command)
         t.wait(f"an end to {command}", rests)
 
@@ -1159,7 +1264,8 @@ def guests_hear_only_what_they_are_to_hear():
     t.do("today")
     t.wait("the question", lambda: len(t.d.windows()) > 1)
     t.key(ESC)
-    t.wait("the card", lambda: t.node("Button", "Send Changes"))
+    # (The card's buttons are there behind the question too.)
+    t.wait("the card", lambda: len(t.d.windows()) == 1 and t.node("Button", "Send Changes"))
     t.press("Button", "Save Without Mail")
     t.at_google("Kick-off", lambda e: e.get("location") == "Room 9")
     assert len(t.mail()) == 1 and "sendUpdates=none" in t.changes()[-1][2], (t.mail(), t.changes())

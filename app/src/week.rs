@@ -24,7 +24,7 @@ use crate::{
     acts::Touch,
     drag::{self, At, End},
     draw, marks,
-    motion::{self, Drift, Flight, Piece},
+    motion::{self, Answers, Drift, Flight, Piece},
     others::{self, is_theirs},
     plan, say,
     sizes::{Sizes, sized},
@@ -138,6 +138,16 @@ struct Slide {
     past: Vec<(f32, Lay)>,
 }
 
+/// Hours on their way to another height, or up and down to where an event
+/// is.
+struct Roll {
+    way: Drift,
+    /// How high an hour was, and where the first one began, from the top of
+    /// what shows of them.
+    hour: f32,
+    top: f32,
+}
+
 /// Days as they are drawn: so many columns to the right, and which of the
 /// columns of the window they are seen in.
 struct Sheet<'a> {
@@ -158,6 +168,10 @@ pub struct State {
     slide: Option<Slide>,
     /// How high the head is, when that changes.
     head: Option<Drift>,
+    roll: Option<Roll>,
+    answers: Option<Answers>,
+    /// Where the pointer is, while it is over the days.
+    pub pointer: Option<Point<Pixels>>,
     /// Goes up whenever anything of this changed.
     rev: u64,
     pub hover: Option<Hit>,
@@ -276,26 +290,33 @@ fn arrange(v: &mut Main, cols: Vec<Col>, items: Vec<Item>, mine: impl Fn(&Item, 
     let rows = bars.iter().map(|b| b.row + 1).max().unwrap_or(0);
     let new = Lay { wide: v.week.wide, cols, items, bars, slabs: done, lanes, aside, rows };
     let turned = std::mem::take(&mut v.turned);
-    let (moves, here) = (motion::moves() && v.plan.is_none(), v.here.is() && v.drag.is_none());
+    let (moves, here) = (motion::moves(), v.here.is() && v.drag.is_none());
     let gutter = gutters(v).0;
+    let old = std::mem::replace(&mut v.week.lay, new);
+    let no = v.said_no(&old.items, &v.week.lay.items);
     let c = &mut v.week;
-    let old = std::mem::replace(&mut c.lay, new);
     c.rev += 1;
     c.hover = None;
     if !moves || old.cols.is_empty() || old.wide != c.wide {
-        (c.flight, c.slide, c.head) = (None, None, None);
+        (c.flight, c.slide, c.head, c.roll, c.answers) = (None, None, None, None, None);
         return;
     }
     let (was, high) = (motion::at(c.head.as_ref(), old.head_high()), c.lay.head_high());
     if old.cols == c.lay.cols {
-        let (from, to) = (old.pieces(gutter), c.lay.pieces(gutter));
-        c.flight = Flight::on(c.flight.take(), (&old.items, &from), (&c.lay.items, &to), &v.same, here, |_| true);
+        let hour = sized().hour();
+        let (from, to) = (old.pieces(gutter, hour), c.lay.pieces(gutter, hour));
+        c.flight = Flight::on(c.flight.take(), (&old.items, &from), (&c.lay.items, &to), &v.same, &no, here, |_| true);
+        c.answers = Answers::on(c.answers.take(), &old.items, &c.lay.items, &v.same, here);
+        if c.flight.is_some() {
+            // (Its places are those in hours of this height.)
+            c.roll.take_if(|r| r.hour != hour);
+        }
         if old.head_high() != high {
             c.head = here.then(|| Drift::from(was));
         }
         return;
     }
-    c.flight = None;
+    (c.flight, c.answers) = (None, None);
     c.slide = passed(&old.cols, &c.lay.cols).filter(|_| turned).and_then(|by| Slide::on(c.slide.take(), old, by));
     c.head = c.slide.as_ref().filter(|_| was != high).map(|_| Drift::from(was));
 }
@@ -373,8 +394,8 @@ impl Lay {
         if self.aside == 0 { 0.0 } else { (lane_wide().1 * self.aside as f32 + 2.0).min((step * 0.4).round()) }
     }
 
-    fn lane_at(&self, l: &Lane, gutter: f32) -> Bounds<Pixels> {
-        let (step, hour) = (self.step(gutter), sized().hour());
+    fn lane_at(&self, l: &Lane, gutter: f32, hour: f32) -> Bounds<Pixels> {
+        let step = self.step(gutter);
         let each = (self.lanes_wide(step) - 2.0) / self.aside.max(1) as f32;
         let x = gutter + step * (l.col + 1) as f32 - 3.0 - each * (self.aside + 1 - l.who) as f32 + 2.0;
         let (y, high) = (l.from as f32 / 60.0 * hour, ((l.to - l.from) as f32 / 60.0 * hour - 1.0).max(3.0));
@@ -414,10 +435,14 @@ impl Lay {
     }
 
     fn slab(&self, s: &Slab, gutter: f32) -> Bounds<Pixels> {
+        self.slab_at(s, gutter, sized().hour())
+    }
+
+    /// The same with hours of another height.
+    fn slab_at(&self, s: &Slab, gutter: f32, hour: f32) -> Bounds<Pixels> {
         let step = self.step(gutter);
         let part = (step - 5.0 - self.lanes_wide(step)) / s.place.columns.max(1) as f32;
         let deep = (s.place.depth as f32 * STEP_IN).min(part * s.place.span as f32 * 0.6);
-        let hour = sized().hour();
         let y = s.from as f32 / 60.0 * hour;
         let room = (s.room - s.from) as f32 / 60.0 * hour - 1.0;
         let high = ((s.to - s.from) as f32 / 60.0 * hour - 1.0).max(LOWEST.min(room)).max(6.0);
@@ -427,9 +452,9 @@ impl Lay {
     }
 
     /// Everything that is drawn, the bars first.
-    fn pieces(&self, gutter: f32) -> Vec<Piece<What>> {
+    fn pieces(&self, gutter: f32, hour: f32) -> Vec<Piece<What>> {
         let bars = self.bars.iter().filter(|b| b.row < MOST).map(|b| Piece { item: b.item, at: self.bar(b, gutter), what: What::Bar(*b) });
-        bars.chain(self.slabs.iter().map(|s| Piece { item: s.item, at: self.slab(s, gutter), what: What::Slab(*s) })).collect()
+        bars.chain(self.slabs.iter().map(|s| Piece { item: s.item, at: self.slab_at(s, gutter, hour), what: What::Slab(*s) })).collect()
     }
 
     /// How many events of whole days have no row in this column.
@@ -461,6 +486,19 @@ impl State {
         self.pending.get().unwrap_or_else(|| f32::from(self.scroll.offset().y))
     }
 
+    /// How high an hour is drawn now that will be `hour` high, and where the
+    /// first one begins, from the top of what shows of them.
+    fn rolled(&self, hour: f32) -> (f32, f32) {
+        let top = self.offset();
+        self.roll.as_ref().map_or((hour, top), |r| (motion::mixed(r.hour, hour, r.way.far()), motion::mixed(r.top, top, r.way.far())))
+    }
+
+    /// From where the hours were seen (`rolled`) they go to where they are.
+    fn roll_from(&mut self, (hour, top): (f32, f32)) {
+        let moves = motion::moves() && (hour, top) != (sized().hour(), self.offset());
+        self.roll = moves.then(|| Roll { way: Drift::from(0.0), hour, top });
+    }
+
     /// The days as they are drawn now, those that stay first. Each is seen
     /// where none before it is.
     fn sheets(&self) -> Vec<Sheet<'_>> {
@@ -485,7 +523,13 @@ impl State {
 
     /// Goes a step on with all that moves. False: nothing does.
     pub fn go_on(&mut self) -> bool {
-        let mut on = Flight::step(&mut self.flight) | motion::step(&mut self.head);
+        let mut on = Flight::step(&mut self.flight) | motion::step(&mut self.head) | Answers::step(&mut self.answers);
+        if let Some(r) = self.roll.take() {
+            let mut way = Some(r.way);
+            motion::step(&mut way);
+            self.roll = way.map(|way| Roll { way, ..r });
+            on |= self.roll.is_some();
+        }
         if let Some(s) = self.slide.take() {
             let mut off = Some(s.off);
             motion::step(&mut off);
@@ -618,10 +662,14 @@ pub fn begin_again(v: &mut Main) {
 }
 
 /// Another height of an hour or size of text: what is at `at`, or in the
-/// middle, stays there.
-pub fn refit(v: &mut Main, was: Sizes, at: Option<Point<Pixels>>, cx: &mut Cx<Main>) {
+/// middle, stays there. `glides`: the hours are seen to grow round it.
+pub fn refit(v: &mut Main, was: Sizes, at: Option<Point<Pixels>>, glides: bool, cx: &mut Cx<Main>) {
     let g = grid(v);
-    let c = &v.week;
+    let at = at.filter(|p| g.contains(p));
+    let c = &mut v.week;
+    // (They may have been on their way.)
+    let seen = c.rolled(was.hour());
+    c.roll = None;
     if !c.placed {
         return;
     }
@@ -629,6 +677,11 @@ pub fn refit(v: &mut Main, was: Sizes, at: Option<Point<Pixels>>, cx: &mut Cx<Ma
     let y = at.map_or(high / 2.0, |p| f32::from(p.y - g.top()).clamp(0.0, high));
     let hour = (y - c.offset()) / was.hour();
     scroll_to(v, y - hour * sized().hour(), cx);
+    if glides {
+        // (An event on its way knows its place in the old hours only.)
+        v.week.flight = None;
+        v.week.roll_from(seen);
+    }
 }
 
 /// How far the hours can go up.
@@ -643,7 +696,8 @@ fn scroll_to(v: &Main, y: f32, cx: &mut Cx<Main>) {
     v.week.scroll.set_offset_once_laid_out(cx, point(px(0.0), px(y)));
 }
 
-/// Scrolls until an event shows, if it is above or below what does.
+/// Scrolls until an event shows, if it is above or below what does. After
+/// something was done to it here, the hours go there as it does.
 pub fn reveal(v: &mut Main, key: &str, cx: &mut Cx<Main>) {
     if !v.week.placed {
         return;
@@ -656,7 +710,11 @@ pub fn reveal(v: &mut Main, key: &str, cx: &mut Cx<Main>) {
     if top >= shown && (top + high <= shown + room || top + 40.0 <= shown + room && high > room) {
         return;
     }
+    let seen = v.week.rolled(sized().hour());
     scroll_to(v, -(top - (room - high).max(0.0) * 0.35).max(0.0), cx);
+    if v.here.is() {
+        v.week.roll_from(seen);
+    }
 }
 
 /// Where the hours begin: just before the first event of the days in
@@ -695,14 +753,22 @@ fn beside_line(g: &Painter, b: Bounds<Pixels>, r: Bounds<Pixels>) -> Bounds<Pixe
     Bounds { origin: point(left, b.top() + r.top()), size: size(b.left() + r.right() - left, r.size.height) }
 }
 
+/// How high an hour is drawn now, and where all of them are, for a canvas
+/// that will stand at `b`.
+fn rolled(v: &Main, b: Bounds<Pixels>) -> (f32, Bounds<Pixels>) {
+    let (hour, top) = v.week.rolled(sized().hour());
+    (hour, if v.week.roll.is_some() { Bounds { origin: point(b.left(), b.top() + px(top - v.week.offset())), size: size(b.size.width, px(24.0 * hour)) } } else { b })
+}
+
 /// Draws the days in the columns under the hours' names, those that slide
-/// past too: `f` gets a sheet of them, where its canvas is, and for the days
-/// that stay where that will be and what cuts it.
-fn each_sheet(v: &Main, g: &mut Painter, b: Bounds<Pixels>, gutter: f32, f: impl Fn(&mut Painter, &Sheet, Bounds<Pixels>, Option<(Bounds<Pixels>, Bounds<Pixels>)>)) {
+/// past too: `f` gets a sheet of them, where its canvas is (`b` for those
+/// that don't slide), and for the days that stay where that will be
+/// (`stand`) and what cuts it.
+fn each_sheet(v: &Main, g: &mut Painter, (b, stand): (Bounds<Pixels>, Bounds<Pixels>), gutter: f32, f: impl Fn(&mut Painter, &Sheet, Bounds<Pixels>, Option<(Bounds<Pixels>, Bounds<Pixels>)>)) {
     let (c, clip) = (&v.week, g.content_mask().bounds);
     let step = c.lay.step(gutter);
     for s in c.sheets() {
-        let stands = s.live.then_some((b, clip));
+        let stands = s.live.then_some((stand, clip));
         if c.slide.is_none() {
             f(g, &s, b, stands);
             continue;
@@ -736,33 +802,57 @@ fn state(v: &Main, s: &Sheet, n: usize) -> draw::State {
     draw::State { hover: s.live && v.week.hover == Some(Hit::Item(n)), ..v.state(&s.lay.items[n]) }
 }
 
-/// Where a piece is drawn, from the left and the top of `b`, and where it
-/// stands.
-fn placed(g: &Painter, b: Bounds<Pixels>, stands: Option<(Bounds<Pixels>, Bounds<Pixels>)>, (at, shown): (Bounds<Pixels>, f32), to: Bounds<Pixels>) -> draw::Place {
-    draw::Place { at: beside_line(g, b, at), shown, over: false, stands: stands.map(|(b, clip)| (beside_line(g, b, to), clip)) }
+/// A piece as it is drawn now.
+struct Now<'a> {
+    what: What,
+    item: &'a Item,
+    /// Its number in the days that stay. None: it is going.
+    n: Option<usize>,
+    at: Bounds<Pixels>,
+    shown: f32,
+    fades: bool,
+    /// Where it stands.
+    to: Bounds<Pixels>,
 }
 
-/// Draws the pieces of a sheet that `f` draws, on their way or not. Those
-/// that go past others lie over them, and so do those that go and lay over
-/// others before.
-fn each_piece(v: &Main, s: &Sheet, gutter: f32, mut f: impl FnMut(What, &Item, Option<usize>, (Bounds<Pixels>, f32), Bounds<Pixels>)) {
+impl<'a> Now<'a> {
+    /// Where it is drawn, from the left and the top of `b`, and where whoever
+    /// reads the window finds it.
+    fn place(&self, v: &'a Main, g: &Painter, b: Bounds<Pixels>, stands: Option<(Bounds<Pixels>, Bounds<Pixels>)>) -> draw::Place<'a> {
+        let stands = stands.filter(|_| self.n.is_some()).map(|(b, clip)| (beside_line(g, b, self.to), clip));
+        let was = v.week.answers.as_ref().and_then(|a| a.of(&self.item.key));
+        draw::Place { at: beside_line(g, b, self.at), shown: self.shown, fades: self.fades, was, over: false, stands }
+    }
+
+    fn look(&self, v: &Main, s: &Sheet) -> draw::State {
+        self.n.map_or_else(|| v.state(self.item), |n| state(v, s, n))
+    }
+}
+
+/// Draws the pieces of a sheet that `f` draws, on their way or not, in hours
+/// of this height. Those that go past others lie over them, and so do those
+/// that go and lay over others before.
+fn each_piece<'a>(v: &'a Main, s: &Sheet<'a>, gutter: f32, hour: f32, mut f: impl FnMut(Now<'a>)) {
     let flight = v.week.flight.as_ref().filter(|_| s.live);
-    let all = s.lay.pieces(gutter);
+    let all = s.lay.pieces(gutter, hour);
+    let stand = v.week.roll.is_some().then(|| s.lay.pieces(gutter, sized().hour()));
+    let goes = |o: &'a motion::Gone<What>, shown: f32| Now { what: o.what, item: &o.item, n: None, at: o.at, shown, fades: o.fades, to: o.at };
     let lay_over = |w: What| matches!(w, What::Slab(s) if s.place.depth > 0);
-    for (o, shown) in flight.iter().flat_map(|w| w.gone()).filter(|(o, _)| !lay_over(o.what)) {
-        f(o.what, &o.item, None, (o.at, shown), o.at);
+    for (o, shown) in flight.into_iter().flat_map(|w| w.gone()).filter(|(o, _)| !lay_over(o.what)) {
+        f(goes(o, shown));
     }
     let over = |n: usize| flight.is_some_and(|w| w.travels(n, all[n].at));
     for past in [false, true] {
         for (n, p) in all.iter().enumerate().filter(|(n, _)| over(*n) == past) {
-            f(p.what, &s.lay.items[p.item], Some(p.item), flight.map_or((p.at, 1.0), |w| w.at(n, p.at)), p.at);
+            let (at, shown) = flight.map_or((p.at, 1.0), |w| w.at(n, p.at));
+            f(Now { what: p.what, item: &s.lay.items[p.item], n: Some(p.item), at, shown, fades: false, to: stand.as_ref().map_or(p.at, |all| all[n].at) });
         }
         if flight.is_none() {
             return;
         }
         if !past {
-            for (o, shown) in flight.iter().flat_map(|w| w.gone()).filter(|(o, _)| lay_over(o.what)) {
-                f(o.what, &o.item, None, (o.at, shown), o.at);
+            for (o, shown) in flight.into_iter().flat_map(|w| w.gone()).filter(|(o, _)| lay_over(o.what)) {
+                f(goes(o, shown));
             }
         }
     }
@@ -775,16 +865,15 @@ fn paint_head(v: &Main, g: &mut Painter, b: Bounds<Pixels>) {
     let (z, c) = (sized(), &v.week.lay);
     let (gutter, other) = gutters(v);
     let quiet = marks::quiet(&p, p.document_background);
-    each_sheet(v, g, b, gutter, |g, s, b, stands| {
+    each_sheet(v, g, (b, b), gutter, |g, s, b, stands| {
         columns(v, s.lay, g, b, gutter, &p);
         paint_names(v, s, g, b, stands, gutter, &p);
         let mut lit = None;
-        each_piece(v, s, gutter, |what, item, n, at, to| {
-            let What::Bar(bar) = what else { return };
-            let to = placed(g, b, stands.filter(|_| n.is_some()), at, to);
-            let look = n.map_or_else(|| v.state(item), |n| state(v, s, n));
-            draw::bar(g, to, &item.h, look, (bar.before, bar.after), tinted(v, s.lay, bar.col, &p), &v.now, &p);
-            lit = Some((to.at, v.light_on(&item.key))).filter(|l| l.1 > 0.0).or(lit);
+        each_piece(v, s, gutter, sized().hour(), |x| {
+            let What::Bar(bar) = x.what else { return };
+            let to = x.place(v, g, b, stands);
+            draw::bar(g, to, &x.item.h, x.look(v, s), (bar.before, bar.after), tinted(v, s.lay, bar.col, &p), &v.now, &p);
+            lit = Some((to.at, v.light_on(&x.item.key))).filter(|l| l.1 > 0.0).or(lit);
         });
         let hidden = || {
             let (key, _) = v.light().filter(|_| s.live)?;
@@ -889,10 +978,11 @@ fn paint_names(v: &Main, s: &Sheet, g: &mut Painter, b: Bounds<Pixels>, stands: 
 fn paint_grid(v: &Main, g: &mut Painter, b: Bounds<Pixels>) {
     olo_kit::review::own_grid(g, b);
     let p = theme::palette();
-    let (hour, gutter) = (sized().hour(), gutters(v).0);
-    each_sheet(v, g, b, gutter, |g, s, b, _| {
+    let gutter = gutters(v).0;
+    let (hour, b) = rolled(v, b);
+    each_sheet(v, g, (b, b), gutter, |g, s, b, _| {
         columns(v, s.lay, g, b, gutter, &p);
-        paint_shades(v, s.lay, g, b, gutter, &p);
+        paint_shades(v, s.lay, g, b, (gutter, hour), &p);
     });
     if v.week.slide.is_some() {
         style::vline(g, b.left() + px(gutter), b.top(), b.bottom(), marks::rule(&p));
@@ -903,8 +993,8 @@ fn paint_grid(v: &Main, g: &mut Painter, b: Bounds<Pixels>) {
 }
 
 /// What lies outside working hours.
-fn paint_shades(v: &Main, c: &Lay, g: &mut Painter, b: Bounds<Pixels>, gutter: f32, p: &Palette) {
-    let (hour, step) = (sized().hour(), c.step(gutter));
+fn paint_shades(v: &Main, c: &Lay, g: &mut Painter, b: Bounds<Pixels>, (gutter, hour): (f32, f32), p: &Palette) {
+    let step = c.step(gutter);
     let shade = |ground: Rgba| style::c(mix(ground, p.document_text, if c.planned() { 0.055 } else { 0.032 }));
     let band = plan::band(v);
     let line = px(marks::whole(g, 1.0));
@@ -935,22 +1025,22 @@ fn paint_shades(v: &Main, c: &Lay, g: &mut Painter, b: Bounds<Pixels>, gutter: f
 
 fn paint_slabs(v: &Main, g: &mut Painter, b: Bounds<Pixels>) {
     let p = theme::palette();
-    let (hour, gutter) = (sized().hour(), gutters(v).0);
-    each_sheet(v, g, b, gutter, |g, s, b, stands| {
+    let (gutter, stand) = (gutters(v).0, b);
+    let (hour, b) = rolled(v, b);
+    each_sheet(v, g, (b, stand), gutter, |g, s, b, stands| {
         for l in &s.lay.lanes {
             if let Some(busy) = others::shown(v).get(l.who).and_then(|w| w.busy.get(l.busy)) {
-                let r = s.lay.lane_at(l, gutter);
+                let r = s.lay.lane_at(l, gutter, hour);
                 others::paint_lane(v, g, Bounds { origin: b.origin + r.origin, size: r.size }, l.who, busy, tinted(v, s.lay, l.col, &p), &p);
             }
         }
         let mut lit = None;
-        each_piece(v, s, gutter, |what, item, n, at, to| {
-            let What::Slab(slab) = what else { return };
-            let to = placed(g, b, stands.filter(|_| n.is_some()), at, to);
+        each_piece(v, s, gutter, hour, |x| {
+            let What::Slab(slab) = x.what else { return };
+            let to = x.place(v, g, b, stands);
             let clear = slab.clear.map(|m| (m - slab.from) as f32 / 60.0 * hour - 1.0);
-            let look = n.map_or_else(|| v.state(item), |n| state(v, s, n));
-            draw::block(g, to, &item.h, look, tinted(v, s.lay, slab.col, &p), clear, &v.now, &p);
-            lit = Some((to.at, v.light_on(&item.key))).filter(|l| l.1 > 0.0).or(lit);
+            draw::block(g, to, &x.item.h, x.look(v, s), tinted(v, s.lay, slab.col, &p), clear, &v.now, &p);
+            lit = Some((to.at, v.light_on(&x.item.key))).filter(|l| l.1 > 0.0).or(lit);
         });
         // (Over those beside it.)
         if let Some((at, strong)) = lit {
@@ -963,15 +1053,18 @@ fn paint_slabs(v: &Main, g: &mut Painter, b: Bounds<Pixels>) {
 /// The line is behind the events, whose titles it would strike through.
 /// `today` is how many columns from the first it is, which isn't a whole
 /// number while the days slide. `stays`: it is among the days that come.
+/// An hour is drawn `hour` high, and all of them `down` below their place.
 #[allow(clippy::too_many_arguments)]
-fn now((today, stays): (Option<f32>, bool), columns: usize, gutters: (f32, f32), step: f32, other: Option<jiff::tz::TimeZone>, day: Date, line: bool, wide: f32) -> Element {
+fn now((today, stays): (Option<f32>, bool), (hour, down): (f32, f32), columns: usize, gutters: (f32, f32), step: f32, other: Option<jiff::tz::TimeZone>, day: Date, line: bool, wide: f32) -> Element {
     let zone = other.as_ref().and_then(|t| t.iana_name().map(str::to_owned));
     canvas(move |g, b| {
         let p = theme::palette();
         let z = datebook_core::clock::now();
         let (gutter, other_wide) = gutters;
-        let hour = sized().hour();
-        let y = style::snap_coord(g, b.top() + px((z.hour() as f32 + z.minute() as f32 / 60.0) * hour));
+        let hours = z.hour() as f32 + z.minute() as f32 / 60.0;
+        let stands = style::snap_coord(g, b.top() + px(hours * sized().hour()));
+        let b = Bounds { origin: point(b.left(), b.top() + px(down)), size: b.size };
+        let y = style::snap_coord(g, b.top() + px(hours * hour));
         let ink = style::c(p.document_text);
         if today.is_some() {
             g.paint_again_within((60 - z.second() as i64).max(1) as f64);
@@ -988,7 +1081,7 @@ fn now((today, stays): (Option<f32>, bool), columns: usize, gutters: (f32, f32),
             }
             let r = style::snap(g, Bounds { origin: point(x, y - px(1.0)), size: size(to - x, px(2.0)) });
             style::fill_rect(g, r, ink);
-            g.agent(agent::Node { role: "Label", name: Some(say!("Now: {}", words::time(z.time())).into()), bounds: r, enabled: true, ..Default::default() });
+            g.agent(agent::Node { role: "Label", name: Some(say!("Now: {}", words::time(z.time())).into()), bounds: Bounds { origin: point(r.left(), r.top() + stands - y), size: r.size }, enabled: true, ..Default::default() });
             return;
         }
         let quiet = marks::quiet(&p, p.document_background);
@@ -1018,14 +1111,16 @@ fn now((today, stays): (Option<f32>, bool), columns: usize, gutters: (f32, f32),
             marks::disc(g, point(b.left() + px(gutter + step * col), y), 8.0, ink);
         }
     })
-    .paint_key(style::key((today.map(f32::to_bits), stays, columns, step.to_bits(), gutters.0.to_bits(), gutters.1.to_bits(), zone, day.to_string(), line, wide.to_bits())))
+    .paint_key(style::key((today.map(f32::to_bits), stays, hour.to_bits(), down.to_bits(), columns, step.to_bits(), gutters.0.to_bits(), gutters.1.to_bits(), zone, day.to_string(), line, wide.to_bits())))
     .absolute()
     .inset_0()
 }
 
-/// How far everything that moves is.
-fn far(c: &State) -> [Option<u32>; 2] {
-    [c.flight.as_ref().map(|f| f.far().to_bits()), c.slide.as_ref().map(|s| s.off.at(0.0).to_bits())]
+/// How far everything that moves is: the days and the hours, and the events
+/// in them.
+fn far(c: &State) -> ([Option<u32>; 2], [Option<u32>; 2]) {
+    let days = [c.slide.as_ref().map(|s| s.off.at(0.0).to_bits()), c.roll.as_ref().map(|r| r.way.far().to_bits())];
+    (days, [c.flight.as_ref().map(|f| f.far().to_bits()), c.answers.as_ref().map(|a| a.far().to_bits())])
 }
 
 fn drawn(v: &Main) -> u64 {
@@ -1119,6 +1214,7 @@ pub fn view(v: &mut Main, cx: &mut Cx<Main>) -> Element {
     if !v.week.placed && v.week.wide > 0.0 && !v.week.lay.cols.is_empty() {
         let y = -begin(v);
         scroll_to(v, y, cx);
+        v.week.roll = None;
         v.week.placed = true;
         v.week.begun.set(true);
     }
@@ -1130,9 +1226,10 @@ pub fn view(v: &mut Main, cx: &mut Cx<Main>) -> Element {
     let columns = if c.lay.cols.iter().any(Col::part) { 1 } else { c.lay.cols.len() };
     let day = c.lay.cols.first().map_or(v.today(), |d| d.day);
     let stays = c.lay.cols.iter().any(|d| d.day == v.today());
-    let layer = |line: bool| now((today, stays), columns, (gutter, other), step, zone.clone(), day, line, c.wide);
+    let (hour, top) = c.rolled(sized().hour());
+    let layer = |line: bool| now((today, stays), (hour, top - c.offset()), columns, (gutter, other), step, zone.clone(), day, line, c.wide);
     let names = olo_kit::view_canvas::<Main>(paint_head).key_by::<Main>(drawn).size_full();
-    let lines = olo_kit::view_canvas::<Main>(paint_grid).key_by::<Main>(|v| style::key((v.week.rev, v.week.wide.to_bits(), far(&v.week)[1]))).absolute().inset_0();
+    let lines = olo_kit::view_canvas::<Main>(paint_grid).key_by::<Main>(|v| style::key((v.week.rev, v.week.wide.to_bits(), far(&v.week).0))).absolute().inset_0();
     let slabs = olo_kit::view_canvas::<Main>(paint_slabs).key_by::<Main>(drawn).absolute().inset_0();
     let head = div().relative().w_full().h(px(motion::at(c.head.as_ref(), c.lay.head_high()).round())).flex_shrink_0().child(names).on_scroll_wheel(cx.listener(wheel));
     let inner = div()
@@ -1171,6 +1268,7 @@ pub fn view(v: &mut Main, cx: &mut Cx<Main>) -> Element {
         )
         .cursor(if v.drag.is_some() { CursorStyle::Arrow } else { v.week.edge.unwrap_or(CursorStyle::Arrow) })
         .on_mouse_move(cx.listener(|v: &mut Main, e: &MouseMoveEvent, cx| {
+            v.week.pointer = Some(e.position);
             if v.drag.is_some() {
                 return;
             }
@@ -1190,8 +1288,11 @@ pub fn view(v: &mut Main, cx: &mut Cx<Main>) -> Element {
         .on_mouse_up(MouseButton::Left, cx.listener(drag::let_go))
         .on_mouse_up_out(MouseButton::Left, cx.listener(drag::let_go))
         .on_hover(cx.listener(|v: &mut Main, over: &bool, cx| {
-            if !over && v.week.hover.take().is_some() {
-                cx.invalidate();
+            if !over {
+                v.week.pointer = None;
+                if v.week.hover.take().is_some() {
+                    cx.invalidate();
+                }
             }
         }))
         .child(head)

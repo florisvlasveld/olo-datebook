@@ -1,6 +1,7 @@
 //! What moves: an event on its way to another time, one that comes or
-//! goes, the days that slide past, and the light that says "here it is".
-//! Each movement says where something went or where the person is now, and
+//! goes, an answer that fills one, the days that slide past, the hours that
+//! grow, a card that opens, and the light that says "here it is". Each
+//! movement says where something went or where the person is now, and
 //! is over in a fifth of a second.
 //!
 //! Only what the person does in a window moves there. What the sync brings
@@ -26,6 +27,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use datebook_core::days::Happening;
 use olo_kit::{BorderStyle, Bounds, Painter, Pixels, point, px, quad, size, style, theme};
 
 use crate::{draw, win::Item};
@@ -66,7 +68,7 @@ fn eased(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
 
-fn mixed(from: f32, to: f32, far: f32) -> f32 {
+pub fn mixed(from: f32, to: f32, far: f32) -> f32 {
     from + (to - from) * far
 }
 
@@ -99,6 +101,11 @@ impl Drift {
 
     pub fn at(&self, to: f32) -> f32 {
         mixed(self.from, to, self.far)
+    }
+
+    /// How far it is, from 0 to 1.
+    pub fn far(&self) -> f32 {
+        self.far
     }
 }
 
@@ -141,6 +148,8 @@ pub struct Gone<T> {
     pub item: Item,
     pub at: Bounds<Pixels>,
     pub what: T,
+    /// The person said No to it. It fades where it stands.
+    pub fades: bool,
     was: f32,
 }
 
@@ -215,8 +224,9 @@ impl<T: Copy> Flight<T> {
     /// to those that will. `here`: the person did it. `both` says whether a
     /// piece is where the old and the new were both worked out. What only
     /// finds a place now, or loses it, is there or gone at once: it was in
-    /// "2 more". None when nothing moves, or too much at once.
-    pub fn on(way: Option<Flight<T>>, old: (&[Item], &[Piece<T>]), new: (&[Item], &[Piece<T>]), same: &[(String, String)], here: bool, both: impl Fn(&T) -> bool) -> Option<Flight<T>> {
+    /// "2 more". `no` has the keys of those that the person declined. None
+    /// when nothing moves, or too much at once.
+    pub fn on(way: Option<Flight<T>>, old: (&[Item], &[Piece<T>]), new: (&[Item], &[Piece<T>]), same: &[(String, String)], no: &HashSet<String>, here: bool, both: impl Fn(&T) -> bool) -> Option<Flight<T>> {
         if !here && way.is_none() {
             return None;
         }
@@ -236,7 +246,11 @@ impl<T: Copy> Flight<T> {
             return None;
         }
         let shown = |n: usize| way.as_ref().map_or((old.1[n].at, 1.0), |w| w.at(n, old.1[n].at));
-        let mut gone: Vec<Gone<T>> = went().map(|n| Gone { item: old.0[old.1[n].item].clone(), at: shown(n).0, what: old.1[n].what, was: shown(n).1 }).collect();
+        let leaves = |n: usize| {
+            let item = old.0[old.1[n].item].clone();
+            Gone { fades: no.contains(&item.key), item, at: shown(n).0, what: old.1[n].what, was: shown(n).1 }
+        };
+        let mut gone: Vec<Gone<T>> = went().map(leaves).collect();
         // (What was on its way out goes on, or turns back.)
         let mut out: Vec<Gone<T>> = Vec::new();
         if let Some(w) = &way {
@@ -306,6 +320,51 @@ impl<T: Copy> Flight<T> {
     }
 }
 
+/// Events that the person answered here a moment ago, as they looked before.
+pub struct Answers {
+    way: Drift,
+    was: HashMap<String, Happening>,
+}
+
+impl Answers {
+    /// Those of `new` that have another answer than they had in `old`. The
+    /// copy that comes in later and says the same changes nothing.
+    pub fn on(way: Option<Answers>, old: &[Item], new: &[Item], same: &[(String, String)], here: bool) -> Option<Answers> {
+        if !here {
+            return way;
+        }
+        let at: HashMap<&str, &Item> = old.iter().filter(|i| i.h.event.reply.is_some()).map(|i| (i.key.as_str(), i)).collect();
+        let before = |i: &Item| {
+            let key = same.iter().find(|s| s.1 == i.key).map_or(i.key.as_str(), |s| s.0.as_str());
+            at.get(i.key.as_str()).or_else(|| at.get(key)).map(|o| o.h.clone())
+        };
+        let changed = |i: &Item| before(i).filter(|o| i.h.event.reply.is_some() && o.event.reply != i.h.event.reply).map(|o| (i.key.clone(), o));
+        let was: HashMap<String, Happening> = new.iter().filter_map(changed).collect();
+        if was.is_empty() {
+            return way;
+        }
+        (was.len() <= MOST).then(|| Answers { way: Drift::from(0.0), was })
+    }
+
+    /// What an event looked like, and how far it is from that.
+    pub fn of(&self, key: &str) -> Option<(&Happening, f32)> {
+        self.was.get(key).map(|h| (h, self.way.far))
+    }
+
+    /// For the key of a drawing.
+    pub fn far(&self) -> f32 {
+        self.way.far
+    }
+
+    /// Goes a step on. False: nothing of it changes any more.
+    pub fn step(answers: &mut Option<Answers>) -> bool {
+        let mut way = answers.as_ref().map(|a| a.way);
+        step(&mut way);
+        *answers = answers.take().zip(way).map(|(a, way)| Answers { way, ..a });
+        answers.is_some()
+    }
+}
+
 /// The light round an event that says "here it is", as Olo lights a setting
 /// that its palette found, and as long. It comes, stays and goes.
 const COMING: f32 = 0.15;
@@ -354,10 +413,7 @@ pub fn light(g: &mut Painter, b: Bounds<Pixels>, strong: f32) {
 mod tests {
     use std::sync::Arc;
 
-    use datebook_core::{
-        days::Happening,
-        model::{CalId, Event},
-    };
+    use datebook_core::model::{CalId, Event};
     use jiff::{civil::date, tz::TimeZone};
     use serde_json::json;
 
@@ -380,6 +436,15 @@ mod tests {
         Item { key: h.key(), h }
     }
 
+    /// The same, answered by the person.
+    fn answered(id: &str, answer: &str) -> Item {
+        let mut i = event(id, None, 0, 9);
+        let v = json!({ "id": id, "summary": id, "start": { "dateTime": i.h.start.timestamp().to_string() }, "end": { "dateTime": i.h.end.timestamp().to_string() },
+            "attendees": [{ "email": "sam@example.com", "self": true, "responseStatus": answer }] });
+        i.h.event = Arc::new(Event::read(&i.h.event.calendar, &v, None).unwrap());
+        i
+    }
+
     fn at(x: f32, y: f32) -> Bounds<Pixels> {
         Bounds { origin: point(px(x), px(y)), size: size(px(100.0), px(40.0)) }
     }
@@ -390,7 +455,7 @@ mod tests {
     }
 
     fn fly(way: Option<Flight<What>>, old: &[Item], new: &[Item], same: &[(String, String)]) -> Option<Flight<What>> {
-        Flight::on(way, (old, &pieces(old)), (new, &pieces(new)), same, true, |_| true)
+        Flight::on(way, (old, &pieces(old)), (new, &pieces(new)), same, &HashSet::new(), true, |_| true)
     }
 
     /// The key of an event says when it begins. It goes to its new time as
@@ -440,7 +505,7 @@ mod tests {
         let (a, b, c) = ([event("a", None, 0, 9)], [event("a", None, 2, 9)], [event("a", None, 2, 11)]);
         let mut f = fly(None, &a, &b, &[]).unwrap();
         f.far = 0.5;
-        let f = Flight::on(Some(f), (&b, &pieces(&b)), (&b, &pieces(&b)), &[], false, |_| true).unwrap();
+        let f = Flight::on(Some(f), (&b, &pieces(&b)), (&b, &pieces(&b)), &[], &HashSet::new(), false, |_| true).unwrap();
         assert_eq!((f.far, f.was[0]), (0.5, Was::At(at(0.0, 360.0))));
         let f = fly(Some(f), &b, &c, &[]).unwrap();
         assert_eq!((f.far, f.was[0]), (0.0, Was::At(at(100.0, 360.0))));
@@ -451,10 +516,33 @@ mod tests {
     #[test]
     fn what_others_change_and_what_finds_a_place_stand_still() {
         let (old, new) = ([event("a", None, 0, 9), event("b", None, 0, 10)], [event("a", None, 0, 14), event("b", None, 0, 10)]);
-        assert!(Flight::on(None, (&old, &pieces(&old)), (&new, &pieces(&new)), &[], false, |_| true).is_none());
+        assert!(Flight::on(None, (&old, &pieces(&old)), (&new, &pieces(&new)), &[], &HashSet::new(), false, |_| true).is_none());
         let hidden = &pieces(&old)[..1];
-        assert!(Flight::on(None, (&old, hidden), (&old, &pieces(&old)), &[], true, |_| true).is_none());
-        assert!(Flight::on(None, (&old, &pieces(&old)), (&old, hidden), &[], true, |_| true).is_none());
+        assert!(Flight::on(None, (&old, hidden), (&old, &pieces(&old)), &[], &HashSet::new(), true, |_| true).is_none());
+        assert!(Flight::on(None, (&old, &pieces(&old)), (&old, hidden), &[], &HashSet::new(), true, |_| true).is_none());
+    }
+
+    /// An answer given here is seen to change an event. The copy that says
+    /// the same later changes nothing, and nor does an answer from elsewhere.
+    #[test]
+    fn an_answer_is_seen_where_it_was_given() {
+        let (old, new) = ([answered("a", "needsAction"), event("b", None, 1, 9)], [answered("a", "accepted"), event("b", None, 1, 9)]);
+        assert!(Answers::on(None, &old, &new, &[], false).is_none());
+        let a = Answers::on(None, &old, &new, &[], true).unwrap();
+        assert_eq!(a.of(&new[0].key).map(|(h, far)| (h.event.reply, far)), Some((old[0].h.event.reply, 0.0)));
+        assert!(a.of(&new[1].key).is_none());
+        let a = Answers::on(Some(a), &new, &new, &[], true).unwrap();
+        assert_eq!(a.of(&new[0].key).map(|(h, _)| h.event.reply), Some(old[0].h.event.reply));
+        assert!(Answers::on(None, &new, &new, &[], true).is_none());
+    }
+
+    /// One that was declined fades, and one that was deleted is covered.
+    #[test]
+    fn what_was_declined_fades() {
+        let old = [answered("a", "declined"), event("b", None, 1, 9)];
+        let no = HashSet::from([old[0].key.clone()]);
+        let f = Flight::on(None, (&old, &pieces(&old)), (&[], &[]), &[], &no, true, |_| true).unwrap();
+        assert_eq!(f.gone().map(|(g, _)| g.fades).collect::<Vec<_>>(), [true, false]);
     }
 
     /// From above the hours into them it doesn't fly: it goes there and
@@ -463,7 +551,7 @@ mod tests {
     fn a_bar_never_becomes_a_block_on_its_way() {
         let all = [event("a", None, 0, 9)];
         let bar = [Piece { item: 0, at: at(0.0, 0.0), what: What::Bar }];
-        let f = Flight::on(None, (&all, &bar), (&all, &pieces(&all)), &[], true, |_| true).unwrap();
+        let f = Flight::on(None, (&all, &bar), (&all, &pieces(&all)), &[], &HashSet::new(), true, |_| true).unwrap();
         assert_eq!((f.was[0], f.gone.len()), (Was::Shown(0.0), 1));
     }
 }

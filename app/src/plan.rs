@@ -25,6 +25,7 @@ use crate::{
     card::{self, Fresh, What},
     draw, fields,
     marks::{self, Mark},
+    motion::Here,
     others::{self, Who, at, seconds},
     say,
     sizes::sized,
@@ -183,6 +184,9 @@ pub fn done(v: &mut Main, cx: &mut Cx<Main>) -> bool {
     if let Some(day) = v.about().map(|i| i.h.first_day()) {
         show(v, day);
     }
+    if let Some(c) = &mut v.card {
+        c.again();
+    }
     v.week.placed = false;
     v.focus.focus(cx);
     v.refresh_width();
@@ -207,6 +211,9 @@ pub fn cancel(v: &mut Main, cx: &mut Cx<Main>) -> bool {
         }
         c.parts = p.was.parts;
         v.put_out(&key);
+    }
+    if let Some(c) = &mut v.card {
+        c.again();
     }
     v.week.placed = false;
     v.focus.focus(cx);
@@ -332,6 +339,8 @@ pub fn heard(v: &mut Main, run: u64, said: Result<Vec<Person>, Fault>, cx: &mut 
         }
         Err(f) => p.trouble = Some(f),
     }
+    // (When the others are busy is there at once.)
+    v.here = Here::default();
     v.rework(cx);
     look_on(v, cx);
 }
@@ -362,6 +371,7 @@ fn move_to(v: &mut Main, i: &Item, start: &Zoned, end: &Zoned, cx: &mut Cx<Main>
     }
     let on = v.copy_for(&i.h, Touch::Time).unwrap_or_else(|_| i.h.clone());
     show(v, start.date());
+    v.turned = true;
     if !v.edit("Change Time", &i.key, one("when", when_part(&on.event, start, end, false)), cx) {
         return;
     }
@@ -398,6 +408,7 @@ fn look_on(v: &mut Main, cx: &mut Cx<Main>) {
 /// To another day. The event stays where it is.
 pub fn go(v: &mut Main, day: Date, cx: &mut Cx<Main>) {
     show(v, day.max(v.today()));
+    v.turned = true;
     v.rework(cx);
 }
 
@@ -487,7 +498,7 @@ pub fn act(v: &mut Main, name: &str, rest: &str, cx: &mut Cx<Main>) -> Option<bo
             return None;
         }
         (
-            "edit" | "invite" | "uninvite" | "copy" | "nudge" | "hours" | "bigger" | "smaller" | "usual-text" | "text-size" | "spacing" | "reminders" | "invitations" | "read-only" | "about" | "letters"
+            "edit" | "invite" | "uninvite" | "copy" | "nudge" | "hours" | "bigger" | "smaller" | "usual-text" | "text-size" | "spacing" | "animations" | "reminders" | "invitations" | "read-only" | "about" | "letters"
             | "new-key" | "start-service" | "integrations",
             _,
         ) => return None,

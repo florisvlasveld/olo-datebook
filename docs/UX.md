@@ -429,6 +429,11 @@ A movement says where something went, or where you are now. It takes a fifth of 
 - A new event grows from its start. A deleted one shrinks to nothing.
 - The week slides to the side for Back and Forward, and the month up or down. A day that is
   further away is there at once.
+- Yes and Maybe fill an invitation with its colour from the left. With No it fades.
+- A card comes up from the side of its event, and closes at once.
+- Taller and Shorter Hours grow and shrink them round the hour under the pointer.
+- In Find a Time the event glides over the columns to its next time, and the hours go along
+  when that is out of view.
 - An event that you were brought to, by a reminder, a search, the agenda or New Event, is
   lit for a moment. When it has no line of its own, “3 more” is.
 

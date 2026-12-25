@@ -30,6 +30,7 @@ use crate::{
     draw::{self, Sure},
     fields,
     marks::{self, Mark, SIGN},
+    motion::{self, Drift},
     plan, say,
     sizes::sized,
     view::{does, does_that, tool},
@@ -47,6 +48,9 @@ const MANY: usize = 10;
 const SOME: usize = 8;
 /// Its distance from the event and from the window's edges.
 const AWAY: f32 = 8.0;
+
+/// It comes up from so much nearer to its event.
+const COMES: f32 = 8.0;
 
 /// Where the card is, and for what room that was worked out.
 type Placed = (Bounds<Pixels>, (f32, f32));
@@ -95,11 +99,15 @@ pub struct Card {
     scroll: ScrollHandle,
     /// Where it was put. It stays there while the hours under it scroll.
     at: Cell<Option<Placed>>,
+    /// On its way from the side of its event, and from how far to the right
+    /// of its place.
+    came: Option<Drift>,
+    from: Cell<f32>,
 }
 
 impl Card {
     pub fn new(item: Item) -> Card {
-        Card { item, parts: Parts::new(), which: None, fresh: None, edit: None, note: String::new(), crosses: Vec::new(), all: false, scroll: ScrollHandle::new(), at: Cell::new(None) }
+        Card { item, parts: Parts::new(), which: None, fresh: None, edit: None, note: String::new(), crosses: Vec::new(), all: false, scroll: ScrollHandle::new(), at: Cell::new(None), came: motion::moves().then(|| Drift::from(0.0)), from: Cell::new(0.0) }
     }
 
     pub fn fresh(item: Item, f: Fresh) -> Card {
@@ -134,6 +142,22 @@ impl Card {
     /// Whether it is of this event, from whichever of its calendars.
     pub fn is(&self, h: &Happening) -> bool {
         self.item.h.start == h.start && self.item.h.event.uid == h.event.uid && !h.event.uid.is_empty()
+    }
+
+    /// It is there at once, as when the window opens.
+    pub fn stand(&mut self) {
+        self.came = None;
+    }
+
+    /// It comes up beside its event once more, which went somewhere else.
+    pub fn again(&mut self) {
+        self.at.set(None);
+        self.came = motion::moves().then(|| Drift::from(0.0));
+    }
+
+    /// Goes a step on with it. False: it is where it stands.
+    pub fn go_on(&mut self) -> bool {
+        motion::step(&mut self.came)
     }
 
     pub fn unfold(&mut self) {
@@ -671,14 +695,18 @@ fn guest(g: Guest, organiser: bool, may: bool, new: bool, (wide, high): (f32, f3
         .into_element()
 }
 
-/// Where the card goes: beside its event, at the side with more room.
+/// Where the card goes: beside its event, at the side with more room. It
+/// comes from there.
 fn place(v: &Main, c: &Card, (wide, high): (f32, f32), (w, h): (f32, f32)) -> Bounds<Pixels> {
     // (Its own box begins under the menu bar.)
-    let (l, r, t) = match v.place_of(&c.item.key) {
+    let event = v.place_of(&c.item.key);
+    let (l, r, t) = match event {
         Some(e) => (f32::from(e.left()), f32::from(e.right()), f32::from(e.top()) - BAR_HEIGHT),
         None => (wide / 2.0, wide / 2.0, high / 4.0),
     };
-    let x = if wide - r >= l { r + AWAY } else { l - AWAY - w };
+    let right = wide - r >= l;
+    let x = if right { r + AWAY } else { l - AWAY - w };
+    c.from.set(if event.is_none() { 0.0 } else if right { -COMES } else { COMES });
     let least = if h + crate::view::HEADER + AWAY <= high { crate::view::HEADER + 4.0 } else { AWAY };
     let y = (t - 12.0).min(high - AWAY - h).max(least);
     Bounds { origin: point(px(x.min(wide - AWAY - w).max(AWAY).round()), px(y.round())), size: olo_kit::size(px(w), px(h)) }
@@ -779,6 +807,13 @@ pub fn view(v: &mut Main, wide: f32, high: f32, cx: &mut Cx<Main>) -> Element {
         _ => place(v, c, (wide, high), (w_, h)),
     };
     c.at.set(Some((at, (wide, high))));
+    // (It is solid well before it stands: its words don't mix with those
+    // under it.)
+    let (left, shown) = match &c.came {
+        Some(way) if !fills => (px(motion::mixed(c.from.get(), 0.0, way.far())), (way.far() * 1.5).min(1.0)),
+        _ => (px(0.0), 1.0),
+    };
+    let left = at.left() + px((f32::from(left) * cx.scale_factor()).round() / cx.scale_factor());
     let scroll = c.scroll.clone();
     let key = c.item.key.clone();
     let new = c.fresh.is_some();
@@ -980,8 +1015,9 @@ pub fn view(v: &mut Main, wide: f32, high: f32, cx: &mut Cx<Main>) -> Element {
         .agent("Dialog", title)
         .agent_clickable(false)
         .absolute()
-        .left(at.left())
+        .left(left)
         .top(at.top())
+        .opacity(shown)
         .w(at.size.width)
         .h(at.size.height)
         .occlude()

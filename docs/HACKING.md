@@ -65,7 +65,7 @@ The stand-in needs the same one, because its events are in the week of its clock
 `DATEBOOK_MOTION=300` makes every movement 300 times slower, and `0` stops them. Everything
 is laid out at once where it will stand, and only the picture is on its way there. So the
 window's tree never shows a movement: a test of one looks at a colour in the picture
-(`T.colour`).
+(`T.colour`). Only the card moves for real, by 8 points.
 
 `the-keys-for-a-new-event-work-everywhere` uses the desktop's real portal: this
 computer's `xdg-desktop-portal` with Olo's `olo-portal`, both on the test's own bus. On
@@ -255,3 +255,9 @@ it stands there.
 desktop entry and icon, the installer and the licences. `.github/workflows/build.yml` does the same
 for each Olo release, on both kinds of computer, after every test of the windows passed on Olo's
 own published programs.
+
+A finished archive can be tried on another Olo than the one it was built for. Make a folder
+with links to everything in `work/olo-TAG`, but with a copy of its `tools` and a
+`target/release` of its own. In that go the archive's `datebook`, the stand-in in `examples`,
+and that Olo's `olo-app-server`, `olo-bus`, `olo-session`, `olo-notifications` and
+`olo-deskbar`. Then run `OLO_TREE=FOLDER TSESSION_PROFILE=release tools/app-test`.

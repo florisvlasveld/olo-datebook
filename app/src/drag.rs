@@ -426,5 +426,10 @@ pub fn nudge(v: &mut Main, days: i64, minutes: i32, cx: &mut Cx<Main>) -> bool {
     };
     let parts = fields::at(h, &start, &end, h.all_day);
     let key = i.key.clone();
-    v.edit("Move", &key, parts, cx)
+    let did = v.edit("Move", &key, parts, cx);
+    if did {
+        // (It is never moved out of sight.)
+        v.reveal(&key, cx);
+    }
+    did
 }

@@ -3,7 +3,7 @@
 //! and `card`.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
@@ -695,9 +695,20 @@ impl Main {
         self.rework(cx);
     }
 
+    /// Which of the events that went were declined here just now. Those
+    /// fade.
+    pub fn said_no(&self, was: &[Item], now: &[Item]) -> HashSet<String> {
+        if !self.here.is() {
+            return HashSet::new();
+        }
+        let stays: HashSet<&str> = now.iter().map(|i| i.key.as_str()).collect();
+        let went = was.iter().filter(|i| i.h.event.reply.is_some() && !stays.contains(i.key.as_str()));
+        went.filter(|i| self.item(&i.key).is_some_and(|i| i.h.event.reply == Some(Reply::No))).map(|i| i.key.clone()).collect()
+    }
+
     /// Goes a step on with everything that moves, once for each frame.
     fn animate(&mut self, cx: &mut Cx<Self>) {
-        let goes = self.week.go_on() | self.month.go_on();
+        let goes = self.week.go_on() | self.month.go_on() | self.card.as_mut().is_some_and(card::Card::go_on);
         // (A frame can come before the copy without it does.)
         if !goes && self.going.as_ref().is_some_and(|k| !self.here.is() || self.real(k).is_none()) {
             self.going = None;
@@ -855,7 +866,7 @@ impl Main {
     }
 
     /// Scrolls to an event of what shows.
-    fn reveal(&mut self, key: &str, cx: &mut Cx<Self>) {
+    pub fn reveal(&mut self, key: &str, cx: &mut Cx<Self>) {
         match self.shape {
             Shape::Hours => week::reveal(self, key, cx),
             Shape::Month => month::reveal(self, key, cx),
@@ -931,6 +942,7 @@ impl Main {
         }
         if let Some(c) = &mut self.card {
             (c.parts, c.note) = (kept.parts, kept.note);
+            c.stand();
         }
         self.reghost();
         card::lay(self);
@@ -1024,8 +1036,8 @@ impl Main {
         }
     }
 
-    /// Shows everything in the sizes now in force, with the same hours in
-    /// the middle.
+    /// Shows everything in the sizes now in force, with the same hours under
+    /// the pointer or in the middle.
     fn refit(&mut self, cx: &mut Cx<Self>) {
         let to = sized();
         let was = std::mem::replace(&mut self.sizes, to);
@@ -1035,7 +1047,9 @@ impl Main {
         if was == to {
             return;
         }
-        week::refit(self, was, None, cx);
+        // (Only the hours' own height is something to follow.)
+        let hours = (was.text(), was.spacing) == (to.text(), to.spacing);
+        week::refit(self, was, self.week.pointer, hours, cx);
         self.month.refit();
         self.rework(cx);
         cx.refresh();
@@ -1050,7 +1064,7 @@ impl Main {
             sizes::set(to);
             self.sizes = to;
             self.settings.hour = to.zoom();
-            week::refit(self, was, Some(at), cx);
+            week::refit(self, was, Some(at), false, cx);
             self.rework(cx);
         }
         if last {

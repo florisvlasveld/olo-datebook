@@ -15,7 +15,7 @@ use olo_theme::mix;
 use crate::{
     drag::{self, At},
     draw, marks,
-    motion::{self, Drift, Flight, Piece},
+    motion::{self, Answers, Drift, Flight, Piece},
     sizes::sized,
     win::{Item, Main, first_of_month, week_of},
     words::{self, away, count, plus},
@@ -100,6 +100,7 @@ pub struct State {
     ask: bool,
     named: Option<Date>,
     flight: Option<Flight<What>>,
+    answers: Option<Answers>,
     /// How far below where they stand the weeks are.
     slide: Option<Drift>,
 }
@@ -161,7 +162,7 @@ impl State {
 
     /// Goes a step on with all that moves. False: nothing does.
     pub fn go_on(&mut self) -> bool {
-        Flight::step(&mut self.flight) | motion::step(&mut self.slide)
+        Flight::step(&mut self.flight) | motion::step(&mut self.slide) | Answers::step(&mut self.answers)
     }
 }
 
@@ -222,10 +223,13 @@ pub fn lay(v: &mut Main) {
     c.weeks = (from..to).map(|w| week(&items, plus(base, w * 7), &c.days, most)).collect();
     let before = std::mem::replace(&mut c.items, items);
     c.from = from;
+    let no = v.said_no(&before, &v.month.items);
+    let c = &mut v.month;
     c.flight = old.filter(|_| was == shape(c)).and_then(|(pieces, weeks)| {
         let both = |w: &What| weeks.contains(&w.week()) && (from..to).contains(&w.week());
-        Flight::on(c.flight.take(), (&before, &pieces), (&c.items, &c.pieces()), &v.same, here, both)
+        Flight::on(c.flight.take(), (&before, &pieces), (&c.items, &c.pieces()), &v.same, &no, here, both)
     });
+    c.answers = Answers::on(c.answers.take(), &before, &c.items, &v.same, here);
     c.named = Some(c.named(today));
     c.rev += 1;
     c.hover = None;
@@ -448,9 +452,10 @@ fn paint(v: &Main, g: &mut Painter, b: Bounds<Pixels>) {
         }
     }
     let mut lit = None;
-    let mut piece = |g: &mut Painter, what: What, item: &Item, hover: bool, (at, shown, over): (Bounds<Pixels>, f32, bool), stands: Option<Bounds<Pixels>>| {
+    let mut piece = |g: &mut Painter, what: What, item: &Item, hover: bool, (at, shown, over): (Bounds<Pixels>, f32, bool), stands: Option<Bounds<Pixels>>, fades: bool| {
         let moved = |b: Bounds<Pixels>, r: Bounds<Pixels>| Bounds { origin: b.origin + r.origin, size: r.size };
-        let to = draw::Place { at: moved(b, at), shown, over, stands: stands.map(|r| (moved(stand, r), clip)) };
+        let was = c.answers.as_ref().and_then(|a| a.of(&item.key));
+        let to = draw::Place { at: moved(b, at), shown, fades, was, over, stands: stands.map(|r| (moved(stand, r), clip)) };
         let look = draw::State { hover, ..v.state(item) };
         match what {
             What::Line(w, l) => draw::line(g, to, &item.h, look, ground(w, l.col), &v.now, &p),
@@ -459,7 +464,7 @@ fn paint(v: &Main, g: &mut Painter, b: Bounds<Pixels>) {
         lit = Some((to.at, v.light_on(&item.key))).filter(|l| l.1 > 0.0).or(lit);
     };
     for (o, shown) in c.flight.iter().flat_map(Flight::gone) {
-        piece(g, o.what, &o.item, false, (o.at, shown, false), None);
+        piece(g, o.what, &o.item, false, (o.at, shown, false), None, o.fades);
     }
     let all = c.pieces();
     // (Those that go to another day go over the others.)
@@ -468,7 +473,7 @@ fn paint(v: &Main, g: &mut Painter, b: Bounds<Pixels>) {
         for (n, one) in all.iter().enumerate().filter(|(n, one)| over(*n) == past && (past || (first..last).contains(&one.what.week()))) {
             let (at, shown) = c.flight.as_ref().map_or((one.at, 1.0), |w| w.at(n, one.at));
             let moves = c.flight.as_ref().is_some_and(|w| w.moves(n));
-            piece(g, one.what, &c.items[one.item], c.hover == Some(Hit::Item(one.item)), (at, shown, moves), Some(one.at));
+            piece(g, one.what, &c.items[one.item], c.hover == Some(Hit::Item(one.item)), (at, shown, moves), Some(one.at), false);
         }
         if c.flight.is_none() {
             break;
@@ -488,7 +493,7 @@ fn drawn(v: &Main) -> u64 {
         _ => (0, 0),
     };
     let named = c.named.map(|d| (d.year(), d.month()));
-    let far = (c.flight.as_ref().map(|f| f.far().to_bits()), motion::at(c.slide.as_ref(), 0.0).to_bits());
+    let far = (c.flight.as_ref().map(|f| f.far().to_bits()), motion::at(c.slide.as_ref(), 0.0).to_bits(), c.answers.as_ref().map(|a| a.far().to_bits()));
     style::key((c.rev, hover, &v.on, v.focused, c.wide.to_bits(), named, far, v.light()))
 }
 
