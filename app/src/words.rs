@@ -546,8 +546,9 @@ mod tests {
         assert_eq!(rule("2027-01-13", "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"), "Every weekday");
         assert_eq!(rule("2027-01-13", "RRULE:FREQ=WEEKLY;BYDAY=TH,MO,TU;COUNT=4"), "Every week on Monday, Tuesday and Thursday, 4 times");
         assert_eq!(rule("2027-01-13", "RRULE:FREQ=MONTHLY;BYDAY=2WE"), "Every month on the second Wednesday");
-        assert_eq!(rule("2027-01-13", "RRULE:FREQ=MONTHLY;UNTIL=20270613"), "Every month on day 13, until 13 June");
-        assert_eq!(rule("2027-01-13", "RRULE:FREQ=YEARLY"), "Every year on 13 January");
+        // (13 June or June 13: as the computer has it.)
+        assert_eq!(rule("2027-01-13", "RRULE:FREQ=MONTHLY;UNTIL=20270613"), format!("Every month on day 13, until {}", day_month(date(2027, 6, 13))));
+        assert_eq!(rule("2027-01-13", "RRULE:FREQ=YEARLY"), format!("Every year on {}", day_month(date(2027, 1, 13))));
         assert_eq!(rule("2027-01-13", "RRULE:FREQ=WHENEVER"), "Repeats");
     }
 
