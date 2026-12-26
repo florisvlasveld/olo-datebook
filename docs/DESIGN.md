@@ -279,9 +279,19 @@ title.
 | `datebook --print [today, week, DATE, SET]` | Events as JSON |
 | `datebook --add "Lunch with Mona thu 12:30 /private"` | Adds an event without inviting anyone. Without a time it does nothing |
 | `datebook --new [TEXT]` | Opens New Event alone |
+| `datebook --new --title TITLE [--at START] [--account ADDRESS] [--guest PERSON]…` | The same for another program, such as a mail program that knows the subject, the day and the people. Nothing in the title is read, so “Room 12/3” isn't a date; what the person types behind it is. ADDRESS is the account that got the mail: the event goes in the calendar used last in that account, or its main one, so that guests aren't asked from another address (asked on 2026-12-26). An account that Datebook doesn't have is passed over. PERSON is `Eva Bos <eva@example.com>` or an address, is only offered (“Invite Eva Bos and Mona Visser”), and is never one of the person's own addresses. When New Event is open already and nothing was done in it, it turns to the new one; otherwise it stays as it is and comes to the front |
+| `datebook --answer yes UID [--account ADDRESS] [--note TEXT] [--at START]` | For a mail program that mailed the answer to an invitation: the person's own calendar says it too, and Google mails nobody. It looks in the copy first and asks Google once when the event isn't there. It ends with 3 when it isn't there either, so that the other program can try again later |
 | `datebook --free 1h [ADDRESS…]` | Times in two weeks when you and those people are free, and whose times can't be seen |
 | `datebook --show ID` or `DATE` | Opens the window there |
 | `datebook --sync` | One round, and what happened |
+
+Only Datebook tells of an invitation, and a mail program that is there too stays quiet about
+it (decided on 2026-12-26). It can't know beforehand whether Datebook will: that takes the
+service, the setting, and Google having put the event in the calendar. So Datebook writes
+down that it did. In its copy, table `rang`, the key is `invite UID START` (START in seconds,
+that of the first day for a series) and `shown` is when it told of it, or 0 when it didn't: the
+setting was off, or the invitation was there before Datebook. The mail program opens the copy
+for reading only, and tells of an invitation itself when no such row came within some minutes.
 
 Each menu command also works over the window's socket. Every event drawn is in the
 window's tree with its title, time, calendar and state.

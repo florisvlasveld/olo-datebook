@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     acts::{self, Acted, TYPED},
     card::Fresh,
+    cli,
     draw, fields,
     hub::{Ear, Told, hub},
     marks::{self, Mark, SIGN},
@@ -96,7 +97,27 @@ impl Known {
     }
 
     pub fn read(&self, line: &str, plain: &[String]) -> Typed {
-        typed::read(line, &self.context(), &self.calendars, &self.people, plain)
+        self.read_after(line, 0, plain)
+    }
+
+    fn read_after(&self, line: &str, stays: usize, plain: &[String]) -> Typed {
+        typed::read_after(line, stays, &self.context(), &self.calendars, &self.people, plain)
+    }
+
+    /// What someone is called, by earlier events.
+    fn name_of(&self, address: &str) -> String {
+        self.people.iter().find(|p| p.address.eq_ignore_ascii_case(address)).map(|p| p.name.clone()).unwrap_or_default()
+    }
+
+    fn is_mine(&self, address: &str) -> bool {
+        self.book.accounts.iter().any(|a| a.account.address.eq_ignore_ascii_case(address))
+    }
+
+    /// Where a new event goes in this account. None: nowhere, or it isn't
+    /// one of theirs.
+    fn calendar_in(&self, account: &str) -> Option<CalId> {
+        let a = self.book.accounts.iter().find(|a| a.account.address.eq_ignore_ascii_case(account))?;
+        acts::calendar_for(&self.book, &self.sets, &self.settings, Some(&*a.account.address))
     }
 
     pub fn calendar(&self) -> Option<CalId> {
@@ -134,8 +155,7 @@ impl Known {
         let mut d = Draft::new(t.calendar.clone().or_else(|| self.calendar())?, start, end);
         d.title.clone_from(&t.title);
         (d.place, d.notes) = typed::link(t);
-        let named = |a: &String| self.people.iter().find(|p| p.address.eq_ignore_ascii_case(a)).map(|p| p.name.clone()).unwrap_or_default();
-        d.guests = t.guests.iter().map(|a| (a.clone(), named(a))).collect();
+        d.guests = t.guests.iter().map(|a| (a.clone(), self.name_of(a))).collect();
         d.reminders = (!t.reminders.is_empty()).then(|| t.reminders.clone());
         d.repeat = t.repeat.as_ref().and_then(|r| typed::rule(r, &d.start));
         Some(d)
@@ -166,6 +186,8 @@ pub enum Msg {
     Told,
     Changed,
     Entered,
+    /// Another program asks for another event.
+    Instead(Box<Saved>),
     Made(Box<(Result<Option<Done>, No>, bool)>),
 }
 
@@ -183,6 +205,15 @@ pub struct Saved {
     guests: Vec<(String, String)>,
     kind: String,
     declines: Option<u8>,
+    /// What the line was at first.
+    first: Option<String>,
+    // What came with it from another program: how much of the line is its
+    // title, when it is and whether it takes whole days, who could come, and
+    // whose account it is for.
+    stays: usize,
+    given: Option<(String, bool)>,
+    offers: Vec<(String, String)>,
+    account: Option<String>,
 }
 
 /// The kinds a new event can be, by the word a command has for each.
@@ -208,6 +239,48 @@ impl Saved {
         let text = if kind == Kind::Place { String::new() } else { words::kind(kind).map_or_else(String::new, |k| format!("{k} ")) };
         Saved { kind: word_of(kind).into(), ..Saved::with(text) }
     }
+
+    /// `--new [TEXT]`, or from another program `--new --title TITLE [--at
+    /// START] [--account ADDRESS] [--guest PERSON]…`, and what couldn't be used of it. None: it
+    /// is another command.
+    pub fn asked(args: &[String]) -> Option<Result<(Saved, Vec<String>), String>> {
+        let [first, rest @ ..] = args else { return None };
+        if first != "--new" {
+            return None;
+        }
+        if !rest.first().is_some_and(|a| ["--title", "--at", "--account", "--guest"].contains(&&**a)) {
+            return Some(Ok((Saved::with(rest.first().cloned().unwrap_or_default()), Vec::new())));
+        }
+        let (mut s, mut odd) = (Saved::default(), Vec::new());
+        for pair in rest.chunks(2) {
+            let [name, value] = pair else { return Some(Err(format!("{} needs something after it", pair[0]))) };
+            match name.as_str() {
+                "--title" => s.text = value.split_whitespace().collect::<Vec<_>>().join(" "),
+                "--at" => match cli::start(value.trim()) {
+                    Some(When::Date(d)) => s.given = Some((d.at(0, 0, 0, 0).to_string(), true)),
+                    Some(at) => s.given = Some((at.moment(datebook_core::clock::now().time_zone()).datetime().to_string(), false)),
+                    None => return Some(Err(format!("“{value}” isn’t a start: 2027-01-14T09:00:00+01:00, or 2027-01-14"))),
+                },
+                "--account" => s.account = Some(value.trim().to_owned()).filter(|a| !a.is_empty()),
+                "--guest" => match someone(value) {
+                    Some(g) if s.offers.iter().any(|o| o.0 == g.0) => {}
+                    Some(g) => s.offers.push(g),
+                    None => odd.push(value.clone()),
+                },
+                other => return Some(Err(format!("--new doesn’t know “{other}”"))),
+            }
+        }
+        s.stays = s.text.len();
+        Some(Ok((s, odd)))
+    }
+}
+
+/// “Eva de Wit <eva@example.com>”, or the address alone.
+fn someone(text: &str) -> Option<(String, String)> {
+    let (name, address) = text.trim().strip_suffix('>').and_then(|t| t.rsplit_once('<')).unwrap_or(("", text));
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let address = address.trim().to_lowercase();
+    typed::is_address(&address).then(|| (address, name.trim_matches('"').to_owned()))
 }
 
 /// How it is told from the main window's.
@@ -235,6 +308,17 @@ pub struct Quick {
     /// The event as it is now, and where.
     draft: Option<Draft>,
     shows: Option<Happening>,
+    /// The line as it was read last, and at first.
+    was: String,
+    first: String,
+    /// So much of it is a title from another program, and isn't read.
+    stays: usize,
+    /// When it is without a word about it, and whether that is a whole day.
+    given: Option<(DateTime, bool)>,
+    /// Who could be invited. Nobody is by this.
+    offers: Vec<(String, String)>,
+    /// The account it is for, when another program said so.
+    account: Option<String>,
     /// The main window, which shows it too.
     to: Option<Messenger<win::Msg>>,
     trouble: Option<SharedString>,
@@ -255,6 +339,16 @@ pub fn window(saved: Saved, to: Option<Messenger<win::Msg>>, child: bool) {
     let options = WindowOptions { fixed: true, ..WindowOptions::new(w("New Event"), WIDE, 60.0).dialog() };
     let options = if child { options.child() } else { options };
     *open = Some(open_window(options, move |cx| Quick::new(cx, saved, to)));
+}
+
+/// Another program asks for it. When the window is there already and nothing
+/// was done in it yet, it is for this event now.
+pub fn asked(saved: Saved, to: Option<Messenger<win::Msg>>) {
+    let open = OPEN.lock().unwrap().as_ref().filter(|w| w.is_open()).map(WindowHandle::messenger);
+    if let Some(w) = open.filter(|_| !saved.text.is_empty() || saved.given.is_some()) {
+        w.send(Msg::Instead(Box::new(saved.clone())));
+    }
+    window(saved, to, false);
 }
 
 /// The window of the version this one replaced. False: there was none.
@@ -315,9 +409,9 @@ pub fn typed(v: &mut Main, t: Told2Main, cx: &mut Cx<Main>) {
 
 impl Quick {
     fn new(cx: &mut Cx<Self>, saved: Saved, to: Option<Messenger<win::Msg>>) -> Quick {
-        let Saved { text, plain, from, when, calendar, place, guests, kind, declines } = saved;
+        let Saved { text, plain, from, when, calendar, place, guests, kind, declines, first, stays, given, offers, account } = saved;
         let kind = kind_of(&kind);
-        let line = text_field(cx, |f| f.name(w("New Event")).hint(hint(kind)).with_text(text));
+        let line = text_field(cx, |f| f.name(w("New Event")).hint(hint(kind)).with_text(text.clone()));
         cx.subscribe(&line, |_: &mut Quick, e: &TextFieldEvent, cx| match e {
             TextFieldEvent::Changed => cx.send(Msg::Changed),
             TextFieldEvent::Entered => cx.send(Msg::Entered),
@@ -348,12 +442,19 @@ impl Quick {
             field: None,
             draft: None,
             shows: None,
+            first: first.unwrap_or_else(|| text.clone()),
+            was: text,
+            stays,
+            given: None,
+            offers,
+            account,
             to,
             trouble: None,
             made: false,
             _ear: ear,
         };
         v.declines = declines.map_or_else(|| v.usual_declines(), |n| DECLINES[usize::from(n.min(2))]);
+        v.give(given);
         v.reread(cx);
         // (After the line, which lets go of what was set for it.)
         if when.is_some() || calendar.is_some() || place.is_some() {
@@ -362,6 +463,32 @@ impl Quick {
             v.work_out(cx);
         }
         v
+    }
+
+    /// When it is, as another program said.
+    fn give(&mut self, given: Option<(String, bool)>) {
+        self.given = given.and_then(|(at, all_day)| Some((at.parse().ok()?, all_day)));
+        if let Some((at, all_day)) = self.given {
+            self.from = if all_day { at.date().to_datetime(typed::next_half(&self.known.now).time()) } else { at };
+        }
+    }
+
+    /// Another event in its place, unless something was done here already.
+    fn instead(&mut self, s: Saved, cx: &mut Cx<Self>) {
+        let set = self.when.is_some() || self.calendar.is_some() || self.place.is_some() || !self.guests.is_empty() || self.field.is_some() || self.kind != Kind::Ordinary;
+        if set || self.made || self.line_text(cx) != self.first {
+            return;
+        }
+        self.from = typed::next_half(&self.known.now);
+        self.give(s.given);
+        (self.stays, self.offers, self.account, self.plain) = (s.stays, s.offers, s.account, Vec::new());
+        (self.was, self.first) = (s.text.clone(), s.text.clone());
+        self.line.update(cx, |f, cx| {
+            f.set_text(s.text, cx);
+            f.caret_to_end(cx);
+        });
+        self.line.focus(cx);
+        self.reread(cx);
     }
 
     fn whens(&self, (a, b, all_day): (DateTime, DateTime, bool)) -> Option<(When, When)> {
@@ -379,7 +506,9 @@ impl Quick {
     fn reread(&mut self, cx: &mut Cx<Self>) {
         let line = self.line_text(cx);
         self.plain.retain(|p| line.contains(p.as_str()));
-        let was = std::mem::replace(&mut self.read, self.known.read(&line, &self.plain));
+        self.stays = typed::still(&self.was, &line, self.stays);
+        self.was.clone_from(&line);
+        let was = std::mem::replace(&mut self.read, self.known.read_after(&line, self.stays, &self.plain));
         let now = &self.read;
         if (was.at, was.minutes, was.until) != (now.at, now.minutes, now.until) {
             self.when = None;
@@ -400,13 +529,18 @@ impl Quick {
 
     fn work_out(&mut self, cx: &mut Cx<Self>) {
         self.trouble = None;
+        let usual = self.known.usual();
+        let given = self.given.and_then(|(at, all_day)| {
+            let end = if all_day { at.saturating_add(1.day()) } else { at.saturating_add(usual.minutes()) };
+            typed::given(&self.read, &self.was, (at, end, all_day), usual, &self.known.context())
+        });
         self.draft = self.known.draft(&self.read, self.from).map(|mut d| {
-            if let Some((a, b)) = &self.when {
+            if let Some((a, b)) = self.when.as_ref().or(given.as_ref()) {
                 (d.start, d.end) = (a.clone(), b.clone());
                 d.repeat = self.read.repeat.as_ref().and_then(|r| typed::rule(r, &d.start));
             }
-            if let Some(c) = &self.calendar {
-                d.calendar = c.clone();
+            if let Some(c) = self.calendar.clone().or_else(|| self.own_calendar()) {
+                d.calendar = c;
             }
             if let Some(p) = &self.place {
                 d.place.clone_from(p);
@@ -419,7 +553,7 @@ impl Quick {
             if self.kind != Kind::Ordinary {
                 d.guests.clear();
                 // (Without a time it is for the whole day, as people say it.)
-                if self.read.at.is_none() && self.when.is_none() && self.kind != Kind::Focus {
+                if self.read.at.is_none() && self.when.is_none() && self.given.is_none() && self.kind != Kind::Focus {
                     // (A row begins on its first day, which the rule says.)
                     let day = if d.repeat.is_some() { d.start.local().date() } else { self.from.date() };
                     (d.start, d.end) = (When::Date(day), When::Date(plus(day, 1)));
@@ -448,6 +582,12 @@ impl Quick {
             to.send(win::Msg::Typed(Box::new(Told2Main::Shows(f))));
         }
         cx.invalidate();
+    }
+
+    /// The calendar of the account it is for. A name in the line goes before
+    /// that.
+    fn own_calendar(&self) -> Option<CalId> {
+        self.account.as_ref().filter(|_| self.read.calendar.is_none()).and_then(|a| self.known.calendar_in(a))
     }
 
     /// The event of a draft, of the kind that was chosen.
@@ -492,7 +632,10 @@ impl Quick {
         let start = self.shows.as_ref().map(|h| h.start.timestamp().as_second());
         self.made = true;
         if self.kind == Kind::Ordinary {
-            remember(&self.known, &d.calendar);
+            // (The mail chose it, not the person: their next event goes where
+            // theirs went.)
+            let all = self.calendar.is_some() || self.own_calendar().is_none();
+            remember(&self.known, &d.calendar, all);
         } else if status::guards(self.kind) && self.declines != self.usual_declines() {
             let mut s = Settings::shared();
             s.declines.insert(word_of(self.kind).into(), DECLINES.iter().position(|d| *d == self.declines).unwrap_or(0) as u8);
@@ -629,11 +772,14 @@ impl Quick {
                 self.calendar = CalId::parse(rest);
                 self.work_out(cx);
             }
+            // (One, or all that are offered.)
             "invite" => {
-                if let Some(g) = self.guest(rest) {
-                    self.guests.push(g);
-                    self.work_out(cx);
+                for one in rest.split(',') {
+                    let offered = self.offers.iter().position(|o| o.0 == one).map(|n| self.offers.remove(n));
+                    let named = offered.map(|(a, n)| (a.clone(), Some(self.known.name_of(&a)).filter(|k| !k.is_empty()).unwrap_or(n)));
+                    self.guests.extend(named.or_else(|| self.guest(one)));
                 }
+                self.work_out(cx);
             }
             "leave-out" => {
                 self.guests.retain(|g| g.0 != rest);
@@ -655,13 +801,14 @@ fn hint(kind: Kind) -> SharedString {
     }
 }
 
-/// The next new event goes to this calendar too.
-fn remember(k: &Known, c: &CalId) {
+/// The next new event goes to this calendar too: any, or one that is for
+/// this account.
+fn remember(k: &Known, c: &CalId, all: bool) {
     let mut s = Settings::shared();
     let key = c.key();
-    let into = [k.sets.now.clone(), c.account.to_string()];
-    if into.iter().any(|x| s.new_in.get(x) != Some(&key)) {
-        for x in into {
+    let into = || all.then(|| k.sets.now.clone()).into_iter().chain([c.account.to_string()]);
+    if into().any(|x| s.new_in.get(&x) != Some(&key)) {
+        for x in into() {
             s.new_in.insert(x, key.clone());
         }
         s.save();
@@ -828,6 +975,7 @@ impl View for Quick {
             }
             Msg::Changed => self.reread(cx),
             Msg::Entered => self.add(Mail::All, false, cx),
+            Msg::Instead(s) => self.instead(*s, cx),
             Msg::Made(m) => {
                 let (done, open) = *m;
                 match done {
@@ -865,6 +1013,11 @@ impl View for Quick {
             guests: self.guests.clone(),
             kind: word_of(self.kind).into(),
             declines: DECLINES.iter().position(|d| *d == self.declines).map(|n| n as u8),
+            first: Some(self.first.clone()),
+            stays: self.stays,
+            given: self.given.map(|(at, all_day)| (at.to_string(), all_day)),
+            offers: self.offers.clone(),
+            account: self.account.clone(),
         };
         (!self.made).then(|| serde_json::to_string(&Kept { quick }).ok()).flatten()
     }
@@ -1032,10 +1185,23 @@ impl View for Quick {
             } else if open == Some(Field::Guests) {
                 rows.push(field(self, label, Mark::Plus, cx));
             } else {
-                let offer = self.read.offer.as_ref().filter(|o| !d.guests.iter().any(|g| g.0.eq_ignore_ascii_case(&o.address)));
-                let mut row = match offer {
-                    Some(o) => Row { link: true, ..Row::new("offer", label, Mark::Plus, say!("Invite {}", o.called()), format!("invite:{}", o.address)) },
-                    None => Row { empty: true, ..Row::new("guests", label, Mark::Plus, w("Add a guest").to_string(), "guests") },
+                // (Their names, and then their addresses for the command.)
+                let mut offers: Vec<(String, String)> = Vec::new();
+                for (address, name) in self.offers.iter().cloned().chain(self.read.offer.as_ref().map(|o| (o.address.clone(), o.name.clone()))) {
+                    let there = d.guests.iter().any(|g| g.0.eq_ignore_ascii_case(&address)) || offers.iter().any(|o| o.1.eq_ignore_ascii_case(&address));
+                    if !there && !self.known.is_mine(&address) {
+                        let called = [self.known.name_of(&address), name].into_iter().find(|n| !n.is_empty()).unwrap_or_else(|| address.clone());
+                        offers.push((called, address));
+                    }
+                }
+                let (mut names, addresses): (Vec<String>, Vec<String>) = offers.into_iter().unzip();
+                if names.len() > 3 {
+                    let more = names.split_off(2).len();
+                    names.push(count(more, "1 more", "{n} more"));
+                }
+                let mut row = match names.is_empty() {
+                    false => Row { link: true, ..Row::new("offer", label, Mark::Plus, say!("Invite {}", words::list(names)), format!("invite:{}", addresses.join(","))) },
+                    true => Row { empty: true, ..Row::new("guests", label, Mark::Plus, w("Add a guest").to_string(), "guests") },
                 };
                 if row.label.is_empty() && !row.link {
                     row.value = w("Add another").into();
@@ -1082,5 +1248,32 @@ impl View for Quick {
         }
         buttons = buttons.child(Button::new(verb).id("add").default(true).enabled(ready).min_width(least).on_click(cx.listener(|v: &mut Quick, _: &ClickEvent, cx| v.add(Mail::All, false, cx))));
         col.child(buttons).into_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asked(args: &[&str]) -> Option<Result<(Saved, Vec<String>), String>> {
+        Saved::asked(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn new_event_is_asked_for_in_two_ways() {
+        assert!(asked(&["--show", "today"]).is_none() && asked(&[]).is_none());
+        // Words that are read.
+        for (args, text) in [(&["--new"][..], ""), (&["--new", "Lunch fri"], "Lunch fri"), (&["--new", "--dash"], "--dash")] {
+            let (s, odd) = asked(args).unwrap().unwrap();
+            assert_eq!((&*s.text, s.stays, s.given.is_none(), odd.len()), (text, 0, true, 0));
+        }
+        // And a title that isn't.
+        let (s, odd) = asked(&["--new", "--title", " Room\n 12/3 ", "--at", "2027-01-18", "--account", "sam@harbour.example", "--guest", "\"Bos, Eva\" <Eva@elsewhere.example>", "--guest", "eva@elsewhere.example", "--guest", "sam@harbour.example", "--guest", "nobody"]).unwrap().unwrap();
+        assert_eq!((&*s.text, s.stays, s.given), ("Room 12/3", 9, Some(("2027-01-18T00:00:00".into(), true))));
+        assert_eq!(s.offers, [("eva@elsewhere.example".to_owned(), "Bos, Eva".to_owned()), ("sam@harbour.example".into(), String::new())]);
+        assert_eq!((s.account.as_deref(), odd), (Some("sam@harbour.example"), vec!["nobody".to_owned()]));
+        for args in [&["--new", "--title"][..], &["--new", "--at", "friday"], &["--new", "--title", "x", "--mail", "y"]] {
+            assert!(asked(args).unwrap().is_err(), "{args:?}");
+        }
     }
 }

@@ -182,9 +182,17 @@ const AND: [&str; 5] = ["and", "en", "und", "&", "+"];
 /// `plain_words` are understood words that the person wants as ordinary
 /// text.
 pub fn read(line: &str, c: &Context, calendars: &[Named], people: &[Person], plain_words: &[String]) -> Typed {
+    read_after(line, 0, c, calendars, people, plain_words)
+}
+
+/// The same for a line that begins with a title from elsewhere, so many
+/// bytes of it: "Room 12/3 is free" stays as it is, and only what is typed
+/// behind it is read.
+pub fn read_after(line: &str, stays: usize, c: &Context, calendars: &[Named], people: &[Person], plain_words: &[String]) -> Typed {
     let mut t = Typed::default();
+    let stays = if line.is_char_boundary(stays) { stays } else { 0 };
     let words: Vec<(Range<usize>, &str)> = pieces(line).collect();
-    let kept = |span: &Range<usize>| plain_words.iter().any(|p| *p == line[span.clone()]);
+    let kept = |span: &Range<usize>| span.start < stays || plain_words.iter().any(|p| *p == line[span.clone()]);
     let free = |t: &Typed, span: &Range<usize>| !t.marks.iter().any(|m| m.span.start < span.end && span.start < m.span.end);
     let mut i = 0;
     while i < words.len() {
@@ -238,6 +246,7 @@ pub fn read(line: &str, c: &Context, calendars: &[Named], people: &[Person], pla
     // (A time by itself is today's, whether or not it has gone.)
     let dawn = Context { now: c.now.start_of_day().unwrap_or_else(|_| c.now.clone()), ..c.clone() };
     let mut skip: Vec<Range<usize>> = t.marks.iter().map(|m| m.span.clone()).collect();
+    skip.extend((stays > 0).then_some(0..stays));
     // ("gedurende 2 uur" is a length, though "2 uur" by itself is a time.)
     let lasts = when::find_duration(line, c, &skip).filter(|f| !kept(&f.0));
     skip.extend(lasts.iter().map(|l| l.0.clone()));
@@ -339,16 +348,42 @@ pub fn read(line: &str, c: &Context, calendars: &[Named], people: &[Person], pla
     }
     t.marks.sort_by_key(|m| m.span.start);
     let mut rest = String::new();
-    let mut at = 0;
-    for m in &t.marks {
-        rest.push_str(&line[at..m.span.start]);
+    let mut at = stays;
+    for end in t.marks.iter().map(|m| m.span.start).chain([line.len()]) {
+        // (Of "Lunch at 12:30?" the question stays: "Lunch?")
+        let piece = &line[at..end];
+        let asks = piece.len() - piece.trim_start_matches(when::ASKS).len();
+        let before = rest.trim_end().len();
+        if asks > 0 && at > stays {
+            rest.truncate(before);
+        }
+        rest.push_str(if at > 0 && before == 0 && stays == 0 { &piece[asks..] } else { piece });
         rest.push(' ');
-        at = m.span.end;
+        at = t.marks.iter().find(|m| m.span.start == end).map_or(end, |m| m.span.end);
     }
-    rest.push_str(&line[at..]);
     let left: Vec<&str> = rest.split_whitespace().filter(|w| !matches!(*w, "," | "." | ";" | "-")).collect();
     t.title = left.join(" ").trim_end_matches([',', ';']).to_owned();
+    if stays > 0 {
+        let apart = line[..stays].ends_with(char::is_whitespace) || rest.starts_with(char::is_whitespace);
+        t.title = format!("{}{}{}", &line[..stays], if apart { " " } else { "" }, t.title).split_whitespace().collect::<Vec<_>>().join(" ");
+    }
     t
+}
+
+/// How much of a line is still the title it began with, `stays` bytes of
+/// `was`, after someone typed in it. What is changed inside it belongs to
+/// it. A line that is all new has none.
+pub fn still(was: &str, now: &str, stays: usize) -> usize {
+    let same = |a: &mut dyn Iterator<Item = char>, b: &mut dyn Iterator<Item = char>| a.zip(b).take_while(|(x, y)| x == y).map(|(x, _)| x.len_utf8()).sum::<usize>();
+    let head = same(&mut was.chars(), &mut now.chars());
+    let tail = same(&mut was[head..].chars().rev(), &mut now[head..].chars().rev());
+    let (old, new) = (was.len() - tail, now.len() - tail);
+    match () {
+        () if head >= stays => stays,
+        () if head == 0 && old >= stays => 0,
+        () if old <= stays => stays - old + new,
+        () => head,
+    }
 }
 
 /// Whole hours or half ones, as a new event begins: at the next one.
@@ -509,6 +544,32 @@ pub fn moved(text: &str, (start, end, all_day): (DateTime, DateTime, bool), usua
     }
 }
 
+/// When an event is that had a time (start, end, whole days) before its
+/// line was typed: what the line says changes that.
+pub fn given(t: &Typed, line: &str, was: (DateTime, DateTime, bool), usual: i64, c: &Context) -> Option<(When, When)> {
+    let zone = c.now.time_zone();
+    let whens = |(a, b, all_day): (DateTime, DateTime, bool)| {
+        let of = |d: DateTime| if all_day { Some(When::Date(d.date())) } else { d.to_zoned(zone.clone()).ok().map(When::Zoned) };
+        Some((of(a)?, of(b)?))
+    };
+    let (start, end, all_day) = was;
+    let from = if all_day { start.date().to_datetime(next_half(&c.now).time()) } else { start };
+    if let Some(r) = &t.repeat {
+        // (It begins with the day that was given, and at its time.)
+        let day = Context { now: start.date().to_zoned(zone.clone()).ok()?, ..c.clone() };
+        let (a, b) = span(t, &day, from, usual)?;
+        return match a {
+            When::Date(d) if !all_day && r.time.is_none() => whens((d.to_datetime(start.time()), d.to_datetime(start.time()).saturating_add(end.since(start).ok()?), false)),
+            _ => Some((a, b)),
+        };
+    }
+    let words: Vec<&str> = t.marks.iter().filter(|m| m.kind == Kind::When).filter_map(|m| line.get(m.span.clone())).collect();
+    if words.is_empty() {
+        return whens(was);
+    }
+    moved(&words.join(" "), was, usual, c).and_then(whens).or_else(|| span(t, c, from, usual))
+}
+
 /// Notes and place with a typed web address in them: a meeting's stands
 /// with the place, where every calendar finds it.
 pub fn link(t: &Typed) -> (String, String) {
@@ -658,6 +719,16 @@ mod tests {
             ("en", "Read pages 9-10", "Read pages 9-10", "-"),
             ("en", "Rowing every tue 18:00-19:30", "Rowing", "Tue 19 Jan 18:00 to 19:30"),
             ("en", "Buy a bike", "Buy a bike", "-"),
+            // (The subject of a mail asks.)
+            ("en", "Lunch on Friday at 12:30?", "Lunch?", "Fri 15 Jan 12:30 to 13:30"),
+            ("en", "Lunch at 12:30 on Friday?", "Lunch?", "Fri 15 Jan 12:30 to 13:30"),
+            ("en", "Friday? Lunch!", "Lunch!", "2027-01-15 to 2027-01-16"),
+            ("en", "Party on sat!!", "Party!!", "2027-01-16 to 2027-01-17"),
+            ("en", "Dinner tomorrow 19:00-21:00?", "Dinner?", "Thu 14 Jan 19:00 to 21:00"),
+            ("en", "Rowing every tue 18:00?", "Rowing?", "Tue 19 Jan 18:00 to 19:00"),
+            ("nl", "Lunch vrijdag om 12:30?", "Lunch?", "Fri 15 Jan 12:30 to 13:30"),
+            ("en", "Is this ours?", "Is this ours?", "-"),
+            ("en", "Who ? thu 9:00", "Who ?", "Thu 14 Jan 09:00 to 10:00"),
             ("en", "Holiday 14 jan", "Holiday", "2027-01-14 to 2027-01-15"),
             ("nl", "Lunch bij De Kas morgen 12:30", "Lunch", "Thu 14 Jan 12:30 to 13:30"),
             ("nl", "Overleg vrijdag 9:00 tot 10:30", "Overleg", "Fri 15 Jan 09:00 to 10:30"),
@@ -673,6 +744,81 @@ mod tests {
         ] {
             let (t, when) = typed(line, lang);
             assert_eq!((&*t.title, &*when), (title, at), "{line}: {t:?}");
+        }
+    }
+
+    /// The subject of a mail is a title, whatever it seems to say.
+    #[test]
+    fn a_title_from_elsewhere_stays() {
+        let c = context("en");
+        let (calendars, people) = some();
+        let after = |title: &str, more: &str| read_after(&format!("{title}{more}"), title.len(), &c, &calendars, &people, &[]);
+        for title in ["Room 12/3 is free every Monday", "Kick-off /family 2pm - part 2", "Lunch on Friday at 12:30?", "Away thu to fri, for 2 hours", "Dinner at De Kas alert 30 min", "Mail mona@harbour.example", "https://harbour.zoom.us/j/981", "Until 17:00"] {
+            let t = after(title, "");
+            assert_eq!(t, Typed { title: title.into(), ..Typed::default() });
+            // And what is typed behind it is read.
+            let t = after(title, " thu 15:00 at Kade 12 /rowing club");
+            assert_eq!((&*t.title, t.at, &*t.place), (title, Some(At::Local("2027-01-14T15:00".parse().unwrap())), "Kade 12"), "{t:?}");
+            assert_eq!(t.calendar.map(|c| c.id.to_string()), Some("club".into()));
+        }
+        assert_eq!(after("Lunch", "es fri").title, "Lunches");
+        assert_eq!(after("Lunch", " fri?").title, "Lunch?");
+        assert_eq!(after("Lunch with Mona on Friday", "").offer.map(|p| p.address), Some("mona@harbour.example".into()));
+    }
+
+    #[test]
+    fn a_title_that_is_changed_is_still_one() {
+        let title = "Fwd: Room 12/3 is free";
+        let n = title.len();
+        for (now, stays) in [
+            ("Fwd: Room 12/3 is free", n),
+            ("Fwd: Room 12/3 is free fri", n),
+            ("Room 12/3 is free", n - 5),
+            ("Fwd: Room 12/3 is free now", n),
+            ("Fwd: Room é12/3 is free", n + 2),
+            ("Fwd: Room 12/3", 14),
+            ("", 0),
+            ("Lunch fri", 0),
+        ] {
+            assert_eq!(still(title, now, n), stays, "{now}");
+        }
+        // Behind it there was something already.
+        assert_eq!(still("Lunch 5/2 fri", "Lunch 5/2 sat", 9), 9);
+        assert_eq!(still("Lunch 5/2 fri", "Lunch 5/2", 9), 9);
+        assert_eq!(still("Lunch 5/2 fri", "Lunch", 9), 5);
+        assert_eq!(still("Lunch 5/2 fri", "Tea", 9), 0);
+    }
+
+    #[test]
+    fn a_line_after_a_time_that_was_given() {
+        let c = context("en");
+        let title = "Room 12/3";
+        let time = |t: &str| t.parse::<DateTime>().unwrap();
+        let at_two = (time("2027-01-18T14:00"), time("2027-01-18T15:00"), false);
+        let all_day = (time("2027-01-18T00:00"), time("2027-01-19T00:00"), true);
+        for (was, more, at) in [
+            (at_two, "", "Mon 18 Jan 14:00 to 15:00"),
+            (at_two, " 16:30", "Mon 18 Jan 16:30 to 17:30"),
+            (at_two, " fri", "Fri 15 Jan 14:00 to 15:00"),
+            (at_two, " for 2 hours", "Mon 18 Jan 14:00 to 16:00"),
+            (at_two, " tomorrow 9-10:30", "Thu 14 Jan 09:00 to 10:30"),
+            (at_two, " every week", "Mon 18 Jan 14:00 to 15:00"),
+            (at_two, " every fri", "Fri 22 Jan 14:00 to 15:00"),
+            (at_two, " at Kade 12", "Mon 18 Jan 14:00 to 15:00"),
+            (all_day, "", "2027-01-18 to 2027-01-19"),
+            (all_day, " 16:30", "Mon 18 Jan 16:30 to 17:30"),
+            (all_day, " fri", "2027-01-15 to 2027-01-16"),
+            (all_day, " every week", "2027-01-18 to 2027-01-19"),
+            (all_day, " for 2 hours", "Mon 18 Jan 14:00 to 16:00"),
+        ] {
+            let line = format!("{title}{more}");
+            let t = read_after(&line, title.len(), &c, &[], &[], &[]);
+            let said = match given(&t, &line, was, 60, &c) {
+                Some((When::Date(a), When::Date(b))) => format!("{a} to {b}"),
+                Some((a, b)) => format!("{} to {}", a.local().strftime("%a %d %b %H:%M"), b.local().strftime("%H:%M")),
+                None => "-".into(),
+            };
+            assert_eq!(said, at, "{more}: {t:?}");
         }
     }
 

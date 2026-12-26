@@ -453,7 +453,9 @@ fn invitations(notes: &Notifier, showing: &Showing, book: &Book, tell: bool) {
     let new: Vec<(String, Happening)> = open.into_iter().filter(|(k, _)| !known.contains_key(k)).collect();
     // (Kept for as long as the event is ahead.)
     let keys: Vec<(String, Option<i64>)> = new.iter().map(|(k, h)| (k.clone(), Some(h.end.timestamp().as_second()))).collect();
-    if new.is_empty() || !written_down(&keys) || first || !tell {
+    // (A mail program reads here whether Datebook told of it: 0 is no.)
+    let rings = tell && !first;
+    if new.is_empty() || !written_down(&keys, if rings { seconds() } else { 0 }) || !rings {
         return;
     }
     let mode = Mode::read(book.meta.get(READ_ONLY).map(String::as_str));
@@ -522,12 +524,12 @@ fn reply(h: &Happening, answer: Reply, failed: impl FnOnce(String, String) + Sen
 
 /// Writes down that these were shown, or until when they are put off.
 fn put(keys: &[String], until: Option<i64>) -> bool {
-    written_down(&keys.iter().map(|k| (k.clone(), until)).collect::<Vec<_>>())
+    written_down(&keys.iter().map(|k| (k.clone(), until)).collect::<Vec<_>>(), seconds())
 }
 
-fn written_down(keys: &[(String, Option<i64>)]) -> bool {
+fn written_down(keys: &[(String, Option<i64>)], shown: i64) -> bool {
     let keys = keys.to_vec();
-    hub().wait(move |s| s.set_rang(&keys, seconds())).inspect_err(|e| tracing::warn!("writing down a reminder: {e}")).is_ok()
+    hub().wait(move |s| s.set_rang(&keys, shown)).inspect_err(|e| tracing::warn!("writing down a reminder: {e}")).is_ok()
 }
 
 #[cfg(test)]

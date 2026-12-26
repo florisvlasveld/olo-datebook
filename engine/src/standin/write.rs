@@ -525,7 +525,10 @@ impl State {
         let mut v = json!({ "kind": "calendar#event", "status": "confirmed", "eventType": "default", "reminders": { "useDefault": true } });
         merge(&mut v, &p["event"]);
         let id = text(&v, "id").to_owned();
-        v["iCalUID"] = json!(format!("{id}@google.com"));
+        // (One from elsewhere has the ID of the program it was made in.)
+        if v.get("iCalUID").is_none() {
+            v["iCalUID"] = json!(format!("{id}@google.com"));
+        }
         v["organizer"] = json!({ "email": p["from"], "displayName": p["name"] });
         let mut me = guest(&whose, "Sam");
         me["self"] = json!(true);

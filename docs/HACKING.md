@@ -281,6 +281,6 @@ own published programs.
 
 A finished archive can be tried on another Olo than the one it was built for. Make a folder
 with links to everything in `work/olo-TAG`, but with a copy of its `tools` and a
-`target/release` of its own. In that go the archive's `datebook`, the stand-in in `examples`,
+`target/release` of its own. In that go the archive's `datebook`, the stand-in in `examples` (built anew: an old one lacks what the tests ask for),
 and that Olo's `olo-app-server`, `olo-bus`, `olo-session`, `olo-notifications` and
 `olo-deskbar`. Then run `OLO_TREE=FOLDER TSESSION_PROFILE=release tools/app-test`.

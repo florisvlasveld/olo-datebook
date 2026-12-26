@@ -76,9 +76,10 @@ class T:
         self.wait("the window", lambda: self.d.window() and self.node("Button", "Month"))
         return p
 
-    def cli(self, *args, ok=True):
+    def cli(self, *args, ok=True, code=None):
+        """What it says. `code`: what it has to end with."""
         r = subprocess.run([desk.BIN / "datebook", *args], env=self.env(), capture_output=True, text=True, timeout=60)
-        assert (r.returncode == 0) == ok, f"{args}: {r.returncode} {r.stdout}{r.stderr}"
+        assert (r.returncode == 0) == ok if code is None else r.returncode == code, f"{args}: {r.returncode} {r.stdout}{r.stderr}"
         assert "standin-" not in r.stdout + r.stderr
         return r.stdout + r.stderr
 
@@ -257,9 +258,13 @@ class T:
 
     def meta(self):
         """What the copy keeps of itself."""
+        return dict(self.kept("SELECT key, value FROM meta"))
+
+    def kept(self, sql):
+        """What the copy says to who only reads it."""
         db = sqlite3.connect(f"file:{next((Path(self.d.own()['XDG_DATA_HOME']) / 'datebook').rglob('*.db'))}?mode=ro", uri=True)
         with contextlib.closing(db):
-            return dict(db.execute("SELECT key, value FROM meta"))
+            return db.execute(sql).fetchall()
 
     def settings(self):
         return json.loads((Path(self.d.own()["XDG_CONFIG_HOME"]) / "datebook/settings.json").read_text())
@@ -267,9 +272,7 @@ class T:
     def put_off(self, event):
         """Whether a reminder of this event is written down to ring again.
         (An invitation that was told of is in the same table.)"""
-        db = sqlite3.connect(f"file:{next((Path(self.d.own()['XDG_DATA_HOME']) / 'datebook').rglob('*.db'))}?mode=ro", uri=True)
-        with contextlib.closing(db):
-            return any(key.startswith(event) for key, in db.execute("SELECT key FROM rang WHERE until IS NOT NULL"))
+        return any(key.startswith(event) for key, in self.kept("SELECT key FROM rang WHERE until IS NOT NULL"))
 
     def answer_alert(self, word):
         """Presses a button of the question that is asked."""
@@ -1256,6 +1259,43 @@ def without_the_agenda_the_header_counts_the_invitations():
 
 
 @test
+def the_days_beside_a_list_are_where_they_are_seen():
+    """A list at the right takes room from the days, and they begin at the
+    left as before. The pointer was taken to be so much further on: over one
+    event another lit up, two days before it, and that one was opened."""
+    t = yield T("beside-list")
+    two_more_ask(t)
+    t.app()
+    t.do("sidebar")
+    listed = lambda: t.node("ListItem", "Coffee with Eva")
+    t.click(t.still("the count", lambda: next((b for b in t.nodes() if b["role"] == "Button" and b["name"] == "3 invitations to answer"), None)))
+    t.wait("the list", listed)
+    # (The one in the days: the list may have it too.)
+    seen = lambda name: min((n for n in t.nodes("Datebook") if n["role"] == "ListItem" and n["name"] == name), key=lambda n: n["x"], default=None)
+    def opens(name):
+        t.click(t.still(name, lambda: seen(name)), "Datebook")
+        t.wait("the card of " + name, lambda: t.node("Dialog", name))
+        t.key(ESC)
+        t.wait("no card", lambda: not t.node("Dialog", ""))
+        assert listed()
+    for name in ("Print proofs", "Rowing", "Walk in the dunes"):
+        opens(name)
+    # A pull at an event moves that one, to the day where it is let go.
+    n = t.still("Print proofs", lambda: seen("Print proofs"))
+    step = seen("Walk in the dunes")["x"] - t.slab("Rowing", "Saturday")["x"]
+    was = t.google("Print proofs", STUDIO)[0]["start"]["dateTime"]
+    t.pull((n["x"] + 30, n["y"] + n["height"] / 2), (n["x"] + 30 + step, n["y"] + n["height"] / 2))
+    day = lambda d: f"{int(was[8:10]) + d:02}"
+    t.at_google("Print proofs", lambda e: e["start"]["dateTime"][:16] == was[:8] + day(1) + was[10:16], STUDIO)
+    # The month and the year are beside it too.
+    t.do("view:month")
+    opens("Studio move")
+    t.do("view:year")
+    t.click(t.still("a day in March", lambda: next((n for n in t.nodes("Datebook") if n["role"] == "Button" and "10 March" in (n.get("name") or "")), None)), "Datebook")
+    t.wait("the week of 10 March", lambda: t.node("Heading", "March 2027"))
+
+
+@test
 def what_is_typed_at_once_is_for_the_field_that_opens():
     """On a busy computer the first letter came before the field had the
     keyboard, and went to the days: k went back a day, m was the month."""
@@ -2230,6 +2270,82 @@ def new_event_alone_and_from_the_command_line():
 
 
 @test
+def a_mail_becomes_an_event():
+    """Another program knows the title, the day and the people. Nothing is
+    read in the title, and nobody is invited by it."""
+    t = yield T("from-mail")
+    t.cli("--sync")
+    line = lambda: next((n["value"] for n in t.nodes("New Event") if n["role"] == "TextInput" and n["name"] == "New Event"), None)
+    asks = lambda title, *more: t.start("--new", "--title", title, *more)
+    title = "Room 12/3 is free /studio every Monday at 2pm?"
+    p = asks(title, "--at", "2027-01-18", "--guest", "Eva Bos <Eva@elsewhere.example>", "--guest", "mona@harbour.example", "--guest", PRIVATE, "--guest", "undisclosed-recipients:;")
+    t.sees("When: Monday, 18 January, all day", "Invite Eva Bos and Mona Visser", "Main calendar", title="New Event")
+    assert line() == title
+    t.press("Button", "Add Event", "New Event")
+    assert p.wait(20) == 0
+    e = t.at_google(title, lambda e: e["start"] == {"date": "2027-01-18"})
+    assert not e.get("attendees") and not e.get("recurrence") and not t.mail(), e
+    assert "undisclosed" in (t.d.dir / "datebook.log").read_text()
+    # A time, in another zone. What is typed behind the title counts, and
+    # keeps the day.
+    asks("Fair 5/2", "--at", "2027-01-19T09:00:00-05:00", "--account", STUDIO.upper(), "--guest", "eva@elsewhere.example", "--guest", "mona@harbour.example")
+    t.sees("When: Tuesday, 19 January, 15:00 to 16:00", "Invite eva@elsewhere.example and Mona Visser", STUDIO, title="New Event")
+    t.wait("the keyboard", lambda: any(n.get("focused") for n in t.nodes("New Event") if n["role"] == "TextInput"))
+    # Another mail, while nothing was done here: it is for that one now.
+    asks("Quote 1500 for 12 signs", "--at", "2027-01-20T10:00:00+01:00", "--account", STUDIO, "--guest", "mona@harbour.example")
+    t.wait("the other mail", lambda: line() == "Quote 1500 for 12 signs")
+    t.sees("When: Wednesday, 20 January, 10:00 to 11:00", title="New Event")
+    t.misses("eva@elsewhere.example", title="New Event")
+    t.type(" 16:30")
+    t.sees("When: Wednesday, 20 January, 16:30 to 17:30", title="New Event")
+    # And after that it is the person's own.
+    asks("Too late", "--at", "2027-01-21").wait(20)
+    t.do("invite:mona@harbour.example", "New Event")
+    t.sees("Invite 1 Person", title="New Event")
+    assert line() == "Quote 1500 for 12 signs 16:30"
+    t.press("Button", "Invite 1 Person", "New Event")
+    # In the account that got the mail: Mona is asked from there.
+    e = t.at_google("Quote 1500 for 12 signs", starts("16:30", "20"), account=STUDIO)
+    assert [g["email"] for g in e["attendees"] if not g.get("self")] == ["mona@harbour.example"], e
+    t.wait("the window gone", lambda: not t.d.windows())
+    # The person's own next event goes where theirs went before. An account
+    # that isn't there is passed over.
+    for more in ((), ("--account", "nobody@elsewhere.example")):
+        p = asks("Swim", "--at", "2027-01-21T10:00:00+01:00", *more)
+        t.sees("Main calendar", PRIVATE, title="New Event")
+        t.do("cancel", "New Event")
+        assert p.wait(20) == 0
+    for more, says in ((("--at", "friday"), "isn’t a start"), (("--at",), "needs something"), (("--mail", "x"), "doesn’t know")):
+        said = t.cli("--new", "--title", "x", *more, code=1)
+        assert said.startswith("datebook: ") and says in said, said
+    assert not t.d.windows()
+
+
+@test
+def an_event_from_a_mail_survives_an_upgrade():
+    """What another program said about it isn't in the line, so the new
+    program has to be told."""
+    t = yield T("mail-upgrade")
+    t.cli("--sync")
+    own, new = t.d.dir / "datebook", t.d.dir / "datebook.new"
+    shutil.copy2(desk.BIN / "datebook", own)
+    p = t.start("--new", "--title", "Fair 5/2 at 2pm", "--at", "2027-01-19T15:00:00+01:00", "--guest", "Eva Bos <eva@elsewhere.example>", exe=own)
+    t.sees("When: Tuesday, 19 January, 15:00 to 16:00", "Invite Eva Bos", title="New Event")
+    exe = Path(f"/proc/{p.pid}/exe")
+    shutil.copy2(desk.BIN / "datebook", new)
+    new.replace(own)
+    t.wait("the old file gone", lambda: os.readlink(exe) == f"{own} (deleted)")
+    p.send_signal(signal.SIGURG)
+    t.wait("the new program", lambda: os.readlink(exe) == str(own))
+    t.sees("When: Tuesday, 19 January, 15:00 to 16:00", "Invite Eva Bos", title="New Event")
+    t.do("invite:eva@elsewhere.example", "New Event")
+    t.sees("Invite 1 Person", title="New Event")
+    t.press("Button", "Save Without Mail", "New Event")
+    e = t.at_google("Fair 5/2 at 2pm", starts("15:00", "19"))
+    assert [(g["email"], g.get("displayName")) for g in e["attendees"] if not g.get("self")] == [("eva@elsewhere.example", "Eva Bos")] and not t.mail(), e
+
+
+@test
 def a_calendar_goes_by_the_name_that_is_seen():
     """Google gives an account's own calendar no name. The window does."""
     t = yield T("named")
@@ -2345,11 +2461,16 @@ def an_invitation_is_told_of_and_answered():
     t.app()
     t.sees("Plan the spring fair")
     t.wait("the service's first look", lambda: "invitations-since" in t.meta())
+    def told():
+        """What a mail program reads: which invitations it needn't tell of."""
+        return {k.split(" ")[1]: shown > 0 for k, shown in t.kept("SELECT key, shown FROM rang WHERE key LIKE 'invite %'")}
     # The one that was there stays quiet.
     assert not t.rang("Joost Bakker invites you: Plan the spring fair"), t.noted()
+    assert told() and not any(told().values()), told()
     t.tell(invite={"account": STUDIO, "from": "eva@harbour.example", "name": "Eva de Wit", "event": {"id": "tasting", "summary": "Tasting", "start": at("16:00", "15"), "end": at("17:00", "15")}})
     t.sync()
     t.wait("the invitation", lambda: t.rang("Eva de Wit invites you: Tasting"), 30)
+    assert [k for k, rang in told().items() if rang] == [t.google("Tasting", STUDIO)[0]["iCalUID"]], told()
     t.answer("Yes")
     t.wait("the answer", lambda: any(m == "PATCH" and "tasting" in p and "sendUpdates=all" in q for m, p, q, _ in t.changes()), 30)
     t.wait("no more of it", lambda: not any(n["shown"] for n in t.noted()["notifications"]))
@@ -2457,6 +2578,61 @@ def from_one_of_a_series_to_the_next():
     assert not t.node("Button", "Next Occurrence")
     assert not t.do("occurrence:next", ok=False).get("ok")
     assert not t.changes(), t.changes()
+
+
+@test
+def an_answer_from_the_mail_program_is_kept():
+    """Another program mailed the answer. The calendar says so too, and
+    nobody hears of it twice."""
+    t = yield T("mailed", now=clock("13:52"))
+    uid = "040000008200E00074C5B7101A82E008000000004711"
+    mine = lambda title, account=STUDIO: next(((g["responseStatus"], g.get("comment", "")) for e in t.google(title, account) for g in e["attendees"] if g.get("self")), None)
+    invite = lambda account, **event: t.tell(invite={"account": account, "from": "eva@elsewhere.example", "name": "Eva de Wit", "event": event})
+    t.cli("--sync")
+    assert "isn’t in your calendar" in t.cli("--answer", "yes", uid, "--account", STUDIO, code=3)
+    assert t.changes() == [], t.changes()
+    # It came after the last round: Google is asked once more. No window
+    # is open, and the answer goes all the same.
+    invite(STUDIO, id="tasting", iCalUID=uid, summary="Tasting", start=at("16:00", "15"), end=at("17:00", "15"))
+    assert t.cli("--answer", "maybe", uid, "--account", STUDIO, "--note", "In at ten") == ""
+    t.wait("the answer at Google", lambda: mine("Tasting") == ("tentative", "In at ten"), 30)
+    assert all("sendUpdates=none" in q for _, _, q, _ in t.changes()) and not t.mail(), (t.changes(), t.mail())
+    # The same once more is no change. Neither is one that can't be.
+    n = len(t.changes())
+    assert t.cli("--answer", "maybe", uid, "--account", STUDIO) == ""
+    for words, says in ((("perhaps", uid), "isn’t an answer"), (("yes",), "needs"), (("yes", uid, "--at", "friday"), "isn’t a start"), (("yes", uid, "--mail", "x"), "doesn’t know")):
+        said = t.cli("--answer", *words, code=1)
+        assert said.startswith("datebook: ") and says in said and said.count("\n") == 1, said
+    # Without Google it can't know whether that has it.
+    t.tell(fault={"kind": "status", "status": 503, "always": True})
+    assert "Google didn’t say" in t.cli("--answer", "yes", "other@elsewhere.example", code=3)
+    t.tell(clear=True)
+    assert len(t.changes()) == n, t.changes()
+    # An open window shows it, and a "no" takes the block along.
+    t.app()
+    t.do("event:" + t.key_of("Tasting", "15"))
+    t.wait("the card", lambda: t.node("Dialog", "Tasting"))
+    t.do(f"busy:{PRIVATE}/{PRIVATE}")
+    t.at_google("Busy", lambda e: "16:00" in e["start"]["dateTime"], PRIVATE)
+    t.key(ESC)
+    t.closed()
+    t.cli("--answer", "no", uid, "--account", STUDIO)
+    t.wait("the answer at Google", lambda: mine("Tasting") == ("declined", "In at ten"), 30)
+    t.wait("no block", lambda: not t.google("Busy", PRIVATE), 40)
+    t.wait("no event in the week", lambda: not t.slab("Tasting", "16:00"))
+    # One day of a series, asked in another zone.
+    invite(STUDIO, id="choir", iCalUID="choir@elsewhere.example", summary="Choir", recurrence=["RRULE:FREQ=WEEKLY;COUNT=3"], start=at("20:00", "14"), end=at("21:00", "14"))
+    t.cli("--answer", "yes", "choir@elsewhere.example", "--account", STUDIO, "--at", "2027-01-21T19:00:00Z")
+    t.cli("--answer", "yes", "choir@elsewhere.example", "--account", STUDIO, "--at", "2027-01-22T19:00:00Z", code=3)
+    t.wait("that day at Google", lambda: [e["originalStartTime"]["dateTime"][:10] for e in t.google("Choir", STUDIO) if e.get("recurringEventId") and any(g.get("self") and g["responseStatus"] == "accepted" for g in e["attendees"])] == ["2027-01-21"], 30)
+    assert not t.mail(), t.mail()
+    # And with changes off nothing is kept.
+    t.do("read-only:yes")
+    t.wait("changes off", lambda: t.meta().get("read-only"))
+    n = len(t.changes())
+    assert "changes are off" in t.cli("--answer", "yes", uid, "--account", STUDIO, code=1)
+    t.sync()
+    assert len(t.changes()) == n and mine("Tasting") == ("declined", "In at ten"), t.changes()
 
 
 @test

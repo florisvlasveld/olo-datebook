@@ -833,7 +833,14 @@ pub(crate) fn edit(calendar: &CalId, now: &Value, to: Parts, day: Option<Day>, m
 /// and nothing at all is an empty act.
 pub fn alter(store: &Store, spot: &Spot, mut to: Parts, which: Which, mail: Option<Mail>) -> Result<Act, No> {
     let now = spot.read(store)?;
-    to.retain(|k, v| !is_done(&now, k, v));
+    let days = spot.series(store)?;
+    // (An answer for all is for the days that say otherwise too, also when
+    // it is given on one that says so already.)
+    let all = which == Which::All && days.is_some();
+    if let Some(r) = to.get_mut("reply").filter(|_| !all) {
+        *r = worded(&now, r);
+    }
+    to.retain(|k, v| (all && k == "reply") || !is_done(&now, k, v));
     if to.contains_key("guests") && yes(&now, "attendeesOmitted") {
         return Err(No::Guests);
     }
@@ -842,7 +849,7 @@ pub fn alter(store: &Store, spot: &Spot, mut to: Parts, which: Which, mail: Opti
     }
     status::along(&now, &mut to);
     let cal = &spot.calendar;
-    let Some((_, series, original)) = spot.series(store)? else {
+    let Some((_, series, original)) = days else {
         if status::is_another(&now, &to, false).ok_or(No::Rule)? {
             let mut new = anew(&now);
             to.iter().for_each(|(k, v)| lay(&mut new, k, v));
@@ -925,6 +932,9 @@ pub fn alter(store: &Store, spot: &Spot, mut to: Parts, which: Which, mail: Opti
                 }
             }
             let answers = answered(store, cal, &series, to.get("reply"), mail)?;
+            if let Some(r) = to.get_mut("reply") {
+                *r = worded(&series, r);
+            }
             to.retain(|k, v| !is_done(&series, k, v));
             if to.is_empty() {
                 return Ok(answers);
@@ -952,8 +962,17 @@ fn answered(store: &Store, cal: &CalId, series: &Value, to: Option<&Value>, mail
     let now = crate::clock::seconds();
     let comes = |v: &Value| text(v, "status") != "cancelled" && when(v.get("start"), None).is_some_and(|s| s.moment(&TimeZone::UTC).timestamp().as_second() > now);
     let day = |v: &Value| Day { series: text(series, "id").to_owned(), original: v["originalStartTime"].clone() };
-    let days = own_days(store, cal, series)?.into_iter().filter(|v| comes(v) && !part(v, "reply").is_null() && !is_done(v, "reply", to));
-    Ok(days.map(|v| edit(cal, &v, one("reply", to.clone()), Some(day(&v)), mail)).collect())
+    let days = own_days(store, cal, series)?.into_iter().filter(|v| comes(v) && !part(v, "reply").is_null() && !is_done(v, "reply", &worded(v, to)));
+    Ok(days.map(|v| edit(cal, &v, one("reply", worded(&v, to)), Some(day(&v)), mail)).collect())
+}
+
+/// An answer that says nothing of a note leaves the one that was there.
+fn worded(event: &Value, to: &Value) -> Value {
+    let mut to = to.clone();
+    if to.get("comment").is_none() {
+        to["comment"] = part(event, "reply").get("comment").cloned().unwrap_or_else(|| json!(""));
+    }
+    to
 }
 
 /// A new event in the place of one that Google doesn't change so. (First
@@ -1051,6 +1070,12 @@ pub fn transfer(store: &Store, spot: &Spot, to: &CalId, mail: Option<Mail>) -> R
 
 /// The person's answer. The organiser hears of it.
 pub fn reply(store: &Store, spot: &Spot, answer: Reply, words: &str, which: Which) -> Result<Act, No> {
+    reply_as(store, spot, answer, Some(words), which, Mail::All)
+}
+
+/// The same, and whether Google mails it: who told the organiser already
+/// doesn't tell them twice. Without words, what was said before stays.
+pub fn reply_as(store: &Store, spot: &Spot, answer: Reply, words: Option<&str>, which: Which, mail: Mail) -> Result<Act, No> {
     let status = match answer {
         Reply::Yes => "accepted",
         Reply::Maybe => "tentative",
@@ -1060,7 +1085,11 @@ pub fn reply(store: &Store, spot: &Spot, answer: Reply, words: &str, which: Whic
     // (An answer for the days from here on would split the organiser's
     // series, so it is for this day or for all.)
     let which = if which == Which::Following { Which::All } else { which };
-    alter(store, spot, one("reply", json!({ "responseStatus": status, "comment": words.trim() })), which, Some(Mail::All))
+    let mut to = json!({ "responseStatus": status });
+    if let Some(words) = words {
+        to["comment"] = json!(words.trim());
+    }
+    alter(store, spot, one("reply", to), which, Some(mail))
 }
 
 /// A calendar's own name or colour, for this account alone.

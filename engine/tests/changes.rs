@@ -7,6 +7,7 @@ use datebook_core::{
     change::{self, Act, Draft, Mail, No, Parts, Spot, Which},
     clock,
     days::{self, Happening, Pick, midnight},
+    invited::{self, Found, Miss},
     model::{Decline, Guard, Kind, Reply, Work, text},
     net::READ_ONLY,
     queue::{Done, Held},
@@ -16,7 +17,7 @@ use datebook_core::{
     },
     status,
 };
-use jiff::{ToSpan as _, Zoned};
+use jiff::{ToSpan as _, Zoned, tz::TimeZone};
 use olo_calendar::event::When;
 use serde_json::{Value, json};
 
@@ -636,6 +637,123 @@ fn an_answer_for_all_is_for_every_day() {
     d.put(change::reply(&d.store, &copy_of(&d, "Choir", 3), Reply::Yes, "", Which::All));
     d.go(STUDIO);
     assert_eq!((answers(&d, STUDIO, "Choir"), d.held()), (after, vec![]));
+}
+
+/// An answer that another program mailed: the calendar says it too, and
+/// Google mails nobody.
+#[test]
+fn an_answer_that_was_mailed_is_kept_without_mail() {
+    let d = Desk::synced("ordinary");
+    let zone = clock::now().time_zone().clone();
+    let of = |r: Reply, note: &str| (r, note.to_owned());
+    let uid = |title: &str| d.find(title)[0].event.uid.to_string();
+    let find = |uid: &str, who: Option<&str>, at: Option<&When>| invited::find(&d.book(), uid, who, at, &zone);
+    let give = |f: &Found, r: Reply, note: Option<&str>| change::reply_as(&d.store, &f.spot, r, note, f.which, Mail::Nobody);
+    let quiet = || d.writes().iter().all(|w| w.contains("sendUpdates=none")) && !d.writes().is_empty();
+
+    // An event that happens once. The host isn't asked, and nobody else has it.
+    invited(&d, "Tasting", None);
+    let tasting = uid("Tasting");
+    assert_eq!(find("someone@elsewhere", None, None).unwrap_err(), Miss::Nowhere);
+    assert_eq!(find(&tasting, Some(PRIVATE), None).unwrap_err(), Miss::Uninvited);
+    assert_eq!(find(&tasting, Some("else@example.com"), None).unwrap_err(), Miss::Nowhere);
+    assert_eq!(find(&tasting, None, None).unwrap().spot.calendar, main_of(STUDIO));
+    let f = find(&tasting, Some(&STUDIO.to_uppercase()), None).unwrap();
+    d.google.forget_asked();
+    d.put(give(&f, Reply::Maybe, Some("In at ten")));
+    d.go(STUDIO);
+    d.go(PRIVATE);
+    assert_eq!((answers(&d, STUDIO, "Tasting"), answers(&d, PRIVATE, "Tasting")), (vec![of(Reply::Maybe, "In at ten")], vec![of(Reply::Maybe, "In at ten")]));
+    assert!(quiet(), "{:?}", d.writes());
+    // The note stays until there is another. The same answer again is none.
+    d.put(give(&f, Reply::Yes, None));
+    d.go(STUDIO);
+    assert_eq!(answers(&d, STUDIO, "Tasting"), [of(Reply::Yes, "In at ten")]);
+    assert_eq!(give(&f, Reply::Yes, None), Ok(Vec::new()));
+    assert_eq!(give(&f, Reply::Yes, Some("In at ten")), Ok(Vec::new()));
+    // At its own start it is found too, and at no other.
+    let at = d.find("Tasting")[0].start.clone();
+    assert!(find(&tasting, Some(STUDIO), Some(&When::Zoned(at.with_time_zone(TimeZone::UTC)))).is_ok());
+    assert_eq!(find(&tasting, Some(STUDIO), Some(&later(&at, 1))).unwrap_err(), Miss::Nowhere);
+
+    // One day of a series, asked in another zone, wherever it went since.
+    invited(&d, "Choir", Some("FREQ=WEEKLY;COUNT=4"));
+    let choir = uid("Choir");
+    let days: Vec<Zoned> = d.find("Choir").iter().map(|h| h.start.clone()).collect();
+    let utc = |n: usize| When::Zoned(days[n].with_time_zone(TimeZone::UTC));
+    let host = Spot::of(&d.find("Choir").into_iter().map(|h| Happening { event: h.copies().find(|e| *e.calendar.account == *PRIVATE).unwrap().clone(), also: Vec::new(), ..h.clone() }).nth(2).unwrap());
+    d.put(change::alter(&d.store, &host, to("when", change::span(&later(&days[2], 3), &later(&days[2], 4))), Which::This, Some(Mail::Nobody)));
+    d.go(PRIVATE);
+    d.go(STUDIO);
+    d.google.forget_asked();
+    d.put(give(&find(&choir, Some(STUDIO), Some(&utc(1))).unwrap(), Reply::No, Some("In Paris")));
+    d.put(give(&find(&choir, Some(STUDIO), Some(&utc(2))).unwrap(), Reply::Maybe, None));
+    d.go(STUDIO);
+    assert_eq!(answers(&d, STUDIO, "Choir"), [of(Reply::Waiting, ""), of(Reply::No, "In Paris"), of(Reply::Maybe, ""), of(Reply::Waiting, "")]);
+    assert!(quiet(), "{:?}", d.writes());
+    // Not when it is now, on no other day, and on no day after the last.
+    for wrong in [later(&days[2], 3), later(&days[1], 24), later(&days[3], 7 * 24), When::Date(days[1].date())] {
+        assert_eq!(find(&choir, Some(STUDIO), Some(&wrong)).unwrap_err(), Miss::Nowhere, "{wrong:?}");
+    }
+
+    // All of it: also the days with an answer of their own, whose notes
+    // stay, and also when the first day says so already.
+    d.put(give(&find(&choir, Some(STUDIO), Some(&utc(0))).unwrap(), Reply::Yes, None));
+    d.go(STUDIO);
+    let all = find(&choir, Some(STUDIO), None).unwrap();
+    assert_eq!(all.which, Which::All);
+    d.put(give(&all, Reply::Yes, None));
+    let after = [of(Reply::Yes, ""), of(Reply::Yes, "In Paris"), of(Reply::Yes, ""), of(Reply::Yes, "")];
+    assert_eq!(answers(&d, STUDIO, "Choir"), after, "before it goes");
+    d.go(STUDIO);
+    d.go(PRIVATE);
+    assert_eq!((answers(&d, STUDIO, "Choir"), answers(&d, PRIVATE, "Choir"), d.held()), (after.to_vec(), after.to_vec(), vec![]));
+    assert!(quiet(), "{:?}", d.writes());
+    assert_eq!(give(&all, Reply::Yes, None), Ok(Vec::new()));
+
+    // A day that the host took out has nothing to answer.
+    d.put(change::delete(&d.store, &host, Which::This, Some(Mail::Nobody), 0));
+    d.go(PRIVATE);
+    d.go(STUDIO);
+    assert_eq!((find(&choir, Some(STUDIO), Some(&utc(2))).unwrap_err(), d.find("Choir").len()), (Miss::Nowhere, 3));
+    assert!(d.google.mail().is_empty(), "nobody was mailed");
+}
+
+/// The mail came to another address of the account. Google marks that one
+/// as the person's own.
+#[test]
+fn an_answer_for_another_address_of_the_account() {
+    let d = Desk::synced("ordinary");
+    let host = json!({ "email": "eva@elsewhere.example", "displayName": "Eva" });
+    let event = json!({ "id": "tasting", "iCalUID": "one@elsewhere.example", "summary": "Tasting", "start": change::written(&hour(8, 9)), "end": change::written(&hour(8, 10)), "organizer": host,
+        "attendees": [host, { "email": "info@harbour.example", "self": true, "responseStatus": "needsAction" }] });
+    d.google.tell(&json!({ "put": { "account": STUDIO, "calendar": STUDIO, "event": event } }));
+    d.go(STUDIO);
+    let zone = clock::now().time_zone().clone();
+    let find = |who: &str| invited::find(&d.book(), "one@elsewhere.example", Some(who), None, &zone);
+    let f = find("Info@harbour.example").unwrap();
+    assert_eq!((f.spot.calendar.clone(), find(STUDIO).unwrap().spot), (main_of(STUDIO), f.spot.clone()));
+    // (Eva is a guest of it too, and no address of this person.)
+    for other in ["eva@elsewhere.example", "mona@harbour.example", PRIVATE] {
+        assert_eq!(find(other).unwrap_err(), Miss::Nowhere, "{other}");
+    }
+    d.put(change::reply_as(&d.store, &f.spot, Reply::Yes, None, f.which, Mail::Nobody));
+    d.go(STUDIO);
+    let there = d.server(&main_of(STUDIO), "tasting");
+    let said: Vec<&str> = there["attendees"].as_array().unwrap().iter().filter(|g| text(g, "email") == "info@harbour.example").map(|g| text(g, "responseStatus")).collect();
+    assert_eq!((said, d.held(), d.google.mail().len()), (vec!["accepted"], vec![], 0));
+}
+
+/// An answer for all, given on a day that has that very answer by itself,
+/// is for the others all the same.
+#[test]
+fn an_answer_for_all_from_a_day_that_has_it_already() {
+    let d = Desk::synced("ordinary");
+    invited(&d, "Choir", Some("FREQ=WEEKLY;COUNT=4"));
+    d.put(change::reply(&d.store, &copy_of(&d, "Choir", 1), Reply::Yes, "", Which::This));
+    d.go(STUDIO);
+    d.put(change::reply(&d.store, &copy_of(&d, "Choir", 1), Reply::Yes, "", Which::All));
+    assert_eq!(answers(&d, STUDIO, "Choir"), vec![(Reply::Yes, String::new()); 4]);
 }
 
 #[test]

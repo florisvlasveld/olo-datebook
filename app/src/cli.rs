@@ -7,17 +7,21 @@ use std::{
 };
 
 use datebook_core::{
-    Book, account, change,
+    Book, account, busy,
+    change::{self, Mail},
     clock::{now, seconds},
     days::{self, Happening, Pick, between},
+    invited::{self, Miss},
     model::{Calendar, Reply},
-    net::Api,
+    net::{Api, Mode},
     people::{self, Busy, Sees},
     sets::Sets,
     store::Store,
     sync::{self, Failure},
     typed, when,
 };
+use jiff::tz::TimeZone;
+use olo_calendar::event::When;
 use serde_json::{Value, json};
 
 use crate::{
@@ -38,8 +42,25 @@ pub const HELP: &str = "Datebook for Google Calendar
                               prints the events of a day, or from one day
                               until another, as JSON. Without a day: today's
   datebook --new [TEXT]       opens New Event alone
+  datebook --new --title TITLE [--at START] [--account ADDRESS] [--guest PERSON]...
+                              the same for another program: nothing in TITLE
+                              is read as a time or a place. START is
+                              2027-01-14T09:00:00+01:00, or 2027-01-14 for
+                              the whole day. It goes in a calendar of the
+                              account ADDRESS. Each PERSON, “Eva de Wit
+                              <eva@example.com>”, is offered as a guest, and
+                              isn’t invited by it
   datebook --add TEXT         adds an event, as New Event reads it: “Dentist
                               thu 14:30 at Kade 12”. It invites nobody
+  datebook --answer yes|maybe|no UID [--account ADDRESS] [--note TEXT] [--at START]
+                              keeps your answer to an invitation that you
+                              answered by mail. UID is the one in the mail,
+                              ADDRESS is who was invited and START is which
+                              day of a series, by its own time:
+                              2027-01-14T09:00:00+01:00, or 2027-01-14 for
+                              whole days. It sends no mail. It ends with 3
+                              when the event isn’t in your calendar, or not
+                              yet
   datebook --free LENGTH [ADDRESS...]
                               prints when you, and those people, have that
                               much time in the next two weeks, as JSON:
@@ -166,6 +187,134 @@ pub fn add(text: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// What `--answer` was asked.
+#[derive(Debug, PartialEq)]
+struct Answer<'a> {
+    answer: Reply,
+    uid: &'a str,
+    account: Option<&'a str>,
+    note: Option<&'a str>,
+    at: Option<When>,
+}
+
+impl Answer<'_> {
+    fn read(args: &[String]) -> Result<Answer<'_>, String> {
+        let [answer, uid, rest @ ..] = args else { return Err("--answer needs yes, maybe or no, and the event’s UID".into()) };
+        let answer = match answer.as_str() {
+            "yes" => Reply::Yes,
+            "maybe" => Reply::Maybe,
+            "no" => Reply::No,
+            other => return Err(format!("“{other}” isn’t an answer: yes, maybe or no")),
+        };
+        let uid = uid.trim();
+        if uid.is_empty() {
+            return Err("the UID is empty".into());
+        }
+        let mut a = Answer { answer, uid, account: None, note: None, at: None };
+        for pair in rest.chunks(2) {
+            let [name, value] = pair else { return Err(format!("{} needs something after it", pair[0])) };
+            match name.as_str() {
+                "--account" => a.account = Some(value.trim()),
+                "--note" => a.note = Some(value),
+                "--at" => a.at = Some(start(value.trim()).ok_or_else(|| format!("“{value}” isn’t a start: 2027-01-14T09:00:00+01:00, or 2027-01-14"))?),
+                other => return Err(format!("--answer doesn’t know “{other}”")),
+            }
+        }
+        Ok(a)
+    }
+}
+
+/// A moment with its offset, or a day.
+pub fn start(t: &str) -> Option<When> {
+    if t.len() == "2027-01-14".len() {
+        return t.parse().ok().map(When::Date);
+    }
+    t.parse::<jiff::Timestamp>().ok().map(|t| When::Zoned(t.to_zoned(TimeZone::UTC)))
+}
+
+/// The event isn’t in the calendar, or not yet: whoever asks can try again.
+const NOT_YET: u8 = 3;
+
+/// `--answer`: the person answered an invitation in another program, which
+/// mailed it. Their own calendar says so too, and nobody hears of it twice.
+pub fn answer(args: &[String]) -> ExitCode {
+    let a = match Answer::read(args) {
+        Ok(a) => a,
+        Err(why) => return fail(why),
+    };
+    let Some(mut b) = book() else { return ExitCode::FAILURE };
+    let find = |b: &Book| invited::find(b, a.uid, a.account, a.at.as_ref(), &TimeZone::system());
+    let mut found = find(&b);
+    let mut unsure = None;
+    if matches!(found, Err(Miss::Nowhere)) {
+        // Google may have it by now.
+        unsure = look(&b, a.account).err();
+        b = match hub().wait(Book::open) {
+            Ok(b) => b,
+            Err(e) => return fail(format!("the copy on this computer can’t be used: {e}")),
+        };
+        found = find(&b);
+    }
+    let found = match found {
+        Ok(f) => f,
+        Err(Miss::Nowhere) => {
+            match unsure {
+                Some(e) => eprintln!("datebook: this event isn’t in the copy on this computer, and Google didn’t say whether it has it: {e}"),
+                None => eprintln!("datebook: this event isn’t in your calendar"),
+            }
+            return ExitCode::from(NOT_YET);
+        }
+        Err(Miss::Uninvited) => return fail("nobody asks for your answer to this event"),
+        Err(Miss::Several(all)) => return fail(format!("{} accounts are invited: name one with --account", all.len())),
+        Err(Miss::Days) => return fail("you are invited to some days of this event: name one with --at"),
+    };
+    let mode = Mode::read(b.meta.get(datebook_core::net::READ_ONLY).map(String::as_str));
+    let takes = |id: &datebook_core::CalId| b.calendar(id).is_some_and(|c| acts::takes(&mode, c));
+    if !takes(&found.spot.calendar) {
+        return fail(if mode == Mode::ReadOnly { "changes are off" } else { "changes are off for this calendar" });
+    }
+    // (Who doesn't come isn't busy, as in the window.)
+    let mut blocks = if a.answer == Reply::No { busy::blocks(&b, &found.event) } else { Vec::new() };
+    blocks.retain(|b| takes(&b.calendar));
+    let (answer, note, spot, which) = (a.answer, a.note.map(str::to_owned), found.spot, found.which);
+    let (to, said) = std::sync::mpsc::channel();
+    hub().act(
+        move |s| busy::away(s, change::reply_as(s, &spot, answer, note.as_deref(), which, Mail::Nobody)?, &spot, &blocks, which, seconds()),
+        move |done| _ = to.send(done.map(|_| ()).map_err(|no| acts::why(&no))),
+    );
+    if let Ok(Err(why)) = said.recv() {
+        return fail(why);
+    }
+    hub().finish();
+    ExitCode::SUCCESS
+}
+
+/// One round with Google for the account that was invited, or for all when
+/// the address isn't an account's own.
+fn look(b: &Book, invited: Option<&str>) -> Result<(), String> {
+    let is = |a: &str| invited.is_some_and(|i| i.eq_ignore_ascii_case(a));
+    let known = b.accounts.iter().any(|a| is(&a.account.address));
+    let store = Store::open(&account::data()).map_err(|e| e.to_string())?;
+    let until = Instant::now() + Duration::from_secs(60);
+    let mut said = Ok(());
+    for a in b.accounts.iter().filter(|a| !known || is(&a.account.address)) {
+        if !a.account.allowed {
+            said = Err("Calendar isn’t allowed. Sign in again under Integrations".into());
+            continue;
+        }
+        let api = Api::new(&a.account.address);
+        while let Err(e) = sync::round(&store, &api, seconds(), false, &|| false) {
+            // (Another Datebook is at it.)
+            if !matches!(e, Failure::Busy) || Instant::now() >= until {
+                said = Err(e.to_string());
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }
+    said
+}
+
 /// `--free LENGTH [ADDRESS…]`: the times that suit everyone, as Find a Time
 /// has them.
 pub fn free(long: &str, who: &[String]) -> ExitCode {
@@ -244,4 +393,30 @@ pub fn sync() -> ExitCode {
         }
     }
     if bad { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_is_read_from_its_words() {
+        let read = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            Answer::read(&args).map(|a| (a.answer, a.uid.to_owned(), a.account.map(str::to_owned), a.note.map(str::to_owned), a.at.map(|w| match w {
+                When::Zoned(z) => z.timestamp().to_string(),
+                other => other.local().date().to_string(),
+            })))
+        };
+        assert_eq!(read(&["yes", " a@b "]), Ok((Reply::Yes, "a@b".into(), None, None, None)));
+        // (What follows an option is its value, whatever it looks like.)
+        assert_eq!(
+            read(&["no", "a", "--at", "2027-01-14T09:00:00+01:00", "--note", "--at", "--account", "sam@example.com"]),
+            Ok((Reply::No, "a".into(), Some("sam@example.com".into()), Some("--at".into()), Some("2027-01-14T08:00:00Z".into())))
+        );
+        assert_eq!(read(&["maybe", "a", "--at", "2027-01-14"]).unwrap().4.as_deref(), Some("2027-01-14"));
+        for wrong in [&["yes"][..], &["perhaps", "a"], &["yes", ""], &["yes", "a", "--note"], &["yes", "a", "--mail", "b"], &["yes", "a", "--at", "2027-01-14T09:00:00"], &["yes", "a", "--at", "20270114"]] {
+            assert!(read(wrong).is_err(), "{wrong:?}");
+        }
+    }
 }

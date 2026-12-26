@@ -673,10 +673,14 @@ struct Word {
     span: Range<usize>,
 }
 
+/// What can stand behind a day or a time without being a part of it.
+pub(crate) const ASKS: [char; 2] = ['?', '!'];
+
 fn words(text: &str) -> Vec<Word> {
     let mut out = Vec::new();
     let mut start = None;
     let mut push = |from: usize, to: usize| {
+        let to = from + Some(text[from..to].trim_end_matches(ASKS).len()).filter(|n| *n > 0).unwrap_or(to - from);
         let t = fold(&text[from..to]);
         // "Maandagochtend" and "Freitagabend" are two words in one.
         let day = LANGUAGES.iter().filter(|l| matches!(l.code, "nl" | "de")).find_map(|l| {

@@ -57,10 +57,9 @@ fn command(args: &[String]) -> Option<String> {
     Some(format!("show:{}", args.get(at + 1)?))
 }
 
-/// `--new [TEXT]`: New Event alone, with this in it.
-fn new(args: &[String]) -> Option<String> {
-    args.first().filter(|a| *a == "--new")?;
-    Some(args.get(1).cloned().unwrap_or_default())
+/// `--new`: New Event alone, with this in it.
+fn new(args: &[String]) -> Option<quick::Saved> {
+    quick::Saved::asked(args)?.ok().map(|s| s.0)
 }
 
 fn main() -> ExitCode {
@@ -90,11 +89,19 @@ fn main() -> ExitCode {
     match first {
         Some("--print") => return cli::print(args.get(1).map(String::as_str), args.get(2).map(String::as_str)),
         Some("--add") if args.len() == 2 => return cli::add(&args[1]),
+        Some("--answer") => return cli::answer(&args[1..]),
         Some("--free") if args.len() > 1 => return cli::free(&args[1], &args[2..]),
         Some("--sync") => return cli::sync(),
         Some("--service") => return service::run(),
         Some("--show") if args.len() > 1 => {}
-        Some("--new") => {}
+        Some("--new") => match quick::Saved::asked(&args) {
+            Some(Err(why)) => {
+                eprintln!("datebook: {why}");
+                return ExitCode::FAILURE;
+            }
+            Some(Ok((_, odd))) if !odd.is_empty() => eprintln!("datebook: not an address: {}", odd.join(", ")),
+            _ => {}
+        },
         None => {}
         Some(_) => {
             eprint!("{}", cli::HELP);
@@ -120,8 +127,8 @@ fn main() -> ExitCode {
                 was = Some(open());
             }
             *window.borrow_mut() = was;
-        } else if let Some(text) = new(&args) {
-            quick::window(quick::Saved::with(text), None, false);
+        } else if let Some(saved) = new(&args) {
+            quick::window(saved, None, false);
         } else {
             let w = open();
             if let Some(c) = command(&args) {
@@ -139,8 +146,8 @@ fn main() -> ExitCode {
         olo_kit::message_handler(app, move |message, _| {
             let Ok(launch) = message.downcast::<Launch>() else { return };
             let mut window = window.borrow_mut();
-            if let Some(text) = new(&launch.args) {
-                quick::window(quick::Saved::with(text), main(&window), false);
+            if let Some(saved) = new(&launch.args) {
+                quick::asked(saved, main(&window));
                 return;
             }
             if !olo_kit::raise(window.as_ref()) {

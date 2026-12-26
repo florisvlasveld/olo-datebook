@@ -833,12 +833,19 @@ impl Main {
         wide >= WIDE && self.settings.sidebar
     }
 
-    pub fn main_width(&self, wide: f32) -> f32 {
-        if self.plan.is_some() {
-            return wide - plan::wide(wide);
+    /// What stands at the left of the main part: Find a Time or the
+    /// sidebar.
+    fn left(&self, wide: f32) -> f32 {
+        match () {
+            () if self.plan.is_some() => plan::wide(wide),
+            () if self.beside(wide) => self.pane.width(),
+            () => 0.0,
         }
-        let side = if self.beside(wide) { self.pane.width() } else { 0.0 };
-        wide - side - if self.found.is_some() { view::found_width(self, wide) } else { 0.0 }
+    }
+
+    /// The room between that and a list of what was found, at the right.
+    pub fn main_width(&self, wide: f32) -> f32 {
+        wide - self.left(wide) - if self.found.is_some() { view::found_width(self, wide) } else { 0.0 }
     }
 
     /// Without a place beside the days, what was found lies over them.
@@ -2031,8 +2038,7 @@ impl Main {
 
     /// Where the main part begins, under the header.
     pub fn origin(&self) -> olo_kit::Point<olo_kit::Pixels> {
-        let left = self.wide - self.main_width(self.wide);
-        olo_kit::point(olo_kit::px(left), olo_kit::px(olo_kit::menu::BAR_HEIGHT + view::HEADER))
+        olo_kit::point(olo_kit::px(self.left(self.wide)), olo_kit::px(olo_kit::menu::BAR_HEIGHT + view::HEADER))
     }
 
     /// How high the main part is, between the header and the foot.

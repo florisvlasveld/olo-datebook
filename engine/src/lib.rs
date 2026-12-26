@@ -11,6 +11,7 @@ pub mod clock;
 pub mod colleagues;
 pub mod days;
 pub mod find;
+pub mod invited;
 pub mod layout;
 mod many;
 pub mod model;

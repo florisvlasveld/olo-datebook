@@ -114,6 +114,8 @@ datebook --print                    today's events, as JSON
 datebook --print 2027-01-11 2027-01-17   those of a week
 datebook --add "Dentist thu 14:30 at Kade 12"   adds an event; it invites nobody
 datebook --free 1h mona@example.com   when you both have an hour
+datebook --answer yes UID --account sam@example.com   keeps an answer you mailed; it sends none itself
+datebook --new --title "Room 12/3" --at 2027-01-18 --guest mona@example.com   opens New Event with these; it invites nobody
 datebook --show 2027-01-14          opens a day or an event
 datebook --sync                     talks with Google once
 ```
