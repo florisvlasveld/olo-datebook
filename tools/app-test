@@ -187,10 +187,18 @@ class T:
         self.drawn(self.wait("the window", lambda: self.d.window(title)))
         self.click(self.still(f"{role} {name}", lambda: self.node(role, name, title)), title)
 
+    def in_front(self):
+        """Keys go to the window in front. Until it is on the screen they
+        can go nowhere, and no person types yet."""
+        if w := next((w for w in self.d.windows() if w["focused"]), None):
+            self.drawn(w)
+
     def type(self, text):
+        self.in_front()
         self.ts("type", text)
 
     def key(self, *codes):
+        self.in_front()
         self.ts("key", *codes)
 
     # What Google has.
@@ -242,11 +250,12 @@ class T:
     def settings(self):
         return json.loads((Path(self.d.own()["XDG_CONFIG_HOME"]) / "datebook/settings.json").read_text())
 
-    def put_off(self):
-        """The reminders that are written down to ring again."""
+    def put_off(self, event):
+        """Whether a reminder of this event is written down to ring again.
+        (An invitation that was told of is in the same table.)"""
         db = sqlite3.connect(f"file:{next((Path(self.d.own()['XDG_DATA_HOME']) / 'datebook').rglob('*.db'))}?mode=ro", uri=True)
         with contextlib.closing(db):
-            return db.execute("SELECT key FROM rang WHERE until IS NOT NULL").fetchall()
+            return any(key.startswith(event) for key, in db.execute("SELECT key FROM rang WHERE until IS NOT NULL"))
 
     def answer_alert(self, word):
         """Presses a button of the question that is asked."""
@@ -471,7 +480,7 @@ def a_reminder_waits_until_the_start():
     t.answer("Snooze…")
     t.answer("At the Start")
     t.wait("the notification gone", lambda: not any(n["shown"] for n in t.noted()["notifications"]))
-    t.wait("the answer written down", t.put_off)
+    t.wait("the answer written down", lambda: t.put_off("designrevie"))
     p.kill()
     p.wait(10)
     rang = t.rang("Design review")
@@ -2305,7 +2314,7 @@ def days_that_are_whole_are_labels_in_the_agenda():
 def from_one_of_a_series_to_the_next():
     """With the arrows in its card, and with the keys. Where there is none,
     the arrow rests and the menu says so."""
-    t = yield T("series", now=clock("13:52"))
+    t = yield T("occurrences", now=clock("13:52"))
     t.put(STUDIO, STUDIO, id="course", summary="Course", recurrence=["RRULE:FREQ=WEEKLY;COUNT=3"], start=at("16:00", "15"), end=at("17:00", "15"))
     t.app()
     assert not t.node("Button", "Next Occurrence")
@@ -2463,6 +2472,10 @@ def main():
     args = sys.argv[1:]
     if "-h" in args or "--help" in args:
         sys.exit(__doc__)
+    # (Two at once on one desktop are in each other's way.)
+    names = re.findall(r'yield T\("([^"]+)"', Path(__file__).read_text())
+    if twice := {n for n in names if names.count(n) > 1}:
+        sys.exit(f"app-test: more than one test has the desktop {', '.join(sorted(twice))}")
     if "--list" in args:
         return print("\n".join(TESTS))
     jobs = 4
