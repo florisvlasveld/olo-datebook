@@ -44,7 +44,7 @@ class T:
         self.name, self.d, self.now, self.motion = "t-" + name, desk.Desk("t-" + name), now, motion
         r = subprocess.run([HERE / "tools/desk", "start", self.name, size, "--light", "--scale", "2", *start], env={**os.environ, **({"DATEBOOK_NOW": now} if now else {})}, capture_output=True, text=True, timeout=90)
         assert r.returncode == 0, r.stdout + r.stderr
-        self.procs = []
+        self.procs, self.held = [], self.d.dir / "hold"
         # (No held keys: on a busy computer a key is let go late, and "the"
         # was typed as "tthe".)
         kept = json.loads(self.ts("ipc", '{"type":"get_settings"}'))["settings"]
@@ -59,7 +59,29 @@ class T:
             e["DATEBOOK_NOW"] = self.now
         if self.motion is not None:
             e["DATEBOOK_MOTION"] = str(self.motion)
+        if self.held.exists():
+            e["DATEBOOK_HOLD"] = str(self.held)
         return e
+
+    def hold(self, *what):
+        """The next program waits with reading what is "near" (some weeks
+        ago and later), or "all", until `go`."""
+        self.held.mkdir(exist_ok=True)
+        for w in what:
+            (self.held / w).touch()
+
+    def go(self, what):
+        (self.held / what).unlink()
+
+    def again(self, *hold):
+        """The app ends, and starts with these held. (It has kept what is
+        near by then.)"""
+        self.wait("what is near", lambda: self.kept("SELECT 1 FROM near"))
+        p = self.procs[-1]
+        self.do("quit")
+        assert p.wait(20) == 0
+        self.hold(*hold)
+        return self.app()
 
     def start(self, *args, now=None, exe=None, cut_off=False):
         """`cut_off`: in a network of its own, which leads nowhere."""
@@ -442,6 +464,169 @@ def who_scrolled_stays_there_when_events_come_in():
     t.wait("the second account", lambda: t.slab("Stand-up"), 60)
     t.sync()
     assert t.slab("Dentist")["y"] > was + 200, t.slab("Dentist")
+
+
+@test
+def what_is_near_shows_before_the_rest():
+    t = yield T("near")
+    t.put(PRIVATE, PRIVATE, id="old1", summary="Last year’s fair", start={"date": "2026-03-10"}, end={"date": "2026-03-11"})
+    t.app()
+    t.sees("Dentist")
+    t.again("near", "all")
+    # Nothing is known yet, and nothing says that there is nothing.
+    assert "Nothing planned" not in t.text() and not t.slab("Dentist"), t.text()
+    t.sees("Loading…")
+    t.go("near")
+    t.sees("Design review", "Dentist", "1 invitation to answer")
+    t.misses("Loading…")
+    # What is long ago isn't here yet. It is said only where one looks.
+    t.do("show:2026-03-10")
+    t.wait("the day", lambda: t.node("Heading", "10 March"))
+    t.sees("Loading…")
+    assert "Last year’s fair" not in t.text()
+    t.do("today")
+    t.misses("Loading…")
+    # (What was found, left of the days.)
+    found = lambda: any(n["x"] < 240 and n["role"] == "ListItem" and n.get("name") == "Plan the spring fair" for n in t.nodes())
+    t.do("find")
+    t.type("fair")
+    t.wait("the coming one", found)
+    t.sees("Loading…")
+    t.type(" nobody has")
+    t.wait("nothing left", lambda: not found())
+    assert "Nothing found" not in t.text()
+    t.go("all")
+    t.sees("Nothing found")
+    t.misses("Loading…")
+    t.key(ESC)
+    t.do("show:2026-03-10")
+    t.sees("Last year’s fair")
+
+
+@test
+def a_year_that_is_not_read_yet_says_so_beside_its_number():
+    """(In the middle the word would stand on a date.)"""
+    t = yield T("near-year", "--set", '{"view": "year"}')
+    t.app()
+    t.sees("Dentist")
+    t.again("all")
+    t.do("show:2025-06-10")
+    said = t.wait("the word", lambda: next((n for n in t.nodes() if "Loading…" in f"{n.get('name')} {n.get('value')}"), None))
+    assert said["y"] < 100 and "2025" in said["name"], said
+    t.go("all")
+    t.misses("Loading…")
+
+
+@test
+def what_was_done_last_is_near_at_the_next_start():
+    """What was kept to be read first is older than the last changes."""
+    t = yield T("near-changes")
+    t.app()
+    t.sees("Dentist")
+    t.wait("what is near", lambda: t.kept("SELECT 1 FROM near"))
+    t.do("event:" + t.key_of("Dentist"))
+    t.do("delete")
+    t.wait("it gone at Google", lambda: any(m == "DELETE" for m, *_ in t.changes()), 30)
+    t.do("event:" + t.key_of("Parents’ evening"))
+    t.do("edit:title")
+    t.type(" is off")
+    t.key(ENTER)
+    t.wait("the title at Google", lambda: any(m == "PATCH" for m, *_ in t.changes()), 30)
+    p = t.procs[-1]
+    t.do("quit")
+    assert p.wait(20) == 0
+    # And what comes in while no window is open.
+    t.put(PRIVATE, PRIVATE, id="plumber", summary="Plumber", start=at("09:00", "14"), end=at("10:00", "14"))
+    t.cli("--sync")
+    t.hold("all")
+    t.app()
+    t.sees("Plumber", "Parents’ evening is off", "Design review")
+    assert not t.slab("Dentist"), t.text()
+    t.go("all")
+    # (Something only all of it has.)
+    t.do("find")
+    t.type("Plumber")
+    t.wait("the search", lambda: "Loading…" not in t.text())
+    assert not t.slab("Dentist"), t.text()
+
+
+@test
+def a_change_to_a_series_waits_for_all_its_days():
+    """The question counts days that may be long ago. Who closes the window
+    before it is asked still gets it."""
+    t = yield T("near-series")
+    t.app()
+    t.do("event:" + t.key_of("Stand-up", "2027-01-14"))
+    t.do("edit:title")
+    t.type(" at ten")
+    t.key(ENTER)
+    t.answer_alert("This Event")
+    t.wait("that day", lambda: t.slab("Stand-up at ten"))
+    t.wait("it at Google", lambda: t.google("Stand-up at ten", STUDIO, TEAM), 30)
+    t.again("all")
+    t.do("event:" + t.key_of("Stand-up", "2027-01-13"))
+    t.do("edit:place")
+    t.type("Quay")
+    t.key(ENTER)
+    time.sleep(1)
+    assert not t.d.window("Repeating Event")
+    p = t.procs[-1]
+    t.ts("ipc", json.dumps({"type": "close", "id": t.d.window("Datebook")["id"]}))
+    time.sleep(1)
+    assert p.poll() is None, "what was typed is lost"
+    t.go("all")
+    t.sees("1 later day was changed by itself", title="Repeating Event")
+    t.answer_alert("This Event")
+    t.wait("the place at Google", lambda: any(e.get("location") == "Quay" for e in t.google("Stand-up", STUDIO, TEAM)), 30)
+    t.wait("the end", lambda: p.poll() == 0)
+
+
+@test
+def an_upgrade_with_an_old_event_open_keeps_it_open():
+    t = yield T("near-upgrade")
+    t.put(PRIVATE, PRIVATE, id="old1", summary="Last year’s fair", start={"dateTime": "2026-03-10T10:00:00+01:00"}, end={"dateTime": "2026-03-10T11:00:00+01:00"})
+    own, new = t.d.dir / "datebook", t.d.dir / "datebook.new"
+    shutil.copy2(desk.BIN / "datebook", own)
+    t.hold()
+    p = t.app(own)
+    t.do("event:" + t.key_of("Last year’s fair", "2026-03-10"))
+    t.wait("the card", lambda: t.node("Dialog", "Last year’s fair"))
+    t.wait("what is near", lambda: t.kept("SELECT 1 FROM near"))
+    exe = Path(f"/proc/{p.pid}/exe")
+    t.hold("all")
+
+    def upgrade():
+        shutil.copy2(desk.BIN / "datebook", new)
+        new.replace(own)
+        t.wait("the old file gone", lambda: os.readlink(exe) == f"{own} (deleted)")
+        p.send_signal(signal.SIGURG)
+
+    upgrade()
+    t.wait("the new program", lambda: os.readlink(exe) == str(own))
+    t.wait("the day", lambda: t.node("Heading", "10 March"))
+    t.sees("Loading…")
+    assert not t.node("Dialog", "Last year’s fair")
+    # The next one comes while this one still waits. (It first writes down
+    # what was typed, and that is done after the reading.)
+    upgrade()
+    time.sleep(0.5)
+    t.go("all")
+    t.wait("the new program", lambda: os.readlink(exe) == str(own))
+    t.wait("the card", lambda: t.node("Dialog", "Last year’s fair"))
+
+
+@test
+def a_command_says_the_same_with_and_without_what_is_near():
+    t = yield T("near-print")
+    t.app()
+    t.sees("Dentist")
+    t.wait("what is near", lambda: t.kept("SELECT 1 FROM near"))
+    ask = lambda: [t.cli("--print", *days) for days in ((), ("2027-01-11", "2027-02-20"), ("2026-10-20", "2027-01-20"))]
+    first = ask()
+    assert all(len(json.loads(a)) > 4 for a in first)
+    with contextlib.closing(sqlite3.connect(next((Path(t.d.own()["XDG_DATA_HOME"]) / "datebook").rglob("*.db")), timeout=10)) as db, db:
+        db.execute("DELETE FROM near")
+    assert ask() == first
 
 
 @test

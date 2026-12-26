@@ -653,7 +653,7 @@ pub fn nudge(v: &mut Main, by: f32, cx: &mut Cx<Main>) -> bool {
 /// The first events of an account come in calendar by calendar. Until all
 /// are there the hours begin anew with each, unless someone scrolled.
 pub fn begin_again(v: &mut Main) {
-    let filling = v.book.accounts.iter().any(|a| a.state.synced.is_none() && matches!(a.state.why, None | Some(Why::Unreachable | Why::Wait)));
+    let filling = !v.loaded || v.book.accounts.iter().any(|a| a.state.synced.is_none() && matches!(a.state.why, None | Some(Why::Unreachable | Why::Wait)));
     let c = &mut v.week;
     if (filling || c.filling) && c.begun.get() {
         c.placed = false;

@@ -261,6 +261,11 @@ impl Found {
     }
 }
 
+type Later = Box<dyn FnOnce(&mut Main, &mut Cx<Main>)>;
+
+/// Before this nothing says that it waits: most often it needn't.
+const LATE: Duration = Duration::from_millis(500);
+
 /// A field that opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Opens {
@@ -273,6 +278,10 @@ pub struct Main {
     pub book: Arc<Book>,
     pub sets: Sets,
     pub loaded: bool,
+    /// Since when something in view waits for the copy to be read.
+    waits: Option<Instant>,
+    /// What waits until all of the copy is read.
+    later: Vec<Later>,
     pub trouble: Option<Trouble>,
     pub running: bool,
     pub now: Zoned,
@@ -421,6 +430,8 @@ impl Main {
             book: h.book(),
             sets: Sets::default(),
             loaded: h.loaded(),
+            waits: None,
+            later: Vec::new(),
             trouble: h.trouble(),
             running: h.running(),
             now: datebook_core::clock::now(),
@@ -438,7 +449,7 @@ impl Main {
             week: week::State::default(),
             month: month::State::default(),
             year: year::State::default(),
-            tasks: Default::default(),
+            tasks: h.beside(),
             side: side::State::default(),
             strip: strip::State::default(),
             card: None,
@@ -509,9 +520,68 @@ impl Main {
     pub fn events(&self, from: Date, to: Date) -> Vec<Item> {
         let zone = self.now.time_zone();
         let shows = |c: &Calendar| self.shows(c);
-        let (from, to) = (days::midnight(from, zone), days::midnight(to, zone));
-        let all = Item::all(between(&self.book, &from, &to, &Pick { calendar: &shows, declined: self.settings.declined }));
+        // (Of days that aren't all here yet nothing shows, or they would
+        // look as if they were.)
+        let known = self.book.since().map_or(from, |s| from.max(s)).min(to);
+        let (from, known, to) = (days::midnight(from, zone), days::midnight(known, zone), days::midnight(to, zone));
+        let all = if known < to { Item::all(between(&self.book, &known, &to, &Pick { calendar: &shows, declined: self.settings.declined })) } else { Vec::new() };
         self.with_ghosts(all, &from, &to)
+    }
+
+    /// Everything in the copy is here.
+    pub fn whole(&self) -> bool {
+        self.loaded && self.book.since().is_none()
+    }
+
+    /// Everything on this day is here.
+    pub fn knows(&self, d: Date) -> bool {
+        self.loaded && self.book.since().is_none_or(|s| d >= s)
+    }
+
+    /// The first day in view.
+    fn first_in_view(&self) -> Date {
+        match self.shape {
+            Shape::Hours => self.columns().first().copied(),
+            Shape::Month => self.month.first_shown(),
+            Shape::Year => Some(self.at().first_of_year()),
+            Shape::Strip => None,
+        }
+        .unwrap_or_else(|| self.at())
+    }
+
+    /// Days in view wait for the copy, and it takes long enough to say so.
+    pub fn loading(&self) -> bool {
+        self.late() && !self.knows(self.first_in_view())
+    }
+
+    pub fn late(&self) -> bool {
+        self.waits.is_some_and(|t| t.elapsed() >= LATE)
+    }
+
+    /// Says that something waits, once it does for a while.
+    fn look_late(&mut self, cx: &mut Cx<Self>) {
+        let search = || self.found.as_ref().is_some_and(|f| !f.asks && !f.words.is_empty());
+        let waits = self.trouble.is_none() && !self.whole() && (!self.knows(self.first_in_view()) || search());
+        if waits && self.waits.is_none() {
+            self.waits = Some(Instant::now());
+            cx.after_do(LATE + Duration::from_millis(5), |v: &mut Main, cx| {
+                side::lay(v);
+                cx.invalidate();
+            });
+        } else if !waits {
+            self.waits = None;
+        }
+    }
+
+    /// Does this now, or as soon as the whole copy is read: what looks at
+    /// all days of a series, say.
+    pub fn once_whole(&mut self, cx: &mut Cx<Self>, f: impl FnOnce(&mut Main, &mut Cx<Main>) + 'static) {
+        if self.whole() { f(self, cx) } else { self.later.push(Box::new(f)) }
+    }
+
+    /// Something was asked for that waits until then.
+    pub fn puts_off(&self) -> bool {
+        !self.later.is_empty()
     }
 
     /// The event of a key as it shows, also when its calendar doesn't.
@@ -699,7 +769,9 @@ impl Main {
         self.next = side::next_meeting(self);
         self.moved();
         self.find_again(cx);
-        if let Some(key) = self.starting.take_if(|_| self.loaded && !self.book.accounts.is_empty()) {
+        if self.starting.as_deref().is_some_and(|k| self.finds(k))
+            && let Some(key) = self.starting.take()
+        {
             self.take_up(&key, cx);
         }
         if !card::lay(self) {
@@ -707,6 +779,13 @@ impl Main {
         }
         self.wake(cx);
         cx.invalidate();
+    }
+
+    /// Whether the event of a key is here, if it still exists.
+    fn finds(&self, key: &str) -> bool {
+        let day = || Some(jiff::Timestamp::from_second(days::parse_key(key)?.2).ok()?.to_zoned(self.now.time_zone().clone()).date());
+        // (A new one needs only a calendar to stand in.)
+        !self.book.accounts.is_empty() && (key == acts::NEW || day().map_or(self.whole(), |d| self.knows(d)))
     }
 
     /// Only what is in the main part: an event is being dragged over it.
@@ -977,6 +1056,10 @@ impl Main {
     /// Goes to it, with its card open when this one's was.
     fn occur(&mut self, after: bool, cx: &mut Cx<Self>) -> bool {
         let Some(i) = self.about().filter(|i| i.key != acts::NEW && i.h.copies().any(|e| e.repeats())) else { return false };
+        if !self.whole() {
+            self.once_whole(cx, move |v, cx| _ = v.occur(after, cx));
+            return true;
+        }
         let Some(key) = self.occurrence(&i.h, after) else {
             self.say_why(&if after { w("This is the last one.") } else { w("This is the first one.") }, &i.key, cx);
             return true;
@@ -1960,7 +2043,7 @@ impl Main {
             // From another launch: an event, or a day.
             "show" => {
                 if rest.contains('/') {
-                    if !self.loaded || self.book.accounts.is_empty() {
+                    if !self.finds(&rest) {
                         self.starting = Some(rest);
                         return true;
                     }
@@ -2101,6 +2184,16 @@ pub fn main(saved: Saved) -> WindowHandle<Main> {
     open_window(WindowOptions::new("Datebook", 1180.0, 780.0).min_size(MIN.0, MIN.1).keep_size("main"), |cx| Main::new(cx, saved))
 }
 
+/// A window begins at today. A month shows some weeks before it, and one
+/// looks back.
+const BEFORE: i64 = 45;
+
+/// From which day on a window needs the copy when it opens.
+pub fn needs() -> Date {
+    let today = datebook_core::clock::now().date();
+    plus(if Settings::shared().kind() == Kind::Year { today.first_of_year() } else { today }, -BEFORE)
+}
+
 /// The window of the version this one replaced.
 pub fn restore(state: &str) -> Option<WindowHandle<Main>> {
     let windows: Vec<String> = serde_json::from_str(state).ok()?;
@@ -2126,6 +2219,13 @@ impl View for Main {
                     } else if let Some(i) = self.item(&key) {
                         self.bring(&i, cx);
                     }
+                }
+                if self.whole() {
+                    fields::know(self);
+                    for f in std::mem::take(&mut self.later) {
+                        f(self, cx);
+                    }
+                    self.close_after(cx);
                 }
                 self.go_on(cx);
             }
@@ -2153,8 +2253,10 @@ impl View for Main {
             Msg::Command(c) => _ = self.command(&c, cx),
             Msg::SearchChanged => self.typed(cx),
             Msg::Found(run, hits) => {
+                let whole = self.whole();
                 if let Some(f) = self.found.as_mut().filter(|f| f.run == run) {
-                    (f.to_come, f.were, f.ids, f.done) = (Item::all(hits.to_come), Item::all(hits.were), Some((run, hits.ids)), true);
+                    // (Before all is read there may be more.)
+                    (f.to_come, f.were, f.ids, f.done) = (Item::all(hits.to_come), Item::all(hits.were), Some((run, hits.ids)), whole);
                     side::found(self);
                 }
             }
@@ -2182,6 +2284,7 @@ impl View for Main {
 
     fn body(&mut self, cx: &mut Cx<Self>) -> Element {
         self.animate(cx);
+        self.look_late(cx);
         view::body(self, cx)
     }
 
@@ -2214,7 +2317,8 @@ impl View for Main {
             day: self.day.map(|d| d.to_string()),
             run: self.run.map(|(d, n)| (d.to_string(), n)),
             on: self.on.clone(),
-            card: self.card.is_some(),
+            // (One that waited for the copy still does.)
+            card: self.card.is_some() || self.starting.is_some(),
             asks: self.found.as_ref().is_some_and(|f| f.asks),
             find: self.found.as_ref().is_some_and(|f| !f.asks).then(|| self.search.read(cx).text(cx).to_owned()),
             over: self.over,
@@ -2224,7 +2328,7 @@ impl View for Main {
                 note: c.note.clone(),
                 field: c.edit.as_ref().map(|e| (e.what.word().to_owned(), e.text(cx))),
                 plan: self.plan.as_ref().map(|p| p.was.clone()),
-            }),
+            }).or_else(|| self.kept.take()),
         })
         .ok()
     }

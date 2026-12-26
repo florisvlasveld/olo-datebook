@@ -165,7 +165,7 @@ pub fn run() -> ExitCode {
     let folder = program().and_then(|p| p.parent().map(PathBuf::from));
     let _watch = olo_kit::watch::watch(folder.into_iter().chain([settings_path()]), move |_| waker.wake());
     hub().stay_behind();
-    hub().start();
+    hub().start(None);
     let mut held_keys: Option<Keys> = None;
     // Answers that couldn't be written down.
     let failed: Arc<Mutex<Vec<(String, String)>>> = Arc::default();

@@ -285,7 +285,7 @@ pub fn lay(v: &mut Main) {
 fn lay_agenda(v: &mut Main) {
     let from = if v.shape == Shape::Strip { v.at() } else { v.today() };
     let items = v.between(from, plus(from, DAYS));
-    let (z, waiting) = (sized(), v.side.asks.len());
+    let (z, waiting, known) = (sized(), v.side.asks.len(), v.knows(from));
     let a = &mut v.side.agenda;
     a.clear();
     a.items = items;
@@ -304,7 +304,7 @@ fn lay_agenda(v: &mut Main) {
             a.put(Row::Gap, 10.0);
         }
         a.put(Row::Day(day), z.side_heading());
-        if of.is_empty() {
+        if of.is_empty() && known {
             a.put(Row::Nothing, z.agenda_row());
         }
         a.put_day(day, &of);
@@ -315,13 +315,13 @@ fn lay_agenda(v: &mut Main) {
 fn lay_day(v: &mut Main) {
     let day = v.at();
     let items = v.between(day, plus(day, 1));
-    let z = sized();
+    let (z, known) = (sized(), v.knows(day));
     let l = &mut v.side.of_day;
     l.clear();
     l.high = 8.0;
     l.items = items;
     l.put(Row::Day(day), z.side_heading());
-    if l.items.is_empty() {
+    if l.items.is_empty() && known {
         l.put(Row::Nothing, z.agenda_row());
     }
     l.put_day(day, &(0..l.items.len()).collect::<Vec<_>>());
@@ -351,7 +351,7 @@ fn lay_month(v: &mut Main) {
 }
 
 fn lay_found(v: &mut Main) {
-    let z = sized();
+    let (z, waits) = (sized(), v.late() && !v.whole());
     let Some(f) = &v.found else { return };
     let l = &mut v.side.found;
     l.clear();
@@ -374,6 +374,9 @@ fn lay_found(v: &mut Main) {
             l.put(Row::Event(from + i, item.h.first_day()), z.agenda_row() + z.agenda_second());
         }
         l.put(Row::Gap, 10.0);
+    }
+    if waits && !f.words.is_empty() {
+        l.put(Row::Says(w("Loading…").into()), z.agenda_row());
     }
 }
 

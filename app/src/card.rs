@@ -377,6 +377,7 @@ fn busy_line(v: &Main, h: &Happening, ink: &Ink, p: &Palette) -> Option<Piece> {
         return Some(match busy::stands(&v.book, h) {
             Stands::With(o) => ink.line(Mark::Also, &[Run::new(&say!("Shows an event in {} as busy", fields::seen_in(v, &o.calendar)))], None),
             Stands::Astray(o) => wrong(say!("This shows you as busy for “{}”, which is at another time now.", words::title(&o))),
+            Stands::Alone if !v.whole() => return None,
             Stands::Alone => ink.line(Mark::Also, &[Run::new(&w("Shows an event as busy that isn’t in your calendars"))], None),
         });
     }

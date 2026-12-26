@@ -6,8 +6,17 @@ const FEW: usize = 1000;
 /// What `f` makes of each, in the same order, on several threads when
 /// there are many.
 pub fn each<T: Send, R: Send>(all: Vec<T>, f: impl Fn(T) -> R + Sync) -> Vec<R> {
+    from(FEW, all, f)
+}
+
+/// The same for work that takes long: for so few already.
+pub fn each_slow<T: Send, R: Send>(all: Vec<T>, f: impl Fn(T) -> R + Sync) -> Vec<R> {
+    from(FEW / 20, all, f)
+}
+
+fn from<T: Send, R: Send>(few: usize, all: Vec<T>, f: impl Fn(T) -> R + Sync) -> Vec<R> {
     let threads = std::thread::available_parallelism().map_or(1, usize::from).min(8);
-    if all.len() < FEW || threads == 1 {
+    if all.len() < few || threads == 1 {
         return all.into_iter().map(f).collect();
     }
     let (total, part) = (all.len(), all.len().div_ceil(threads));

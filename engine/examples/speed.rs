@@ -34,7 +34,12 @@ fn event(n: usize, first: &jiff::Zoned) -> Value {
         "description": "What we talk about, and what was said about it before. ".repeat(n % 12), "location": "Room 2",
     });
     match n % 40 {
-        0 => e["recurrence"] = json!(["RRULE:FREQ=WEEKLY"]),
+        // (Most series end some day.)
+        0 if n % 320 == 0 => e["recurrence"] = json!(["RRULE:FREQ=WEEKLY"]),
+        0 => {
+            let last = first.checked_add((((n * 7919) % 3650) as i64 + 200).days()).unwrap();
+            e["recurrence"] = json!([format!("RRULE:FREQ=WEEKLY;UNTIL={}T220000Z", last.strftime("%Y%m%d"))]);
+        }
         1 => e["recurrence"] = json!(["RRULE:FREQ=WEEKLY;COUNT=30"]),
         2 => e["recurrence"] = json!(["RRULE:FREQ=DAILY;UNTIL=20240301T000000Z"]),
         // (Days of the first of these that were changed by themselves.)
@@ -65,7 +70,8 @@ fn main() {
         let ids: Vec<String> = (0..CALENDARS).map(|c| if c == 0 { ME.to_owned() } else { format!("made{c}@group.calendar.google.com") }).collect();
         let list: Vec<Value> = ids.iter().map(|id| json!({ "id": id, "summary": id, "primary": id == ME, "selected": true, "accessRole": "owner", "timeZone": "Europe/Amsterdam" })).collect();
         store.keep_calendars(ME, &list, Some("token"), true).expect("room on the disk");
-        let first = z.checked_sub(3000.days()).expect("a date");
+        // (Nine years of what was, and one of what is to come.)
+        let first = z.checked_sub(3300.days()).expect("a date");
         for (c, id) in ids.iter().enumerate() {
             let events: Vec<Value> = (0..many / CALENDARS).map(|n| event(c * (many / CALENDARS) + n, &first)).collect();
             store.keep_page(&CalId::new(ME, id), &Page { events: &events, full: None, token: Some("token") }).expect("room on the disk");
@@ -78,6 +84,15 @@ fn main() {
     book.refresh(&store, account()).expect("it can be read");
     println!("{} events read in {} ms", many, t.elapsed().as_millis());
     memory("with all of them");
+    // What a window reads first.
+    let t = Instant::now();
+    store.keep_near(&book, z.date().checked_sub(45.days()).expect("a date")).expect("room on the disk");
+    println!("  what is near kept together in {} ms", t.elapsed().as_millis());
+    let t = Instant::now();
+    let near = Book::near(&store, account()).expect("it can be read").expect("it was kept");
+    let n: usize = near.calendars().filter_map(|c| near.events(&c.id)).map(|e| e.all.len()).sum();
+    println!("  of these the {n} from six weeks ago on: {} ms", t.elapsed().as_millis());
+    drop(near);
     let day = |by: i64| midnight(z.date().checked_add(by.days()).unwrap_or(z.date()), z.time_zone());
     let all = Pick { calendar: &|_| true, declined: true };
     for (what, from, to) in [("a week", -3, 4), ("a week", -3, 4), ("six weeks", -21, 21), ("a year", -180, 185)] {

@@ -8,7 +8,7 @@ use std::{
 };
 
 use jiff::{
-    civil::{DateTime, Time, Weekday},
+    civil::{Date, DateTime, Time, Weekday},
     tz::TimeZone,
 };
 use olo_calendar::{
@@ -24,7 +24,7 @@ use crate::{
     model::{CalId, Calendar, Event, Id, Status, text},
     people::Hours,
     queue::{Held, Waiting},
-    store::{News, Standing, Store, Told, Trouble},
+    store::{News, SHORT, Standing, Store, Told, Trouble},
     sync::State,
 };
 
@@ -57,6 +57,13 @@ fn rough(w: &When) -> i64 {
     match w {
         When::Zoned(z) => z.timestamp().as_second(),
         other => utc(other.local()),
+    }
+}
+
+impl Event {
+    /// How many seconds it takes, near enough.
+    pub(crate) fn lasts(&self) -> i64 {
+        rough(&self.end) - rough(&self.start)
     }
 }
 
@@ -164,6 +171,29 @@ impl Events {
         self.blocks.get(&n).into_iter().flatten()
     }
 
+    /// Those that matter at this moment or later: what isn't over, series
+    /// that go on, their days that were moved from or to later, and the
+    /// series of such a day also when it is over.
+    fn matter(&self, from: i64) -> BTreeSet<Id> {
+        let mut ids = BTreeSet::new();
+        for e in self.all.values() {
+            if let Some(s) = self.series.get(&e.id) {
+                if s.span.1.is_none_or(|end| end >= from) {
+                    ids.insert(e.id.clone());
+                    // (One that lasts for weeks shows long after the day it
+                    // was cancelled on.)
+                    if e.lasts() > SHORT {
+                        ids.extend(self.days.get(&e.id).into_iter().flatten().cloned());
+                    }
+                }
+            } else if [Some(&e.end), Some(&e.start), e.original.as_ref()].into_iter().flatten().any(|w| rough(w) >= from) {
+                ids.insert(e.id.clone());
+                ids.extend(e.series.clone());
+            }
+        }
+        ids
+    }
+
     /// How many there are, a series being one.
     pub fn len(&self) -> usize {
         self.single().count() + self.series.len()
@@ -185,6 +215,7 @@ pub struct Book {
     /// Changes that Google doesn't have yet, in their order.
     pub waiting: Vec<Waiting>,
     change: i64,
+    since: Option<Date>,
 }
 
 impl Book {
@@ -194,9 +225,38 @@ impl Book {
         Ok(b)
     }
 
+    /// What was kept together of it, which is read in a moment: see
+    /// [`Store::near`]. None: there is no such thing. The next
+    /// [`Book::refresh`] reads everything.
+    pub fn near(store: &Store, connected: Vec<Account>) -> Result<Option<Book>, Trouble> {
+        let Some(news) = store.near()? else { return Ok(None) };
+        let mut b = Book { since: news.since, ..Book::default() };
+        b.take(news, connected);
+        Ok(Some(b))
+    }
+
+    /// The events that what shows on this day or later is made of.
+    pub(crate) fn matters(&self, from: Date) -> impl Iterator<Item = (&CalId, BTreeSet<Id>)> {
+        // (Zones, and days that begin before the first and last into it.)
+        let from = utc(from.to_datetime(Time::midnight())) - 2 * SHORT;
+        self.events.iter().map(move |(c, events)| (c, events.matter(from)))
+    }
+
+    /// From which day on everything is here. What was before may miss
+    /// events. None: all is here.
+    pub fn since(&self) -> Option<Date> {
+        self.since
+    }
+
     /// Reads what changed since last time. `connected` are the accounts
     /// Olo has now.
     pub fn refresh(&mut self, store: &Store, connected: Vec<Account>) -> Result<(), Trouble> {
+        if self.since.is_some() {
+            let mut all = Book::default();
+            all.refresh(store, connected)?;
+            *self = all;
+            return Ok(());
+        }
         let news = store.news(self.change)?;
         self.take(news, connected);
         Ok(())
@@ -270,7 +330,8 @@ impl Book {
                     None => _ = events.series.remove(&id),
                 }
             }
-            for s in many::each(again, |(of, days)| Arc::new(series(of, days))) {
+            // (Where Google ends one that goes on takes a while to work out.)
+            for s in many::each_slow(again, |(of, days)| Arc::new(series(of, days))) {
                 events.series.insert(s.of.id.clone(), s);
             }
         }

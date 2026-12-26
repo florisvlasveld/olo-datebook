@@ -85,7 +85,7 @@ pub fn view(v: &mut Main, cx: &mut Cx<Main>) -> Element {
     let days = if v.strip.month {
         side::small(v, false, p.panel_background, cx)
     } else {
-        let key = |v: &Main| style::key((first(v).to_string(), v.at().to_string(), v.today().to_string(), v.wide.to_bits(), sized().text(), sized().day_row().to_bits(), v.book.read_to(), v.sets.write()));
+        let key = |v: &Main| style::key((first(v).to_string(), v.at().to_string(), v.today().to_string(), v.wide.to_bits(), sized().text(), sized().day_row().to_bits(), (v.book.read_to(), v.book.since().map(|d| d.to_string())), v.sets.write()));
         div()
             .w_full()
             .h(px(high()))

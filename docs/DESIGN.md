@@ -27,6 +27,7 @@ service and the command line all read it, so everything works offline.
 | `events` | Google's whole answer for each event, with the fields we search and draw beside it |
 | `changes` | The queue |
 | `rang` | Which reminders were shown, and snoozes |
+| `near` | One row: the events that matter from some weeks ago on, packed together, for the next window that opens |
 | `meta` | Datebook's own lists: sets, colleagues, templates, links of booking pages, and each account's working hours |
 
 Google's whole answer is kept because an update sends the whole event back. A field
@@ -35,6 +36,31 @@ that Datebook doesn't know then survives an edit.
 Google's state and waiting changes are stored apart. What you see is Google's state
 with the changes laid over it. A sync can therefore never overwrite an edit that
 hasn't been sent.
+
+**What a window reads first.** An account can have a hundred thousand events, and a week
+shows a few dozen of them. They lie far apart in the file, so from a disk finding each is
+almost as slow as reading all. Whoever has read everything therefore packs what
+matters from 45 days ago on into one row (`near.rs`): what isn't over by then, series that go
+on, their days that were moved, and the series of each such day. In Year it goes back 45 days
+before the first of January. A window reads that row, then what changed since, and shows
+the days. Then it reads the rest. The row is made again after 30 days or 500 changes, at a
+start or at the end of a sync. With more than 2,000 changes since, as after the first sync, it
+isn't used. Without it everything is read, as before, so an older Datebook can use the same file.
+
+Until everything is there, a window knows what it doesn't know (`Main::knows`, `Main::whole`):
+
+- Days before that date show no events at all, rather than some of them, and no
+  "Nothing planned". A search shows what it has, and doesn't say "Nothing found".
+- Where someone waits for longer than half a second it says "Loading…": in the middle of the
+  days, beside the number of a year, or under what a search found so far. Nothing turns or
+  blinks.
+- A question about a series counts all its days, so it comes when they are there. Closing the
+  window waits for that question too.
+
+A window waits up to a quarter of a second for its first events before it opens. When they take
+longer it opens with its header, its sidebar and empty paper. Hours aren't drawn yet
+then, because the all-day row and the first hour in view depend on the events, and
+the hours would jump.
 
 ## 3. The queue
 

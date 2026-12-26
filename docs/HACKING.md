@@ -67,6 +67,11 @@ is laid out at once where it will stand, and only the picture is on its way ther
 window's tree never shows a movement: a test of one looks at a colour in the picture
 (`T.colour`). Only the card moves for real, by 8 points.
 
+`DATEBOOK_HOLD=FOLDER` makes a window wait with reading the copy for as long as there is a file
+`near` or `all` in that folder: what is near, or the rest (`DESIGN.md`, section 2). In a test
+that is `T.hold`, `T.go` and `T.again`. With `all` held, nothing that is written reaches the
+disk, and an upgrade in place waits for it too.
+
 `the-keys-for-a-new-event-work-everywhere` uses the desktop's real portal: this
 computer's `xdg-desktop-portal` with Olo's `olo-portal`, both on the test's own bus. On
 a computer without them it says that it didn't run.
@@ -107,8 +112,11 @@ those are read as a whole, a few times a day.
     cargo build --release -p datebook-core --example speed
     target/release/examples/speed FOLDER     # once to fill it, and again to measure
 
-With 120,000 events the copy is read in 0.8 seconds, a week is worked out in 2 ms and
-six weeks in 5. A change is seen in half a millisecond. In memory an event takes about 2 kB.
+With 120,000 events the copy is read in 0.7 seconds, and what is near in 0.1. A week is worked
+out in 2 ms and six weeks in 5. A change is seen in half a millisecond. In memory an event takes
+about 2 kB. All of that is with the file in memory already. The first start of a day reads it from
+the disk, and then the difference is larger: the week of such a calendar stood in the window after
+2.3 seconds, and since 2026-12-26 after 0.3 to 0.4.
 What keeps it so: events stand in memory by when they begin (`Events::single_between`), a
 series knows when it ends (`Series::span`), and Google's words are read on several threads
 (`many.rs`), some thousands at a time.
@@ -196,6 +204,9 @@ What it assumes about Google, to check when the first real account is read:
 - An account that is removed from Integrations keeps its copy, hidden, until it comes
   back. Nothing is deleted because it is missing.
 - A repeat rule that Datebook doesn't know shows the event once, on its first day.
+- What stands beside the days can be at their left (the sidebar, Find a Time) or at their
+  right (a list while the sidebar is hidden). Where the days begin is `Main::origin`, which
+  counts only the left; how wide they are is `main_width`, which counts both.
 - With Read-only on, nothing is written: `with-changes-off-nothing-is-written` runs
   every command of every menu to check it.
 - A default button also takes Return from a text field in its window. A field that

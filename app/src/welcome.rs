@@ -27,6 +27,10 @@ fn standing(v: &Main, a: &Shown) -> (String, bool) {
                 return (w("Getting its calendars…").into(), false);
             }
             let all = v.book.of(&a.account.address);
+            // (Not before all of them are here.)
+            if !v.whole() {
+                return (count(all.len(), "1 calendar", "{n} calendars"), false);
+            }
             let events: usize = all.iter().filter_map(|c| v.book.events(&c.id)).map(|e| e.len()).sum();
             (say!("{}, {}", count(all.len(), "1 calendar", "{n} calendars"), count(events, "1 event", "{n} events")), false)
         }

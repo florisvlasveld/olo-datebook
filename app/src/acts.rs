@@ -486,7 +486,13 @@ impl Main {
 
     /// Asks how much of a series is meant, once for each card. `then` gets
     /// None when nothing is to change after all.
-    fn which(&mut self, key: &str, h: &Happening, o: Often, message: &str, cx: &mut Cx<Self>, then: impl FnOnce(&mut Main, Option<Which>, &mut Cx<Main>) + 'static) {
+    fn which(&mut self, key: &str, h: &Happening, o: Often, message: impl FnOnce(&Main) -> String + 'static, cx: &mut Cx<Self>, then: impl FnOnce(&mut Main, Option<Which>, &mut Cx<Main>) + 'static) {
+        // (The question counts the days of a series that were changed, and
+        // what follows takes blocks along, wherever they are.)
+        if !self.whole() {
+            let (key, h) = (key.to_owned(), h.clone());
+            return self.once_whole(cx, move |v, cx| v.which(&key, &h, o, message, cx, then));
+        }
         let Some(series) = self.series_of(&h.event) else { return then(self, Some(Which::This), cx) };
         if let Some(which) = self.card.as_ref().filter(|c| c.key() == key).and_then(|c| c.which).filter(|x| match o {
             Often::Any => true,
@@ -508,7 +514,8 @@ impl Main {
         }
         let names: Vec<SharedString> = of.iter().map(|b| b.0.clone()).collect();
         let key = key.to_owned();
-        self.ask(&w("Repeating Event"), message, &names, cx, move |v, n, cx| {
+        let message = message(self);
+        self.ask(&w("Repeating Event"), &message, &names, cx, move |v, n, cx| {
             let which = of.get(n).and_then(|b| b.1);
             if let Some(c) = v.card.as_mut().filter(|c| c.key() == key) {
                 c.which = which;
@@ -609,7 +616,7 @@ impl Main {
     /// person has said what is to happen.
     pub fn may_close(&mut self, quit: bool, cx: &mut Cx<Self>) -> bool {
         self.close_card(cx);
-        if self.acts.asking.is_none() {
+        if self.acts.asking.is_none() && !self.puts_off() {
             return true;
         }
         self.acts.closing = Some(quit);
@@ -621,7 +628,12 @@ impl Main {
         if n == 0 {
             self.acts.closing = None;
         }
-        if self.acts.asking.is_none() {
+        self.close_after(cx);
+    }
+
+    /// Closes the window, if that waited for what is done now.
+    pub fn close_after(&mut self, cx: &mut Cx<Self>) {
+        if self.acts.asking.is_none() && !self.puts_off() {
             match self.acts.closing.take() {
                 Some(true) => olo_kit::quit(),
                 Some(false) => cx.close_window(),
@@ -713,9 +725,9 @@ impl Main {
         self.rework_here(cx);
         self.go_along(key, &parts, cx);
         let often = if parts.contains_key("recurrence") { Often::NotOne } else { Often::Any };
-        let message = self.which_to_change(&real.h, moves(&real.h, &parts));
+        let (was, all) = (real.h.clone(), moves(&real.h, &parts));
         let k = key.to_owned();
-        self.which(key, &on.clone(), often, &message, cx, move |v, which, cx| {
+        self.which(key, &on.clone(), often, move |v| v.which_to_change(&was, all), cx, move |v, which, cx| {
             let Some(which) = which else {
                 v.put_out(&k);
                 return v.rework_here(cx);
@@ -817,9 +829,9 @@ impl Main {
         };
         let start = on.with(&parts, [0; 3]).start.timestamp().as_second();
         let often = if parts.contains_key("recurrence") { Often::NotOne } else { Often::Any };
-        let message = self.which_to_change(&real.h, moves(&real.h, &parts));
+        let (was, all) = (real.h.clone(), moves(&real.h, &parts));
         let k = key.to_owned();
-        self.which(key, &on.clone(), often, &message, cx, move |v, which, cx| {
+        self.which(key, &on.clone(), often, move |v| v.which_to_change(&was, all), cx, move |v, which, cx| {
             let Some(which) = which else { return };
             if let Some(c) = v.card.as_mut().filter(|c| c.key() == k) {
                 c.parts.clear();
@@ -982,7 +994,7 @@ impl Main {
         let title = words::title(&on.event);
         let message = say!("“{}” repeats. Which of them do you want to delete?", title);
         let k = key.to_owned();
-        self.which(key, &on.clone(), Often::Any, &message, cx, move |v, which, cx| {
+        self.which(key, &on.clone(), Often::Any, |_| message, cx, move |v, which, cx| {
             let Some(which) = which else { return };
             let n = on.event.others().count();
             let kept = on.event.kept_by().map(|o| first_name(o).to_owned());
@@ -1042,7 +1054,7 @@ impl Main {
         self.rework_here(cx);
         let message = say!("“{}” repeats. Which of them do you answer?", words::title(&on.event));
         let (k, start) = (key.to_owned(), on.start.timestamp().as_second());
-        self.which(key, &on.clone(), Often::OneOrAll, &message, cx, move |v, which, cx| {
+        self.which(key, &on.clone(), Often::OneOrAll, |_| message, cx, move |v, which, cx| {
             let Some(which) = which else {
                 v.put_out(&k);
                 return v.rework_here(cx);

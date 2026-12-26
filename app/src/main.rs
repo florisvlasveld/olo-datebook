@@ -111,7 +111,7 @@ fn main() -> ExitCode {
     if instance::forward(APP_ID, &args) {
         return ExitCode::SUCCESS;
     }
-    hub::hub().start();
+    hub::hub().start(Some(win::Settings::shared().tasks));
     olo_kit::run(APP_ID, |app| {
         olo_kit::on_upgrade(|windows| {
             // (What was typed last is on its way to the disk.)
@@ -121,6 +121,7 @@ fn main() -> ExitCode {
         let open = || win::main(win::Saved::default());
         let window: Rc<RefCell<Option<WindowHandle<Main>>>> = Rc::default();
         let main = |w: &Option<WindowHandle<Main>>| w.as_ref().filter(|w| w.is_open()).map(|w| w.messenger());
+        hub::hub().begun();
         if let Some(state) = olo_kit::restored_state() {
             let mut was = win::restore(&state);
             if !quick::restore(&state, main(&was)) && was.is_none() {

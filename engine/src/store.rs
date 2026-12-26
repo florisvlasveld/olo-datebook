@@ -7,22 +7,23 @@
 
 use std::{
     borrow::Cow,
-    collections::HashMap,
+    collections::{BTreeSet, HashMap, HashSet},
     fs::{File, TryLockError},
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
 
-use jiff::tz::TimeZone;
+use jiff::{civil::Date, tz::TimeZone};
 use olo_calendar::event::zone;
 use olo_sync::Mutex;
 use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
 
 use crate::{
-    many,
+    Book, many,
     model::{CalId, Event, Id, text, yes},
+    near,
     queue::{self, Waiting, lay_list},
 };
 
@@ -156,6 +157,10 @@ impl EventRow {
     }
 }
 
+/// The days of a series that last longer than this, in seconds, matter for
+/// longer than they seem to.
+pub(crate) const SHORT: i64 = 2 * 24 * 3600;
+
 /// So many events are in memory as Google's words at a time. (An account
 /// can have a hundred thousand, and those are four times as large.)
 const AT_ONCE: usize = 4000;
@@ -170,6 +175,8 @@ pub struct News {
     /// Every change that Google doesn't have yet.
     pub waiting: Vec<Waiting>,
     pub meta: HashMap<String, String>,
+    /// Of the events before this day some may lack. None: these are all.
+    pub since: Option<Date>,
 }
 
 /// A calendar whose events are to be read.
@@ -197,7 +204,6 @@ pub struct Store {
     db: Mutex<Connection>,
 }
 
-
 /// The events that changed after `since`, a calendar's together.
 fn walk(t: &Transaction, since: i64, each: &mut dyn FnMut(Vec<EventRow>)) -> Result<()> {
     // (Left to itself SQLite goes through all of them for the order.)
@@ -220,6 +226,94 @@ fn walk(t: &Transaction, since: i64, each: &mut dyn FnMut(Vec<EventRow>)) -> Res
     }
     each(some);
     Ok(())
+}
+
+/// Everything that changed after `since`. `kept`: what was put together
+/// before stands for the events until its own change.
+fn look(t: &Transaction, since: i64, kept: Option<near::Kept>) -> Result<News> {
+    let mut news = News::default();
+    let mut rows = t.prepare_cached("SELECT key, value FROM meta")?;
+    for r in rows.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+        let (k, v) = r?;
+        news.meta.insert(k, v);
+    }
+    news.change = news.meta.get("change").and_then(|c| c.parse().ok()).unwrap_or(0);
+    let read = |s: String| serde_json::from_str(&s).unwrap_or(Value::Null);
+    let mut rows = t.prepare_cached("SELECT address, name, state FROM accounts")?;
+    for r in rows.query_map([], |r| Ok(AccountRow { address: r.get(0)?, name: r.get(1)?, state: read(r.get(2)?) }))? {
+        news.accounts.push(r?);
+    }
+    let (changed, waiting) = queue::news(t, if news.change == since { i64::MAX } else { since })?;
+    news.waiting = waiting;
+    if news.change == since {
+        return Ok(news);
+    }
+    let mut rows = t.prepare_cached("SELECT account, id, json, own, standing, closed, token IS NOT NULL FROM calendars WHERE change > ?1")?;
+    let calendar = |r: &rusqlite::Row| {
+        Ok(CalendarRow {
+            id: CalId::new(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?),
+            json: read(r.get(2)?),
+            own: read(r.get(3)?),
+            standing: Standing::from_code(r.get(4)?),
+            closed: r.get(5)?,
+            read: r.get(6)?,
+        })
+    };
+    for r in rows.query_map([since], calendar)? {
+        let mut r = r?;
+        lay_list(&news.waiting, &r.id, &mut r.json);
+        news.calendars.push(r);
+    }
+    let mut homes: HashMap<CalId, TimeZone> = HashMap::new();
+    let mut rows = t.prepare_cached("SELECT account, id, json_extract(json, '$.timeZone') FROM calendars")?;
+    for r in rows.query_map([], |r| Ok((CalId::new(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?), r.get::<_, Option<String>>(2)?)))? {
+        let (id, name) = r?;
+        homes.extend(name.and_then(|n| zone(&n)).map(|z| (id, z)));
+    }
+    let told = |r: EventRow| r.told(homes.get(&r.calendar));
+    let changed: Vec<Told> = changed.into_iter().map(told).collect();
+    if let Some(k) = kept {
+        news.since = Some(k.since);
+        news.events = many::each(k.events, told);
+        let old = news.events.len();
+        walk(t, k.change, &mut |some| news.events.extend(many::each(some, told)))?;
+        let more = beside(t, &news.events, old, &changed)?;
+        news.events.extend(more.into_iter().map(told));
+    } else {
+        walk(t, since, &mut |some| news.events.extend(many::each(some, told)))?;
+    }
+    // (After Google's own: the last word on an event is the one with
+    // the person's changes in it.)
+    news.events.extend(changed);
+    Ok(news)
+}
+
+/// What events of which only some are read need from the others. The first
+/// `old` were put together with all that they need.
+fn beside(t: &Transaction, events: &[Told], old: usize, changed: &[Told]) -> Result<Vec<EventRow>> {
+    let here: HashSet<(&CalId, &str)> = events.iter().map(|e| (&e.calendar, &*e.id)).collect();
+    let new = || events[old..].iter().chain(changed);
+    let mut out = Vec::new();
+    // A day of a series that is over can be moved to a later one. Without
+    // the series it would look like an event of its own, and show even
+    // when the series was deleted.
+    let of = |e: &Told| Some((e.calendar.clone(), e.event.as_ref()?.series.clone()?));
+    let lacks: BTreeSet<_> = new().filter_map(of).filter(|(c, s)| !here.contains(&(c, &**s))).collect();
+    let mut one = t.prepare_cached("SELECT id, json, standing FROM events WHERE account=?1 AND calendar=?2 AND id=?3")?;
+    // A day of a series can last for weeks: one that was cancelled long ago
+    // would still show. (All days have the ID of the series before their
+    // own.)
+    let long: BTreeSet<_> = new().filter(|e| e.event.as_ref().is_some_and(|e| !e.repeat.is_empty() && e.lasts() > SHORT)).map(|e| (e.calendar.clone(), e.id.clone())).collect();
+    let mut days = t.prepare_cached("SELECT id, json, standing FROM events WHERE account=?1 AND calendar=?2 AND id>?3||'_' AND id<?3||'`'")?;
+    for (rows, of) in [(&mut one, lacks), (&mut days, long)] {
+        for (calendar, id) in of {
+            let row = |r: &rusqlite::Row| Ok(EventRow { calendar: calendar.clone(), id: r.get(0)?, json: Words::Raw(r.get::<_, String>(1)?.into()), standing: Standing::from_code(r.get(2)?) });
+            for r in rows.query_map(params![&*calendar.account, &*calendar.id, &*id], row)? {
+                out.push(r?);
+            }
+        }
+    }
+    Ok(out)
 }
 
 impl Store {
@@ -324,52 +418,32 @@ impl Store {
     /// Accounts and settings are few and come whole.
     pub fn news(&self, since: i64) -> Result<News> {
         let mut db = self.db.lock().unwrap();
+        look(&db.transaction()?, since, None)
+    }
+
+    /// What [`Store::keep_near`] put together, brought up to date: all
+    /// accounts and calendars, and the events from a day on. It takes a
+    /// moment, however many events there are. None: nothing was kept.
+    pub fn near(&self) -> Result<Option<News>> {
+        let mut db = self.db.lock().unwrap();
         let t = db.transaction()?;
-        let mut news = News::default();
-        let mut rows = t.prepare_cached("SELECT key, value FROM meta")?;
-        for r in rows.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
-            let (k, v) = r?;
-            news.meta.insert(k, v);
-        }
-        news.change = news.meta.get("change").and_then(|c| c.parse().ok()).unwrap_or(0);
-        let read = |s: String| serde_json::from_str(&s).unwrap_or(Value::Null);
-        let mut rows = t.prepare_cached("SELECT address, name, state FROM accounts")?;
-        for r in rows.query_map([], |r| Ok(AccountRow { address: r.get(0)?, name: r.get(1)?, state: read(r.get(2)?) }))? {
-            news.accounts.push(r?);
-        }
-        let (changed, waiting) = queue::news(&t, if news.change == since { i64::MAX } else { since })?;
-        news.waiting = waiting;
-        if news.change == since {
-            return Ok(news);
-        }
-        let mut rows = t.prepare_cached("SELECT account, id, json, own, standing, closed, token IS NOT NULL FROM calendars WHERE change > ?1")?;
-        let calendar = |r: &rusqlite::Row| {
-            Ok(CalendarRow {
-                id: CalId::new(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?),
-                json: read(r.get(2)?),
-                own: read(r.get(3)?),
-                standing: Standing::from_code(r.get(4)?),
-                closed: r.get(5)?,
-                read: r.get(6)?,
-            })
+        let Some(kept) = near::read(&t)? else { return Ok(None) };
+        look(&t, 0, Some(kept)).map(Some)
+    }
+
+    /// Keeps what matters from this day on together, for the next program
+    /// that has no time to read all of it. `book` has everything. Nothing
+    /// happens while what was kept still does.
+    pub fn keep_near(&self, book: &Book, from: Date) -> Result<()> {
+        let rows = {
+            let mut db = self.db.lock().unwrap();
+            let t = db.transaction()?;
+            if near::serves(&t, from)? {
+                return Ok(());
+            }
+            near::pack(&t, book, from)?
         };
-        for r in rows.query_map([since], calendar)? {
-            let mut r = r?;
-            lay_list(&news.waiting, &r.id, &mut r.json);
-            news.calendars.push(r);
-        }
-        let mut homes: HashMap<CalId, TimeZone> = HashMap::new();
-        let mut rows = t.prepare_cached("SELECT account, id, json_extract(json, '$.timeZone') FROM calendars")?;
-        for r in rows.query_map([], |r| Ok((CalId::new(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?), r.get::<_, Option<String>>(2)?)))? {
-            let (id, name) = r?;
-            homes.extend(name.and_then(|n| zone(&n)).map(|z| (id, z)));
-        }
-        let told = |r: EventRow| r.told(homes.get(&r.calendar));
-        walk(&t, since, &mut |some| news.events.extend(many::each(some, told)))?;
-        // (After Google's own: the last word on an event is the one with
-        // the person's changes in it.)
-        news.events.extend(changed.into_iter().map(told));
-        Ok(news)
+        self.write(|t, _| Ok((near::write(t, from, book.read_to(), &rows)?, false)))
     }
 
     /// Google's own words about every event, some thousands at a time.

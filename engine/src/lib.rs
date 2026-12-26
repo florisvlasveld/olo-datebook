@@ -15,6 +15,7 @@ pub mod invited;
 pub mod layout;
 mod many;
 pub mod model;
+mod near;
 pub mod net;
 pub mod notes;
 pub mod people;

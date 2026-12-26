@@ -326,6 +326,9 @@ pub fn search_key(v: &mut Main, e: &KeyDownEvent, cx: &mut Cx<Main>) {
 
 fn header(v: &mut Main, wide: f32, low: Option<&Foot>, cx: &mut Cx<Main>) -> Element {
     let (mut name, mut quiet) = title(v);
+    if v.loaded && v.loading() && v.shape == Shape::Year {
+        quiet = w("Loading…").into();
+    }
     if let Some(f) = low {
         quiet = f.0.clone();
     }
@@ -507,9 +510,24 @@ fn trouble(t: &Trouble, cx: &mut Cx<Main>) -> Element {
     div().size_full().child(e.icon("calendar")).into_element()
 }
 
+/// The days, or paper before anything of them is known: hours that stood
+/// there would move once their events come. In the middle it says that
+/// they are still read, when that takes a while. (A year has dates there,
+/// and says it beside its number.)
+fn main_part(v: &mut Main, wide: f32, cx: &mut Cx<Main>) -> Element {
+    let days = if v.loaded { days(v, wide, cx) } else { div().size_full().into_element() };
+    if !v.loading() || v.covered() || v.loaded && v.shape == Shape::Year {
+        return days;
+    }
+    let p = theme::palette();
+    let said = div().px(px(m::STACK)).py(px(m::TIGHT)).bg(style::c(p.document_background)).child(StringView::new(w("Loading…")).size(sized().plain()).color(marks::quiet(&p, p.document_background)));
+    let over = div().absolute().inset_0().flex().items_center().justify_center().child(said);
+    div().relative().size_full().child(days).child(over).into_element()
+}
+
 /// The days, or what a search found when there is no room for it beside
 /// them.
-fn main_part(v: &mut Main, wide: f32, cx: &mut Cx<Main>) -> Element {
+fn days(v: &mut Main, wide: f32, cx: &mut Cx<Main>) -> Element {
     let p = theme::palette();
     if v.covered() {
         return div().size_full().bg(style::c(p.document_background)).child(side::finding(v, p.document_background, cx)).into_element();
@@ -538,7 +556,8 @@ pub fn body(v: &mut Main, cx: &mut Cx<Main>) -> Element {
     let vs = cx.viewport_size();
     let (wide, high) = (f32::from(vs.width), f32::from(vs.height) - olo_kit::menu::BAR_HEIGHT);
     v.focused = v.focus.is_focused(cx) && cx.is_window_active();
-    let main = if !v.loaded {
+    // (Before anything is known of a first start, that is a page of its own.)
+    let main = if !v.loaded && !v.settings.welcomed {
         div().size_full().into_element()
     } else if let Some(t) = v.trouble.clone() {
         trouble(&t, cx)

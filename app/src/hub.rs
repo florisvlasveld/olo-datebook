@@ -7,7 +7,7 @@
 
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -41,6 +41,9 @@ const BUSY: Duration = Duration::from_secs(3);
 /// a row go together. The service leaves it to a window for a while.
 const SEND: Duration = Duration::from_millis(1000);
 const SEND_FOR_OTHERS: Duration = Duration::from_secs(6);
+
+/// How long a window waits for its events before it opens without them.
+const BEGIN: Duration = Duration::from_millis(250);
 
 #[derive(Clone)]
 pub enum Told {
@@ -83,6 +86,9 @@ pub const SOON: i64 = 15;
 struct Shared {
     book: Arc<Book>,
     loaded: bool,
+    /// What a window needs first was looked for.
+    begun: bool,
+    tasks: Arc<Beside>,
     trouble: Option<Trouble>,
     talks: HashMap<String, Talk>,
     ears: Ears,
@@ -131,6 +137,16 @@ impl Drop for Ear {
     }
 }
 
+/// For a test or a picture of what shows before the copy is read: waits
+/// for as long as there is a file of this name in the folder that
+/// `DATEBOOK_HOLD` names.
+fn held(what: &str) {
+    let Some(folder) = std::env::var_os("DATEBOOK_HOLD") else { return };
+    while Path::new(&folder).join(what).exists() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// This program's one hub, started the first time it is asked for.
 pub fn hub() -> &'static Hub {
     static HUB: OnceLock<Hub> = OnceLock::new();
@@ -146,7 +162,7 @@ pub fn hub() -> &'static Hub {
             })
             .expect("a thread for the store");
         Hub {
-            shared: Mutex::new(Shared { book: Arc::default(), loaded: false, trouble: None, talks: HashMap::new(), ears: Vec::new(), front: 0 }),
+            shared: Mutex::new(Shared { book: Arc::default(), loaded: false, begun: false, tasks: Arc::default(), trouble: None, talks: HashMap::new(), ears: Vec::new(), front: 0 }),
             bell: Condvar::new(),
             jobs: Mutex::new(jobs),
             next_ear: AtomicU64::new(1),
@@ -158,7 +174,9 @@ pub fn hub() -> &'static Hub {
 
 impl Hub {
     /// Reads the copy and the accounts, watches both, and starts the sync.
-    pub fn start(&'static self) {
+    /// `tasks`: someone waits for a window, with or without Tickbox's
+    /// tasks. What is near is read before the rest then.
+    pub fn start(&'static self, tasks: Option<bool>) {
         olo_net::watch();
         olo_net::on_change(|| {
             if olo_net::online() {
@@ -166,7 +184,7 @@ impl Hub {
             }
             hub().tell(Told::Sync);
         });
-        self.open();
+        self.open(tasks);
         // (Olo's list of accounts, which Preferences writes.)
         std::mem::forget(olo_kit::watch::watch([account::listed()], move |_| hub().refresh()));
     }
@@ -174,7 +192,7 @@ impl Hub {
     /// Without a sync of its own.
     pub fn start_quietly(&'static self) {
         self.quiet.store(true, Ordering::Relaxed);
-        self.open();
+        self.open(None);
     }
 
     /// For the service: a window that is open sends its own changes.
@@ -182,9 +200,35 @@ impl Hub {
         self.behind.store(true, Ordering::Relaxed);
     }
 
-    fn open(&'static self) {
+    fn open(&'static self, tasks: Option<bool>) {
+        if let Some(tasks) = tasks {
+            self.job(move |desk| {
+                held("near");
+                let first = Store::open(&account::data()).and_then(|store| {
+                    let book = Book::near(&store, account::all())?;
+                    desk.store = Some(store);
+                    Ok(book)
+                });
+                // (What is wrong is said once all of it was tried.)
+                if let Ok(Some(book)) = first {
+                    let book = Arc::new(book);
+                    {
+                        let mut s = self.shared.lock().unwrap();
+                        (s.loaded, s.book) = (true, book.clone());
+                    }
+                    self.tell(Told::Book(book));
+                }
+            });
+            self.tasks(tasks);
+            self.job(move |_| {
+                self.shared.lock().unwrap().begun = true;
+                self.bell.notify_all();
+            });
+        }
         self.job(move |desk| {
-            let opened = Store::open(&account::data()).and_then(|store| {
+            held("all");
+            let there = desk.store.take().map_or_else(|| Store::open(&account::data()), Ok);
+            let opened = there.and_then(|store| {
                 desk.watch = olo_kit::watch::watch([store.marker()], move |_| hub().refresh());
                 desk.book = Book::open(&store)?;
                 desk.store = Some(store);
@@ -196,7 +240,29 @@ impl Hub {
                 s.trouble = opened.err();
             }
             self.publish(desk);
+            self.keep(desk);
         });
+    }
+
+    /// Keeps what is near together for the next window that opens, unless
+    /// that was done lately.
+    fn keep(&self, desk: &Desk) {
+        if !self.quiet.load(Ordering::Relaxed)
+            && let Some(Err(e)) = desk.store.as_ref().map(|s| s.keep_near(&desk.book, crate::win::needs()))
+        {
+            tracing::warn!("keeping what is near together: {e}");
+        }
+    }
+
+    /// Waits until a window that opens has something to show, but not for
+    /// long: it would rather be there empty than late.
+    pub fn begun(&self) {
+        let until = Instant::now() + BEGIN;
+        let mut s = self.shared.lock().unwrap();
+        while !s.begun {
+            let Some(left) = until.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()) else { return };
+            s = self.bell.wait_timeout(s, left).unwrap().0;
+        }
     }
 
     fn job(&self, f: impl FnOnce(&mut Desk) + Send + 'static) {
@@ -359,6 +425,7 @@ impl Hub {
         }
         if *t.now != new {
             t.now = Arc::new(new);
+            self.shared.lock().unwrap().tasks = t.now.clone();
             self.tell(Told::Tasks(t.now.clone()));
         }
     }
@@ -437,6 +504,11 @@ impl Hub {
 
     pub fn book(&self) -> Arc<Book> {
         self.shared.lock().unwrap().book.clone()
+    }
+
+    /// Tickbox's tasks, as far as they were asked for.
+    pub fn beside(&self) -> Arc<Beside> {
+        self.shared.lock().unwrap().tasks.clone()
     }
 
     /// Whether the copy has been looked for.
@@ -518,6 +590,9 @@ impl Hub {
                 (Ok(()), None) => Err(Failure::Busy),
             };
             self.refresh();
+            if done.is_ok() {
+                self.job(|desk| hub().keep(desk));
+            }
             {
                 let mut s = self.shared.lock().unwrap();
                 let next = (s.front > 0).then(|| Instant::now() + IN_FRONT);

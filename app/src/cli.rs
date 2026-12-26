@@ -16,11 +16,11 @@ use datebook_core::{
     net::{Api, Mode},
     people::{self, Busy, Sees},
     sets::Sets,
-    store::Store,
+    store::{Store, Trouble},
     sync::{self, Failure},
     typed, when,
 };
-use jiff::tz::TimeZone;
+use jiff::{civil::Date, tz::TimeZone};
 use olo_calendar::event::When;
 use serde_json::{Value, json};
 
@@ -77,10 +77,24 @@ fn fail(why: impl std::fmt::Display) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// The copy as it is on the disk. None, said, when it can't be used.
+/// The copy as it is on the disk, for a command that changes something.
+/// None, said, when it can't be used.
 fn book() -> Option<Book> {
     hub().start_quietly();
-    let book = hub().wait(Book::open).map_err(|e| fail(format!("the copy on this computer can’t be used: {e}"))).ok()?;
+    usable(hub().wait(|_| Ok(())).map(|()| Book::clone(&hub().book())))
+}
+
+/// The copy from this day on, for a command that only reads. (Other
+/// programs ask for a day again and again.)
+fn book_from(day: Date) -> Option<Book> {
+    usable(Store::open(&account::data()).and_then(|s| match Book::near(&s, account::all())? {
+        Some(b) if b.since().is_none_or(|d| d <= day) => Ok(b),
+        _ => Book::open(&s),
+    }))
+}
+
+fn usable(book: Result<Book, Trouble>) -> Option<Book> {
+    let book = book.map_err(|e| fail(format!("the copy on this computer can’t be used: {e}"))).ok()?;
     if book.accounts.is_empty() {
         _ = fail("there is no Google account: sign in under Integrations in Olo’s Preferences");
         return None;
@@ -111,7 +125,7 @@ pub fn print(from: Option<&str>, to: Option<&str>) -> ExitCode {
     if to < from {
         return fail("the second day comes before the first");
     }
-    let Some(b) = book() else { return ExitCode::FAILURE };
+    let Some(b) = book_from(from) else { return ExitCode::FAILURE };
     let sets = Sets::read(&b);
     let shows = |c: &Calendar| sets.shows(c);
     let all = between(&b, &days::midnight(from, z.time_zone()), &days::midnight(plus(to, 1), z.time_zone()), &Pick { calendar: &shows, declined: false });
@@ -324,8 +338,9 @@ pub fn free(long: &str, who: &[String]) -> ExitCode {
     if let Some(odd) = who.iter().find(|a| !typed::is_address(a)) {
         return fail(format!("“{odd}” isn’t an address"));
     }
-    let Some(b) = book() else { return ExitCode::FAILURE };
-    let (z, sets, hours) = (now(), Sets::read(&b), b.hours());
+    let z = now();
+    let Some(b) = book_from(z.date()) else { return ExitCode::FAILURE };
+    let (sets, hours) = (Sets::read(&b), b.hours());
     let (first, last) = (z.date(), plus(z.date(), plan::DAYS));
     let (from, to) = (days::midnight(first, z.time_zone()), days::midnight(last, z.time_zone()));
     let within = (z.timestamp().as_second(), to.timestamp().as_second());

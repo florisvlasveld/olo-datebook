@@ -246,6 +246,13 @@ pub fn edit(v: &mut Main, what: What, cx: &mut Cx<Main>) -> bool {
     true
 }
 
+/// All events are here, and with them everyone who can be offered.
+pub fn know(v: &mut Main) {
+    if let Some(e) = v.card.as_mut().and_then(|c| c.edit.as_mut()).filter(|e| e.what == What::Guest) {
+        e.people = Rc::new(typed::people(&v.book));
+    }
+}
+
 /// Types into the open field.
 pub fn type_in(v: &mut Main, text: &str, cx: &mut Cx<Main>) {
     if let Some(e) = v.card.as_ref().and_then(|c| c.edit.as_ref()) {
