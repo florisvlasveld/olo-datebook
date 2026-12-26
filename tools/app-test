@@ -180,7 +180,13 @@ class T:
 
     def do(self, command, title="", ok=True):
         w = self.wait("the window", lambda: self.d.window(title))
-        r = self.d.ask(w["pid"], {"invoke_in": {"surface": w["surface"], "command": command}})
+        try:
+            r = self.d.ask(w["pid"], {"invoke_in": {"surface": w["surface"], "command": command}})
+        except (ValueError, OSError):
+            # (What ends the program can end it before its answer is out.)
+            p = next(p for p in self.procs if p.pid == w["pid"])
+            assert p.wait(20) == 0, f"{command}: the program ended with {p.returncode}"
+            return {"ok": True}
         assert r.get("ok") or not ok, f"{command}: {r}"
         return r
 
