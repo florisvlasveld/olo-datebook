@@ -184,14 +184,15 @@ be seen and opened, not added: that takes access to Google Drive.
 | Guests | Name, reply and the note they sent. Type a name to add one |
 | Reminder | As many as Google allows. “10 minutes before”, “1 day before at 9:00” |
 | Repeat | Every Day, Weekday, Week, Month, Year, or Custom…. Its two arrows go to the one before and the one after |
-| Notes | Links work. A click edits |
+| Notes | Links work. A click edits, and Return makes a new line |
 
 **Replying.** Yes, Maybe and No are at the foot, only for an event you are invited
 to. Add a note sends a few words with the reply. A reply goes from the account that
 was invited.
 
 **When it is saved.** Each line is saved when it is done: with Return, or by going to
-another one. Escape leaves it as it was. A new event waits for Add Event. With guests,
+another one. (In the notes Return makes a new line.) Escape leaves it as it was. A title and
+a place are one line: a pasted address of several gets commas. A new event waits for Add Event. With guests,
 the foot has Send Changes, Save Without Mail and Revert, and Return does nothing
 by itself. The tip on Save Without Mail says: “Guests who don’t use Google may not see
 the change.”

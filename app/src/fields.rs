@@ -184,13 +184,27 @@ fn field(what: What, v: &Main, h: &Happening, cx: &mut Cx<Main>) -> (Child<TextF
     let f = text_field(cx, |f| {
         let f = f.name(name).hint(hint).with_text(of);
         match what {
-            What::Title => f.multiline(true).no_controls().font_size(z.title()).font(marks::bold()),
-            What::Place => f.multiline(true).no_controls().font_size(z.plain()),
-            What::Notes => f.multiline(false).no_controls().font_size(z.plain()),
+            // (Never `no_controls` for these: a line break is a control
+            // character too, and `said` sees to them.)
+            What::Title => f.multiline(true).font_size(z.title()).font(marks::bold()),
+            What::Place => f.multiline(true).font_size(z.plain()),
+            What::Notes => f.multiline(false).font_size(z.plain()),
             _ => f,
         }
     });
     (f, text)
+}
+
+/// What a field says, as it is kept. Notes have their lines. A title and a
+/// place are one line each: an address pasted from a letter gets commas.
+fn said(what: What, text: &str) -> String {
+    let text: String = text.chars().map(|c| if c == '\t' { ' ' } else { c }).filter(|c| *c == '\n' || !c.is_control()).collect();
+    let lines = || text.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>();
+    match what {
+        What::Title => lines().join(" "),
+        What::Place => lines().join("\n").replace(",\n", "\n").replace('\n', ", "),
+        _ => text.trim().to_owned(),
+    }
 }
 
 /// Turns a line of the card into a field.
@@ -214,7 +228,7 @@ pub fn edit(v: &mut Main, what: What, cx: &mut Cx<Main>) -> bool {
             // (The week shows a new event's title as it is typed.)
             let title = v.card.as_ref().filter(|c| c.fresh.is_some()).and_then(|c| c.edit.as_ref()).filter(|e| e.what == What::Title).map(|e| e.text(cx));
             if let Some(t) = title {
-                v.retitle(t.trim(), cx);
+                v.retitle(&said(What::Title, &t), cx);
             }
             cx.invalidate();
         }
@@ -248,9 +262,11 @@ pub fn commit(v: &mut Main, cx: &mut Cx<Main>) {
     }
     let text = e.field.read(cx).text().trim().to_owned();
     cx.invalidate();
+    // (Whoever changes nothing leaves it as it came from Google.)
     if text == e.was.trim() {
         return;
     }
+    let text = said(e.what, &text);
     let Some(c) = &v.card else { return };
     let (key, h) = (c.key().to_owned(), c.happening().clone());
     let words = |t: String| if t.is_empty() { Value::Null } else { json!(t) };
@@ -847,3 +863,16 @@ pub fn at(h: &Happening, start: &jiff::Zoned, end: &jiff::Zoned, all_day: bool) 
     one("when", when_part(&h.event, start, end, all_day))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_stay_in_notes_and_are_joined_elsewhere() {
+        let letter = "Studio Harbour,\n Kade 12 \r\n\n1013 AA\tAmsterdam\u{7}\n";
+        assert_eq!(said(What::Place, letter), "Studio Harbour, Kade 12, 1013 AA Amsterdam");
+        assert_eq!(said(What::Title, "Summer\nparty, "), "Summer party,");
+        assert_eq!(said(What::Notes, "Bring:\n\n- the card\n"), "Bring:\n\n- the card");
+        assert_eq!(said(What::When, " fri 9 "), "fri 9");
+    }
+}

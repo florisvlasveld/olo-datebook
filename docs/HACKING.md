@@ -201,6 +201,13 @@ What it assumes about Google, to check when the first real account is read:
 - A default button also takes Return from a text field in its window. A field that
   should keep Return for itself has to catch it with `capture_key_down`, or an
   invitation goes out too early.
+- `no_controls` on a field of several lines takes its line breaks away too: Return does
+  nothing, and pasted lines run together. (The notes had it until 2026-12-26.)
+- In `tools/app-test`, keys and clicks go through the compositor, and `do` and a signal
+  straight to the program: on a busy computer the second overtakes the first. `type` waits
+  for the words in the field. After `key`, wait for what the key does (`closed`, for one)
+  before the next `do`. And a test never returns early because something isn't there: it
+  passes that way without testing anything.
 - `tip::show_now` with the key of a tip that shows does nothing, also when the text is
   another one. `tip::retext` changes it. A tip never moves.
 - The kit takes ⌃⌘N for ⌘N while a window of the app is in front.
@@ -233,6 +240,10 @@ What it assumes about Google, to check when the first real account is read:
   events in such a calendar come as busy times.
 - Olo's Night Light is a colour matrix in the server, so a picture never has it. To
   judge a colour, multiply red, green and blue by 1, 0.769 and 0.585.
+- Olo counts a double click from when the two reach the program. On a busy computer without
+  a graphics card the compositor passes the second on late: 0.54 s after the first when they
+  were sent 0.25 s apart. A test that needs one looks at `WAYLAND_DEBUG` for when they came.
+- Where a window is on the screen is read with `t.place`, which waits until it is there.
 
 ## Words
 

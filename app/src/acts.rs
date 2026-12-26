@@ -1152,6 +1152,7 @@ impl Main {
         card::commit(self, cx);
         let Some(c) = self.card.take() else { return true };
         self.focus.focus(cx);
+        cx.invalidate();
         let guests = match &c.fresh {
             Some(f) if f.sent => return true,
             Some(f) if !f.touched => {
