@@ -232,6 +232,8 @@ What it assumes about Google, to check when the first real account is read:
   off (`ask_files`), or it would stand at the foot of every picture. Olo offers only an app
   whose desktop entry it finds, so a build that isn't installed never offers itself.
 - The files that the tests open are in `tools/ics`. Everything in them is made up.
+- GitHub's computers have their clock on UTC. A test that takes the hour of this computer for
+  that of an event passes in one country only. `TZ=Etc/UTC tools/build TAG --test` finds it.
 - SQLite doesn't wait for other programs when it switches a new file to WAL.
   `copy.lock` lets one at a time open the copy.
 - `tools/desk` and `tools/app-test` turn the reminder service off, except in the tests

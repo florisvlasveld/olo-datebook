@@ -1068,7 +1068,9 @@ fn a_file_goes_to_google_as_the_persons_own() {
     assert_eq!(there(), None);
     let done = d.put(Ok(files::act([(&found[0].event, &*found[0].days)], &main_of(PRIVATE), None)));
     let seen = |d: &Desk| (d.find("Choir").len(), d.find("Choir, in the church").iter().map(|h| h.start.clone()).collect::<Vec<_>>());
+    // (Eight in the evening there, whatever time that is here.)
     let When::Zoned(moved) = hour(15, 20) else { unreachable!() };
+    let moved = moved.datetime().in_tz("Europe/Amsterdam").unwrap();
     assert_eq!((seen(&d), there()), ((4, vec![moved.clone()]), Some(true)));
     d.go(PRIVATE);
     d.round(PRIVATE).unwrap();
