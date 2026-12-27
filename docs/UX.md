@@ -192,10 +192,18 @@ was invited.
 
 **When it is saved.** Each line is saved when it is done: with Return, or by going to
 another one. (In the notes Return makes a new line.) Escape leaves it as it was. A title and
-a place are one line: a pasted address of several gets commas. A new event waits for Add Event. With guests,
-the foot has Send Changes, Save Without Mail and Revert, and Return does nothing
-by itself. The tip on Save Without Mail says: “Guests who don’t use Google may not see
+a place are one line: a pasted address of several gets commas. A new event waits for
+Add Event. With guests, the foot has Send Changes, Save Without Mail and Revert, and Return does
+nothing by itself. The tip on Save Without Mail says: “Guests who don’t use Google may not see
 the change.”
+
+**The blue button.** What is left to do is the filled button at the foot: Add Event, Invite 3
+People or Send Changes, and in Find a Time also Save. ⌘Return does it, and it is in the Event
+menu with those words. When it is pressed from a field with a name that isn't a guest yet, or a
+time that can't be read, that comes first, as with Return, so nobody misses the mail. There is one
+such button in a window at most. The ring of Olo's own buttons says that Return presses one, as in
+New Event, and dialogs keep that. New Event at the top is neither: it only opens something. The
+apps that go with Datebook have it the same way.
 
 **A repeating event** asks once: This Event, This and Following, or All. In someone else's
 series This and Following isn't offered, because only they can end or split it.
@@ -434,9 +442,9 @@ the answer it had, and tells them that too.
   Copy Booking Link, Sync Now ⌘R, Accounts…, Reminders, Invitations, New Event from Anywhere ▸,
   Calendar Files ▸, Read-only, Close ⌘W, Quit ⌘Q
 - **Edit**: Undo ⌘Z, Redo ⇧⌘Z, Copy ⌘C, Duplicate ⌘D, Delete… ⌘⌫, Find… ⌘F
-- **Event**: Open ⌘O, Join ⌘J, Find a Time…, Reply ▸, Move to Calendar ▸, Colour ▸, Show as
-  Busy In ▸, Save as Template…, Copy Link, Copy as Text, Open in Google Calendar. A repeating
-  event also has Previous Occurrence ⇧⌘[ and Next Occurrence ⇧⌘]
+- **Event**: Open ⌘O, Join ⌘J, what the blue button does ⌘Return, Find a Time…, Reply ▸, Move to
+  Calendar ▸, Colour ▸, Show as Busy In ▸, Save as Template…, Copy Link, Copy as Text, Open in
+  Google Calendar. A repeating event also has Previous Occurrence ⇧⌘[ and Next Occurrence ⇧⌘]
 - **Go**: Today ⌘T, Back ⌘[, Forward ⌘], Go to Date… ⇧⌘T, Next Meeting, Unanswered
   Invitations
 - **View**: Day ⌘1, Week ⌘2, Month ⌘3, Year ⌘4, Days ▸, Start on Today, Hide Weekends,

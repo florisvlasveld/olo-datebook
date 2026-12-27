@@ -276,6 +276,12 @@ What it assumes about Google, to check when the first real account is read:
   were sent 0.25 s apart. A test that needs one looks at `WAYLAND_DEBUG` for when they came.
 - Where a window is on the screen is read with `t.place`, which waits until it is there.
 
+## The blue button
+
+`app/src/filled.rs` is the button that ⌘Return presses. Olo's kit has none. The same file is in
+each of the apps that go with Datebook, and Mailroom's is the first: a change is made there and
+copied. Which button it is, and what it does now, is `last` in `app/src/card.rs`.
+
 ## Words
 
 Each word a person reads is an English literal in `w("…")`, `say!("…")` or

@@ -411,6 +411,7 @@ Screen that is `olo-screen tree NAME` and `olo-screen invoke NAME COMMAND`:
 | `nudge:1+0`, `nudge:0+-15` | Moves the chosen event by days and minutes: a day later, a quarter of an hour earlier |
 | `reply:yes`, `maybe`, `no` | Answers the invitation that is chosen. **Google tells the host** |
 | `send:quiet`, `send:mail` | A change to a meeting waits for one of these. **The second mails its guests** |
+| `finish` | What the blue button in the card or in Find a Time says, as ⌘Return does: it can be `add-event`, or `send:mail`, which **mails the guests** |
 | `delete` | Deletes the chosen event. With guests it asks first |
 | `undo`, `redo` | As in the Edit menu |
 | `check-updates`, `update-install`, `update-stop`, `update-later` | Check for Updates…, and the buttons of the line at the foot |

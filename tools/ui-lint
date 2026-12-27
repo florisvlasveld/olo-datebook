@@ -47,6 +47,7 @@ ENTRIES = {
     "Card, Guests": ("ordinary", ["next-meeting", "edit:guests"]),
     "Card, Changed": ("ordinary", ["next-meeting", "all-day:yes"]),
     "Card, New": ("ordinary", ["new-at:2027-01-14T10:00+60"]),
+    "Card, New, Guests": ("ordinary", ["new-at:2027-01-14T10:00+60", "invite:mona@harbour.example", "invite:joost@harbour.example"]),
     "Find a Time": ("ordinary", ["new-at:2027-01-14T09:00+60", "invite:mona@harbour.example", "invite:joost@harbour.example", "invite:karim@harbour.example", "find-time", "free:1"]),
     "Colleagues": ("ordinary", ["add-colleague:mona@harbour.example", "add-colleague:karim@harbour.example"]),
     "Colleagues, Day": ("ordinary", ["add-colleague:mona@harbour.example", "add-colleague:karim@harbour.example", "view:day"]),
@@ -175,7 +176,12 @@ def begin(lint, pid):
             # (It looks when the window opens, and answers later.)
             desk.until("the offer", lambda: any("Datebook 2026." in str(n.get("name")) for w in lint.ask_app(pid, {"tree": True}) or [] for n in w["nodes"]))
         window = next(w for w in lint.ask_app(pid, {"tree": True}) or [] if (w["title"] != "Datebook") == last)
-        r = lint.ask_app(pid, {"invoke_in": {"surface": window["surface"], "command": c}})
+        does = lambda: lint.ask_app(pid, {"invoke_in": {"surface": window["surface"], "command": c}})
+        if c.startswith("free:"):
+            # (The free times come later.)
+            desk.until("a free time", lambda: (does() or {}).get("ok"))
+            continue
+        r = does()
         assert r and r.get("ok"), f"{c}: {r}"
     if todo and (todo[-1] in WINDOWS or todo[-1].startswith("new-event:")):
         desk.until(f"the window of {todo[-1]}", lambda: len(lint.ask_app(pid, {"tree": True}) or []) > 1)

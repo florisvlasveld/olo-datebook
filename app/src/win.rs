@@ -1592,6 +1592,11 @@ impl Main {
         let fresh = one.as_ref().is_some_and(|i| i.key == acts::NEW);
         let event = add(Menu::new(w("Event")), "Open", "open-event").key("o").enabled(has);
         let event = add(event, "Join", "join").key("j").enabled(ready && (video || self.next.as_ref().is_some_and(|n| n.h.event.video.is_some()))).separator();
+        // (What the filled button does.)
+        let event = match card::last(self).filter(|_| days) {
+            Some((said, _, may)) => event.item(said, "finish").key("enter").enabled(may).separator(),
+            None => event,
+        };
         let finds = days && !plans && one.as_ref().is_some_and(|i| plan::may(self, &i.h));
         let mut event = add(event, "Find a Time…", "find-time").enabled(finds);
         if let Some(i) = one.as_ref().filter(|_| ready) {
@@ -1710,11 +1715,25 @@ impl Main {
         self.rework(cx);
     }
 
+    /// ⌘Return: what the filled button does. What is only half typed goes
+    /// first, as with Return, or a guest would miss the mail.
+    fn finish(&mut self, cx: &mut Cx<Self>) -> bool {
+        let Some((_, command, true)) = card::last(self) else { return false };
+        if fields::half(self, cx) {
+            fields::entered(self, cx);
+            return true;
+        }
+        self.act(command, cx)
+    }
+
     fn act(&mut self, command: &str, cx: &mut Cx<Self>) -> bool {
         let (name, rest) = command.split_once(':').unwrap_or((command, ""));
         let rest = rest.to_owned();
         if !matches!(name, "about" | "letters" | "sync" | "accounts" | "turn-on" | "integrations" | "welcomed" | "close" | "quit" | "reminders" | "invitations" | "new-key" | "read-only" | "show" | "check" | "calendar-files" | "calendar-files-later" | "ask-files" | "check-updates" | "updates" | "update-install" | "update-stop" | "update-page" | "update-told" | "update-later") && (self.welcomes() || !self.loaded) {
             return false;
+        }
+        if name == "finish" {
+            return self.finish(cx);
         }
         if let Some(did) = plan::act(self, name, &rest, cx) {
             return did;

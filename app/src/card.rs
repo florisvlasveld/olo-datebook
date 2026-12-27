@@ -29,6 +29,7 @@ use crate::{
     acts::Touch,
     draw::{self, Sure},
     fields,
+    filled::{Size, filled},
     marks::{self, Mark, SIGN},
     motion::{self, Drift},
     plan, say,
@@ -739,6 +740,22 @@ fn invited(e: &Event) -> usize {
     e.others().count()
 }
 
+/// What is left to do with the event in the card or in Find a Time: the words
+/// of the filled button there, its command, and whether it can be done now.
+/// ⌘Return does it.
+pub fn last(v: &Main) -> Option<(SharedString, &'static str, bool)> {
+    let (c, plans) = (v.card.as_ref(), v.plan.is_some());
+    let n = if plans { invited(&v.about()?.h.event) } else { invited(&c?.item.h.event) };
+    let changed = c.is_some_and(|c| !c.parts.is_empty());
+    Some(match c.and_then(|c| c.fresh.as_ref()) {
+        Some(f) if n > 0 && (plans || has_guests(&f.event)) => (count(n, "Invite 1 Person", "Invite {n} People").into(), "send:mail", true),
+        Some(_) => (w("Add Event"), "add-event", true),
+        None if plans && (c.is_none() || n == 0) => (w("Save"), "plan:done", changed),
+        None if plans || changed => (w("Send Changes"), "send:mail", changed),
+        None => return None,
+    })
+}
+
 /// The buttons at the foot. None: there is nothing to decide.
 fn foot(v: &Main, c: &Card, cx: &mut Cx<Main>) -> Option<Element> {
     let small = |said: SharedString, id: &'static str, command: &str, cx: &mut Cx<Main>| Button::new(said).id(id).small().beside(style::PLAIN_SIZE).on_click(does_that(cx, command.to_owned()));
@@ -746,18 +763,11 @@ fn foot(v: &Main, c: &Card, cx: &mut Cx<Main>) -> Option<Element> {
     let row = div().relative().w_full().h(px(FOOT)).flex_shrink_0().px(px(LEFT)).flex().flex_row().items_center().gap(px(8.0));
     let space = || div().flex_1().min_w_0();
     let e = &c.item.h.event;
-    if let Some(f) = &c.fresh {
-        let n = invited(e);
-        let row = row.child(space()).child(small(w("Cancel"), "card-cancel", "discard", cx));
-        return Some(if has_guests(&f.event) && n > 0 {
-            row.child(quietly(cx)).child(small(count(n, "Invite 1 Person", "Invite {n} People").into(), "card-send", "send:mail", cx)).into_element()
-        } else {
-            row.child(small(w("Add Event"), "card-add-event", "add-event", cx)).into_element()
-        });
-    }
-    if !c.parts.is_empty() {
-        let send = small(w("Send Changes"), "card-send", "send:mail", cx);
-        return Some(row.child(small(w("Revert"), "card-revert", "revert", cx)).child(space()).child(quietly(cx)).child(send).into_element());
+    if let Some((said, command, _)) = last(v) {
+        let mails = command == "send:mail";
+        let main = filled(if mails { "card-send" } else { "card-add-event" }, said, Size::Beside, 0.0, does(cx, command));
+        let row = if c.fresh.is_some() { row.child(space()).child(small(w("Cancel"), "card-cancel", "discard", cx)) } else { row.child(small(w("Revert"), "card-revert", "revert", cx)).child(space()) };
+        return Some(if mails { row.child(quietly(cx)) } else { row }.child(main).into_element());
     }
     let now = c.item.h.copies().find_map(|e| e.reply)?;
     let may = c.item.h.copies().any(|e| e.reply.is_some() && v.why_not(e, Touch::Answer).is_none());

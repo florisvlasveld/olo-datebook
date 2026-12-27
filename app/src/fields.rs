@@ -335,8 +335,22 @@ pub fn cancel(v: &mut Main, cx: &mut Cx<Main>) -> bool {
     open
 }
 
+/// Whether the open field has something that can't be kept as it is: a guest
+/// who is only a name so far, or a time that can't be read.
+pub fn half(v: &Main, cx: &Cx<Main>) -> bool {
+    let Some((c, e)) = v.card.as_ref().and_then(|c| Some((c, c.edit.as_ref()?))) else { return false };
+    let text = e.field.read(cx).text().trim().to_owned();
+    !text.is_empty()
+        && match e.what {
+            What::Guest => !typed::is_address(&text),
+            What::When => read_when(v, c.happening(), &text).is_none(),
+            What::Repeat => read_repeat(v, c.happening(), &text).is_none(),
+            _ => false,
+        }
+}
+
 /// Return in the open field.
-fn entered(v: &mut Main, cx: &mut Cx<Main>) {
+pub fn entered(v: &mut Main, cx: &mut Cx<Main>) {
     let Some(c) = &v.card else { return };
     let Some(e) = &c.edit else { return };
     let text = e.field.read(cx).text().trim().to_owned();

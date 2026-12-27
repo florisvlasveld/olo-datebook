@@ -1786,6 +1786,69 @@ def guests_hear_only_what_they_are_to_hear():
 
 
 @test
+def command_return_does_what_the_filled_button_says():
+    """It adds, invites, sends and saves, also from the line that is being
+    typed. Return alone never mails. A guest who is only a name so far goes
+    on the list first, and without a filled button nothing happens."""
+    t = yield T("filled")
+    t.app()
+    # A new event, from its title.
+    t.do("new-at:2027-01-14T09:00+60")
+    t.type("Kick-off")
+    t.sees("Add Event")
+    t.key(META, ENTER)
+    t.at_google("Kick-off", starts("09:00", "14"))
+    t.wait("no more to do", lambda: not t.node("Button", "Add Event"))
+    # Without anything to do it does nothing.
+    t.do("event:" + t.key_of("Kick-off", "2027-01-14"))
+    t.key(META, ENTER)
+    # One with a guest, whose name is still being typed.
+    t.do("new-at:2027-01-14T16:30+60")
+    t.type("Review")
+    t.do("invite:joost@harbour.example")
+    t.do("edit:guests")
+    t.type("mona")
+    t.sees("Mona Visser")
+    t.key(META, ENTER)
+    t.sees("Invite 2 People")
+    t.sync()
+    assert len(t.changes()) == 1 and not t.mail(), (t.changes(), t.mail())
+    t.key(META, ENTER)
+    e = t.at_google("Review", starts("16:30", "14"))
+    assert {g["email"] for g in e["attendees"] if not g.get("self")} == {"mona@harbour.example", "joost@harbour.example"}, e
+    assert "sendUpdates=all" in t.changes()[-1][2], t.changes()
+    # A change to it: Return keeps it, and only ⌘Return sends it.
+    t.wait("it in the week", lambda: t.slab("Review"))
+    t.do("event:" + t.key_of("Review", "2027-01-14"))
+    t.do("edit:place")
+    t.type("Room 9")
+    t.key(ENTER)
+    t.sees("Send Changes")
+    t.key(ENTER)
+    t.sync()
+    assert len(t.changes()) == 2, t.changes()
+    t.do("edit:place")
+    t.key(CTRL, 30)
+    t.type("Room 10")
+    t.key(META, ENTER)
+    t.at_google("Review", lambda e: e.get("location") == "Room 10")
+    assert len(t.changes()) == 3 and "sendUpdates=all" in t.changes()[-1][2], t.changes()
+    # In Find a Time as well: moved there, and sent.
+    t.do("close-card")
+    t.do("event:" + t.key_of("Review", "2027-01-14"))
+    t.press("Button", "Find a Time")
+    t.wait("the panel", lambda: t.node("Button", "Cancel"))
+    t.key(META, ENTER)
+    t.do("nudge:0+-30")
+    t.wait("it to be ready", lambda: (t.node("Button", "Send Changes") or {}).get("enabled"))
+    t.sync()
+    assert len(t.changes()) == 3, t.changes()
+    t.key(META, ENTER)
+    t.at_google("Review", starts("16:00", "14"))
+    assert len(t.changes()) == 4 and "sendUpdates=all" in t.changes()[-1][2], t.changes()
+
+
+@test
 def a_time_is_found_that_suits_everyone():
     """The list has the times when all are free, and those that suit all but
     one with the reason. What is chosen shows in every column and in the
@@ -2500,6 +2563,8 @@ def an_event_in_a_file_becomes_the_persons_own():
     t.do("there", "New Event")
     t.wait("its card", lambda: t.node("Dialog", title, "Datebook"))
     t.do("cancel", "New Event")
+    # (On a busy computer the screen can be seconds behind.)
+    t.wait("an end to its window", lambda: not t.d.window("New Event"))
     # Moved back on the web, the file is that event, in the window that is
     # open.
     t.do("close-card")

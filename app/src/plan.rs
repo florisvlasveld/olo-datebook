@@ -5,7 +5,7 @@
 
 use datebook_core::{
     Book,
-    change::{Parts, has_guests},
+    change::Parts,
     days::{Happening, Pick, between, midnight},
     model::{Calendar, Kind, Reply},
     net::{Api, Fault},
@@ -23,7 +23,7 @@ use olo_theme::Hue;
 use crate::{
     acts::{Touch, one, when_part},
     card::{self, Fresh, What},
-    draw, fields,
+    draw, fields, filled,
     marks::{self, Mark},
     motion::Here,
     others::{self, Who, at, seconds},
@@ -925,14 +925,7 @@ pub fn panel(v: &mut Main, wide: f32, cx: &mut Cx<Main>) -> Element {
         }
     }
 
-    let guests = e.others().count();
-    let changed = v.card.as_ref().is_some_and(|c| !c.parts.is_empty());
-    let go: (SharedString, &'static str, bool) = match () {
-        () if fresh && guests > 0 => (count(guests, "Invite 1 Person", "Invite {n} People").into(), "send:mail", true),
-        () if fresh => (w("Add Event"), "add-event", true),
-        () if v.card.as_ref().is_some_and(|c| c.fresh.as_ref().is_none_or(|f| has_guests(&f.event))) && guests > 0 => (w("Send Changes"), "send:mail", changed),
-        () => (w("Save"), "plan:done", changed),
-    };
+    let go = card::last(v).map(|(said, command, may)| filled::filled("plan-go", said, filled::Size::Usual, m::BUTTON_MIN_WIDTH, does(cx, command)).enabled(may));
     let line = canvas(|g, b| style::hline(g, b.left(), b.right(), b.top(), sidebar::edge(&theme::palette()))).paint_key(4).absolute().inset_0();
     let foot = div()
         .relative()
@@ -947,7 +940,7 @@ pub fn panel(v: &mut Main, wide: f32, cx: &mut Cx<Main>) -> Element {
         .child(line)
         .child(Button::new(w("Cancel")).id("plan-cancel").on_click(does(cx, "plan:cancel")))
         .child(div().flex_1().min_w_0())
-        .child(Button::new(go.0).id("plan-go").enabled(go.2).on_click(does(cx, go.1)));
+        .children(go);
     let ground = sidebar::row_behind(&p, false, false);
     let edge = canvas(|g, b| style::vline_left_of(g, b.right(), b.top(), b.bottom(), sidebar::edge(&theme::palette()))).paint_key(3).absolute().inset_0();
     let scale = olo_kit::scale_factor();

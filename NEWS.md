@@ -3,6 +3,12 @@
 The newest first. The top part also stands with each release, where What’s New in
 Datebook leads.
 
+## The button that finishes is blue
+
+- In an event's card and in Find a Time the button for what is left to do is blue: Add Event,
+  Invite People, Send Changes or Save. ⌘Return presses it, also while you type, and the Event menu
+  has it too.
+
 ## Datebook looks for its own new version
 
 - Once a day Datebook looks whether there is a newer one for the Olo you run, and says so
