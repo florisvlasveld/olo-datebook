@@ -1354,3 +1354,69 @@ Não foi possível escolher o Datebook para os arquivos de calendário: {}
 
 Olo has no entry for Datebook.
 O Olo não tem uma entrada para o Datebook.
+
+Install
+Instalar
+
+What’s New
+Novidades
+
+Try Again
+Tentar de novo
+
+Check for Updates…
+Verificar atualizações…
+
+Datebook {} is available.
+O Datebook {} está disponível.
+
+Check for Updates Automatically
+Verificar atualizações automaticamente
+
+Asking GitHub…
+Consultando o GitHub…
+
+Getting Datebook {}… {}%
+Baixando o Datebook {}… {}%
+
+Installing Datebook {}…
+Instalando o Datebook {}…
+
+Datebook {} is available for Olo {}.
+O Datebook {} está disponível para o Olo {}.
+
+Datebook {} is installed. Quit Datebook and start it again.
+O Datebook {} está instalado. Encerre o Datebook e abra-o de novo.
+
+Datebook {} couldn’t be installed: {}. Nothing was changed.
+Não foi possível instalar o Datebook {}: {}. Nada foi alterado.
+
+You have the newest Datebook for your Olo ({}).
+Você tem o Datebook mais recente para o seu Olo ({}).
+
+There is no Datebook for Olo {} yet. The one you have was made for Olo {}.
+Ainda não há um Datebook para o Olo {}. O seu foi feito para o Olo {}.
+
+Datebook {} is for Olo {}. Your Olo was built from source.
+O Datebook {} é para o Olo {}. O seu Olo foi compilado do código-fonte.
+
+Datebook couldn’t look for a new version: {}.
+O Datebook não conseguiu procurar uma nova versão: {}.
+
+GitHub couldn’t be reached
+não foi possível acessar o GitHub
+
+the download was damaged
+o download veio danificado
+
+the archive doesn’t hold what it should
+o arquivo não contém o que deveria
+
+the new version didn’t start on this computer
+a nova versão não iniciou neste computador
+
+the disk is full
+o disco está cheio
+
+it couldn’t write to {}
+não foi possível gravar em {}

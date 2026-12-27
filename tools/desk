@@ -25,7 +25,7 @@ desktop has a home, a bus and a runtime folder of its own, and the app
 gets the stand-in's address, its accounts and its sign-ins.
 OLO_TREE names the Olo checkout that tools/build made (work/olo-TAG).
 """
-import json, os, shutil, signal, socket, sqlite3, subprocess, sys, time, urllib.request
+import hashlib, json, os, shutil, signal, socket, sqlite3, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
@@ -68,6 +68,9 @@ class Desk:
         # program that knows it runs in Olo, where it listens for upgrades.)
         e = {k: v for k, v in e.items() if k not in ("LC_ALL", "TZ")} | {"LC_TIME": "en_GB.UTF-8", "OLO_SESSION": "1"}
         e["DATEBOOK_NOW"] = os.environ.get("DATEBOOK_NOW") or NOW
+        # (Which Olo it finds is the test's to say, whatever this computer
+        # has.)
+        e["PATH"] = f"{self.dir / 'olo/bin'}:{e['PATH']}"
         return e
 
     def ask(self, pid, question, seconds=10):
@@ -128,6 +131,60 @@ def tickbox(data, tasks=TASKS):
     (folder / "changed").write_text(str(time.time()))
 
 
+def unpacked(folder, tag):
+    """A release as it is after unpacking (tools/package), with the program
+    that is tested. That one says which release it is by a file of its own
+    (`release` in app/src/update.rs)."""
+    to = folder / "datebook"
+    (to / "bin").mkdir(parents=True)
+    shutil.copy2(BIN / "datebook", to / "bin/datebook")
+    for f in (HERE / "data").iterdir():
+        at = to / "share" / ("applications" if f.suffix == ".desktop" else "icons/hicolor/scalable/apps")
+        at.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, at)
+    said = to / "share/datebook/TRIAL-RELEASE"
+    said.parent.mkdir()
+    said.write_text(tag)
+    (to / "BUILT-FOR").write_text(f"Olo {tag.rpartition('-')[0]} 0123456789ab\n")
+    shutil.copy2(HERE / "tools/install.sh", to)
+    return to
+
+
+def installed(prefix, tag):
+    """That release, put in `prefix` by its own install.sh. The program."""
+    with tempfile.TemporaryDirectory(dir=prefix.parent) as new:
+        new = unpacked(Path(new), tag)
+        subprocess.run([new / "install.sh", prefix], check=True, capture_output=True)
+        shutil.copytree(new / "share/datebook", prefix / "share/datebook", dirs_exist_ok=True)
+    return prefix / "bin/datebook"
+
+
+def published(github, tag, whole=False):
+    """That release at the stand-in GitHub, whose folder is `github`. Not
+    `whole`, its archive has nothing in it. The archive."""
+    to = github / tag
+    to.mkdir(parents=True, exist_ok=True)
+    archive = to / f"datebook-{tag.removeprefix('v')}-{os.uname().machine}.tar.zst"
+    archive.touch()
+    if whole:
+        with tempfile.TemporaryDirectory(dir=github.parent) as new:
+            unpacked(Path(new), tag)
+            subprocess.run(["tar", "-C", new, "-I", "zstd -1 -T0", "-cf", archive, "datebook"], check=True)
+    (to / f"{archive.name}.sha256").write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n")
+    return archive
+
+
+def olo(folder, tag=None):
+    """An Olo that says it was installed from that release, or without one
+    that it was built from its source. The folder for the PATH."""
+    program, record = folder / "olo/bin/olo-session", folder / "olo/share/olo/release.json"
+    for f in (program, record):
+        f.parent.mkdir(parents=True, exist_ok=True)
+    program.touch(0o755)
+    record.write_text(json.dumps({"tag": tag} if tag else {}))
+    return program.parent
+
+
 def start(name, args):
     def take(flag, default=None):
         if flag not in args:
@@ -153,6 +210,7 @@ def start(name, args):
     kept = json.loads(ts("ipc", name, '{"type":"get_settings"}', capture_output=True).stdout)["settings"]
     kept["clock"]["twenty_four_hour"] = not twelve
     ts("ipc", name, json.dumps({"type": "set_settings", "settings": kept}), capture_output=True)
+    olo(d.dir)
     own = d.own()
     data = Path(own["XDG_DATA_HOME"])
     for f in (HERE / "data").iterdir():

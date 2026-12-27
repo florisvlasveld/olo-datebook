@@ -22,7 +22,7 @@ use crate::{
     opens::Where,
     plan, say, side,
     sizes::sized,
-    strip, week, welcome, year,
+    strip, update, week, welcome, year,
     win::{Kind, Main, Msg, SEVEN, Shape, WIDE},
     words::{self, count, w},
 };
@@ -109,10 +109,14 @@ pub fn wrong(a: &Shown) -> Option<Foot> {
     })
 }
 
-/// The line at the foot, only while something is wrong.
-fn state_line(v: &Main) -> Option<Foot> {
+/// The line at the foot, only while something is wrong or there is an
+/// offer. `offers`: whether its buttons have room.
+fn state_line(v: &Main, offers: bool) -> Option<Foot> {
+    if let Some(f) = update::busy(v) {
+        return Some(f);
+    }
     if !v.loaded || v.trouble.is_some() || v.welcomes() {
-        return None;
+        return update::foot(v, offers);
     }
     let all: Vec<&Shown> = v.book.accounts.iter().collect();
     let waits = v.book.waiting.iter().filter(|w| w.held == Held::Waits).count();
@@ -156,12 +160,15 @@ fn state_line(v: &Main) -> Option<Foot> {
     if first && v.running {
         return Some((w("Getting your events from Google…").into(), Vec::new()));
     }
+    if let Some(f) = update::foot(v, offers) {
+        return Some(f);
+    }
     if v.read_only() {
         return Some((w("Read-only. Changes are off.").into(), vec![(w("Turn Off…"), "read-only:no")]));
     }
-    // An offer comes last, and only where its buttons leave room for it.
+    // (This offer comes last.)
     let Where::Elsewhere(app) = &v.files else { return None };
-    if !v.settings.ask_files || v.not_now || v.wide < OFFER {
+    if !v.settings.ask_files || v.not_now || !offers {
         return None;
     }
     let said = app.as_ref().map_or_else(|| w("No app opens calendar files.").into(), |a| say!("Calendar files open in {}.", a));
@@ -573,15 +580,20 @@ pub fn body(v: &mut Main, cx: &mut Cx<Main>) -> Element {
     // (Before anything is known of a first start, that is a page of its own.)
     let main = if !v.loaded && !v.settings.welcomed {
         div().size_full().into_element()
-    } else if let Some(t) = v.trouble.clone() {
-        trouble(&t, cx)
-    } else if v.welcomes() {
-        div().size_full().bg(style::c(p.document_background)).child(welcome::view(v, wide, high, cx)).into_element()
+    } else if v.trouble.is_some() || v.welcomes() {
+        // (An update that was asked for says how it goes here too.)
+        let foot = state_line(v, wide >= OFFER);
+        let page = match v.trouble.clone() {
+            Some(t) => trouble(&t, cx),
+            None => welcome::view(v, wide, high - if foot.is_some() { FOOT } else { 0.0 }, cx).into_element(),
+        };
+        let page = div().w_full().flex_1().min_h_0().bg(style::c(p.document_background)).child(page);
+        div().size_full().flex().flex_col().child(page).children(foot.map(|f| foot_line(f, cx))).into_element()
     } else {
         let low = high + olo_kit::menu::BAR_HEIGHT < LOW;
         // (In a low window it stands in the header, without its buttons. An
         // offer is nothing without them.)
-        let foot = state_line(v).filter(|f| !low || f.1.len() < 2);
+        let foot = state_line(v, !low && wide >= OFFER);
         let foot_h = if foot.is_some() && !low { FOOT } else { 0.0 };
         v.pane.panes(wide, REST);
         v.fit(wide, high - foot_h, cx);

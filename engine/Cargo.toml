@@ -23,4 +23,6 @@ ureq = { version = "3", default-features = false, features = ["rustls-no-provide
 zstd = "0.14"
 
 [dev-dependencies]
+# (Its stand-in for GitHub, for examples/standin.)
+olo-app-update = { path = "../../apps/olo-app-update" }
 tempfile = "3"

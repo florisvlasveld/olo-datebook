@@ -68,6 +68,13 @@ ENTRIES = {
     "New Event from a File": ("ordinary", ["file:fair"]),
     "Add Events": ("ordinary", ["file:season"]),
     "Calendar Files": ("ordinary", ["offer"]),
+    "New Version": ("ordinary", ["update"]),
+    "New Version, Newer Olo": ("ordinary", ["update:source"]),
+    "Getting a New Version": ("ordinary", ["update:holds", "update-install"]),
+    "New Version, Not Installed": ("ordinary", ["update:damaged", "update-install"]),
+    "Check for Updates": ("ordinary", ["update", "check-updates"]),
+    "Check for Updates, None Yet": ("ordinary", ["update:none", "check-updates"]),
+    "Check for Updates, Newer Olo": ("ordinary", ["update:source", "check-updates"]),
     "New Event, Not by Date": ("ordinary", ["new-event:home every month", "> kind:place"]),
     "Find": ("ordinary", ["find"]),
     "Found": ("ordinary", ["find:mona"]),
@@ -91,7 +98,7 @@ ENTRIES = {
 # The hour of an event, or beside the days.
 HOUR = r"“(午前|午後|오전 |오후 |上午|下午)?\d{1,2}([:.]\d\d)?( [AP]M)?[ ”]"
 # These open a window of their own.
-WINDOWS = {"go-to", "zone", "new-set", "letters", "about", "delete", "colleague"}
+WINDOWS = {"go-to", "zone", "new-set", "letters", "about", "delete", "colleague", "check-updates"}
 # Narrower windows show the card alone (`fills` in app/src/card.rs).
 CARD_FILLS = 640
 WORK = Path(tempfile.mkdtemp(prefix="ui-lint-", dir=desk.DESKS))
@@ -118,7 +125,7 @@ def entry(name):
     server = subprocess.Popen([desk.BIN / "examples/standin", accounts, str(desk.free_port()), here / "google"], env=os.environ | {"DATEBOOK_NOW": desk.NOW}, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
     STANDINS.append(server)
     desk.until("the stand-in", lambda: server.poll() is not None or "}" in (here / "standin.log").read_text())
-    env = json.loads((here / "standin.log").read_text().splitlines()[0]) | {"XDG_DATA_HOME": str(here / "data"), "XDG_CONFIG_HOME": str(here / "config"), "DATEBOOK_NOW": desk.NOW}
+    env = json.loads((here / "standin.log").read_text().splitlines()[0]) | {"XDG_DATA_HOME": str(here / "data"), "XDG_STATE_HOME": str(here / "state"), "XDG_CONFIG_HOME": str(here / "config"), "DATEBOOK_NOW": desk.NOW}
     if "tasks" in then:
         desk.tickbox(here / "data")
     # (The copy is there when the window opens, as on every day but the first.)
@@ -129,9 +136,21 @@ def entry(name):
         (here / "data/applications").mkdir(parents=True, exist_ok=True)
         for f in (desk.HERE / "data").glob("*.desktop"):
             (here / "data/applications" / f.name).write_text(f.read_text().replace("Exec=datebook", f"Exec={desk.BIN / 'datebook'}"))
+    program = "datebook"
+    if update := next((c.partition(":") for c in then if c.split(":")[0] == "update"), None):
+        # (Only a program that install.sh put there offers to replace itself.)
+        program, github = str(desk.installed(here / "prefix", "v2026.12.25-4")), here / "google/github"
+        how, newer = update[2], "v2026.12.27-1"
+        tag = {"source": None, "none": "v2026.12.27"}.get(how, "v2026.12.25")
+        env["PATH"] = f"{desk.olo(here, tag)}:{os.environ['PATH']}"
+        archive = desk.published(github, {"source": newer, "none": "v2026.12.25-4"}.get(how, "v2026.12.25-12"))
+        if how in ("holds", "damaged"):
+            archive.write_bytes(os.urandom(1 << 20))
+        if how == "holds":
+            (github / "holds").touch()
     # (A file is opened with the program, and its window is the only one.)
     files = [str(desk.HERE / f"tools/ics/{c[5:]}.ics") for c in then if c.startswith("file:")]
-    then = [c for c in then if c != "offer" and not c.startswith("file:")]
+    then = [c for c in then if c != "offer" and c.split(":")[0] not in ("update", "file")]
     # (An event goes by its key.)
     if any(c.startswith("event:") for c in then):
         today = json.loads(subprocess.run([desk.BIN / "datebook", "--print"], env=os.environ | env, check=True, timeout=60, capture_output=True, text=True).stdout)
@@ -139,7 +158,7 @@ def entry(name):
         then = ["event:" + keys[c[6:]] if c.startswith("event:") else c for c in then]
     if then:
         TO_DO[env["OLO_GOOGLE_API"]] = then
-    return (name, ["datebook", *files], env, False)
+    return (name, [program, *files], env, False)
 
 
 def begin(lint, pid):
@@ -152,6 +171,9 @@ def begin(lint, pid):
         c, last = c.removeprefix("> "), c.startswith("> ")
         if last:
             desk.until("the window", lambda: len(lint.ask_app(pid, {"tree": True}) or []) > 1)
+        if c == "update-install":
+            # (It looks when the window opens, and answers later.)
+            desk.until("the offer", lambda: any("Datebook 2026." in str(n.get("name")) for w in lint.ask_app(pid, {"tree": True}) or [] for n in w["nodes"]))
         window = next(w for w in lint.ask_app(pid, {"tree": True}) or [] if (w["title"] != "Datebook") == last)
         r = lint.ask_app(pid, {"invoke_in": {"surface": window["surface"], "command": c}})
         assert r and r.get("ok"), f"{c}: {r}"
@@ -170,6 +192,9 @@ def main():
     sys.argv[:] = [str(path), "--dev", *sys.argv[1:]]
     lint = importlib.util.module_from_spec(importlib.util.spec_from_loader("olo_ui_lint", importlib.machinery.SourceFileLoader("olo_ui_lint", str(path))))
     lint.__spec__.loader.exec_module(lint)
+    # (An entry may name its program by its path.)
+    pids_of = lint.pids_of
+    lint.pids_of = lambda exe, home: pids_of(os.path.basename(exe), home)
     # (Olo's own results, in the person's home, stay as they are.)
     lint.CACHE = str(WORK / "cache.json")
     atexit.register(end)

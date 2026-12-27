@@ -1,0 +1,345 @@
+//! A new version of Datebook itself: what the foot, the menu and an alert
+//! say about it. The crate `olo-app-update` looks for it and puts it in,
+//! for this app and four others.
+
+use std::{sync::LazyLock, time::Duration};
+
+use datebook_core::clock::seconds;
+use olo_app_update::{Answer, App, Fault, Offer, Release, Step, Stop, Updates};
+use olo_kit::{Cx, SharedString, widgets::open_alert};
+
+use crate::{
+    APP_ID, say, service,
+    view::Foot,
+    win::{self, Main, Msg},
+    words::w,
+};
+
+/// What this was built as. With a stand-in for Google it is a test, and says
+/// so itself in a file beside the program: nothing then asks the real GitHub.
+pub fn release() -> Option<String> {
+    let set = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
+    if set("OLO_GOOGLE_API") {
+        let said = std::fs::read_to_string(service::program()?.parent()?.parent()?.join("share/datebook/TRIAL-RELEASE")).ok()?;
+        return set(STANDIN).then(|| said.trim().to_owned());
+    }
+    option_env!("DATEBOOK_RELEASE").filter(|r| !r.is_empty()).map(str::to_owned)
+}
+
+const STANDIN: &str = "DATEBOOK_UPDATES_FROM";
+
+pub fn app() -> App {
+    let state = olo_xdg::state_dir();
+    App {
+        name: "Datebook",
+        repo: "florisvlasveld/olo-datebook",
+        program: "datebook",
+        id: APP_ID,
+        release: release(),
+        state: state.with_file_name("datebook"),
+        // (An archive is some 14 MB, and what is in it some 60.)
+        largest: 64 << 20,
+        unpacked: 512 << 20,
+        standin: STANDIN,
+        clock: seconds,
+    }
+}
+
+/// None for a build that never looks, and whose menu has none of this.
+pub fn updates() -> Option<&'static Updates> {
+    static MINE: LazyLock<Option<Updates>> = LazyLock::new(|| Updates::of(app()));
+    MINE.as_ref()
+}
+
+/// What the foot has to say.
+#[derive(Default)]
+enum State {
+    #[default]
+    Quiet,
+    /// With true it can be installed from here.
+    Offer(Offer, bool),
+    Asking,
+    /// So many percent of it.
+    Getting(Release, u8),
+    Installing(Release),
+    /// It is there, and this window couldn't become it.
+    Done(Release),
+    Failed(Release, Fault),
+}
+
+impl State {
+    /// Nothing else is begun meanwhile.
+    fn works(&self) -> bool {
+        matches!(self, State::Asking | State::Getting(..) | State::Installing(_) | State::Done(_))
+    }
+}
+
+#[derive(Default)]
+pub struct Update {
+    state: State,
+    /// A thread looks whether it is time to.
+    looks: bool,
+    /// Counts what the person chose. What began before that knows nothing of
+    /// it, and isn't listened to.
+    turn: u32,
+    /// What was begun last.
+    work: Option<Stop>,
+    /// What the alert is about, for its What’s New.
+    about: Option<Release>,
+}
+
+/// It ends with the window.
+impl Drop for Update {
+    fn drop(&mut self) {
+        self.work.take().inspect(Stop::stop);
+    }
+}
+
+/// From a thread, and at which turn it began.
+pub struct Heard(u32, News);
+
+enum News {
+    /// What a look by itself left to say.
+    Woke(Option<Told>),
+    Asked(Result<Answer, Fault>, Option<Told>),
+    Went(Step),
+    Placed,
+    /// It is still this program after a while.
+    Stayed(Release),
+    Failed(Release, Fault),
+}
+
+/// An offer, and whether it can be installed from here.
+type Told = (Offer, bool);
+
+fn with(offer: Option<Offer>) -> Option<Told> {
+    Some((offer?, updates()?.prefix().is_some()))
+}
+
+/// The next turn. What was begun in the last one stops.
+fn turn(v: &mut Main, work: Option<Stop>) -> u32 {
+    std::mem::replace(&mut v.update.work, work).inspect(Stop::stop);
+    v.update.looks = false;
+    v.update.turn += 1;
+    v.update.turn
+}
+
+fn show(v: &mut Main, offer: Option<Told>) {
+    v.update.state = offer.map_or(State::Quiet, |(o, may)| State::Offer(o, may));
+}
+
+/// When a window opens or comes to the front.
+pub fn consider(v: &mut Main, cx: &mut Cx<Main>) {
+    let Some(updates) = updates() else { return };
+    if v.update.state.works() || matches!(v.update.state, State::Failed(..)) || std::mem::replace(&mut v.update.looks, true) {
+        return;
+    }
+    let (to, turn, automatic) = (cx.messenger(), v.update.turn, v.settings.updates && !v.welcomes());
+    std::thread::spawn(move || to.send(Msg::Update(Heard(turn, News::Woke(with(updates.wake(automatic)))))));
+}
+
+/// The person said something about what stands there. It goes, and what is
+/// left to say comes back.
+fn keep(v: &mut Main, what: impl FnOnce(&Updates) + Send + 'static, cx: &mut Cx<Main>) -> bool {
+    let Some(updates) = updates() else { return false };
+    let (to, turn) = (cx.messenger(), turn(v, None));
+    (v.update.state, v.update.looks) = (State::Quiet, true);
+    std::thread::spawn(move || {
+        what(updates);
+        to.send(Msg::Update(Heard(turn, News::Woke(with(updates.offer())))));
+    });
+    true
+}
+
+/// Check for Updates….
+fn ask(v: &mut Main, cx: &mut Cx<Main>) -> bool {
+    let Some(updates) = updates().filter(|_| !v.update.state.works()) else { return false };
+    let stop = Stop::default();
+    v.update.state = State::Asking;
+    let (to, turn, automatic) = (cx.messenger(), turn(v, Some(stop.clone())), v.settings.updates);
+    std::thread::spawn(move || {
+        let answer = updates.ask(&stop);
+        // (With the daily look off, nothing older is brought up.)
+        let offer = if automatic || answer.is_ok() { updates.offer() } else { None };
+        to.send(Msg::Update(Heard(turn, News::Asked(answer, with(offer)))));
+    });
+    true
+}
+
+fn install(v: &mut Main, cx: &mut Cx<Main>) -> bool {
+    let (Some(updates), State::Offer(Offer::New(r), true) | State::Failed(r, _)) = (updates(), &v.update.state) else { return false };
+    let (r, stop) = (*r, Stop::default());
+    v.update.state = State::Getting(r, 0);
+    let (to, turn) = (cx.messenger(), turn(v, Some(stop.clone())));
+    std::thread::spawn(move || {
+        let send = |news| to.send(Msg::Update(Heard(turn, news)));
+        match updates.prepare(r, &stop, &mut |s| _ = send(News::Went(s))).and_then(|ready| ready.place()) {
+            Ok(()) => {
+                send(News::Placed);
+                if olo_app_update::restarts() {
+                    // (This program ends here, unless the kit couldn't.)
+                    std::thread::sleep(Duration::from_secs(10));
+                }
+                send(News::Stayed(r));
+            }
+            Err(e) => _ = send(News::Failed(r, e)),
+        }
+    });
+    true
+}
+
+pub fn heard(v: &mut Main, Heard(turn, news): Heard, cx: &mut Cx<Main>) {
+    if turn != v.update.turn {
+        return;
+    }
+    match news {
+        News::Woke(offer) => {
+            v.update.looks = false;
+            // (With the daily look off, what the person asked for stays.)
+            if v.settings.updates && !v.update.state.works() && !matches!(v.update.state, State::Failed(..)) {
+                show(v, offer);
+            }
+        }
+        News::Asked(answer, offer) => {
+            show(v, offer);
+            tell(v, answer, cx);
+        }
+        News::Went(step) => match (&mut v.update.state, step) {
+            (State::Getting(_, percent), Step::Getting(n)) => *percent = n,
+            (State::Getting(r, ..), Step::Installing) => v.update.state = State::Installing(*r),
+            _ => {}
+        },
+        // As olo-session does after an upgrade: the kit sees that the file is
+        // another, keeps what is open and becomes it.
+        News::Placed => olo_app_update::restart(),
+        News::Stayed(r) => v.update.state = State::Done(r),
+        News::Failed(r, e) => v.update.state = State::Failed(r, e),
+    }
+}
+
+/// An alert whose buttons are commands. The first is Escape's as well, and
+/// the last one Return's.
+fn alert(said: &str, buttons: &[(&'static str, SharedString)], cx: &mut Cx<Main>) {
+    let (to, names) = (cx.messenger(), buttons.iter().map(|b| b.1.as_ref()).collect::<Vec<&str>>());
+    let does: Vec<&'static str> = buttons.iter().map(|b| b.0).collect();
+    open_alert(cx, &w("Check for Updates"), APP_ID, said, &names, move |n: &Option<usize>, _| {
+        if let Some(c) = does.get(n.unwrap_or(0)).filter(|c| !c.is_empty()) {
+            to.send(Msg::Command((*c).to_owned()));
+        }
+    });
+}
+
+fn tell(v: &mut Main, answer: Result<Answer, Fault>, cx: &mut Cx<Main>) {
+    let Some(own) = updates().map(Updates::own) else { return };
+    let ok = ("", w("OK"));
+    v.update.about = if let Ok(Answer::New(r) | Answer::Beyond(r)) = answer { Some(r) } else { None };
+    match answer {
+        Ok(Answer::New(r)) => {
+            let mut all = vec![("update-later", w("Later")), ("update-page", w("What’s New"))];
+            all.extend(matches!(v.update.state, State::Offer(_, true)).then(|| ("update-install", w("Install"))));
+            alert(&say!("Datebook {} is available.", r), &all, cx);
+        }
+        Ok(Answer::Newest) => alert(&say!("You have the newest Datebook for your Olo ({}).", own), &[ok], cx),
+        Ok(Answer::NotYet(olo)) => alert(&say!("There is no Datebook for Olo {} yet. The one you have was made for Olo {}.", olo, own.olo), &[ok], cx),
+        // (Told here, it needs no line at the foot any more.)
+        Ok(Answer::Beyond(r)) => alert(&say!("Datebook {} is for Olo {}. Your Olo was built from source.", r, r.olo), &[("update-told", w("OK")), ("update-page", w("What’s New"))], cx),
+        Err(Fault::Stopped) => {}
+        Err(e) => alert(&say!("Datebook couldn’t look for a new version: {}.", reason(&e)), &[ok], cx),
+    }
+}
+
+/// Why not, in the person's language. (The detail is in the log.)
+fn reason(e: &Fault) -> String {
+    match e {
+        Fault::Network(_) => w("GitHub couldn’t be reached"),
+        Fault::Damaged(_) => w("the download was damaged"),
+        Fault::Contents(_) => w("the archive doesn’t hold what it should"),
+        Fault::WontStart(_) => w("the new version didn’t start on this computer"),
+        Fault::DiskFull(_) => w("the disk is full"),
+        Fault::CantWrite(folder, _) => return say!("it couldn’t write to {}", folder),
+        Fault::Stopped => return String::new(),
+    }
+    .to_string()
+}
+
+pub fn act(v: &mut Main, name: &str, cx: &mut Cx<Main>) -> Option<bool> {
+    Some(match name {
+        "check-updates" => ask(v, cx),
+        "update-install" => install(v, cx),
+        // (At once. What was on its way ends when its connection says
+        // something again.)
+        "update-stop" => matches!(v.update.state, State::Asking | State::Getting(..)) && keep(v, |_| {}, cx),
+        "update-page" => {
+            let r = match &v.update.state {
+                State::Offer(Offer::New(r) | Offer::NewerOlo(r), _) => Some(*r),
+                _ => v.update.about,
+            };
+            let Some(r) = r else { return Some(false) };
+            told(v, cx);
+            win::follow(updates().map(|u| u.page(r)).as_deref())
+        }
+        "update-told" => told(v, cx),
+        "update-later" => matches!(v.update.state, State::Offer(..) | State::Failed(..)) && keep(v, Updates::later, cx),
+        "updates" => {
+            v.settings.updates = !v.settings.updates;
+            v.save();
+            if v.settings.updates {
+                consider(v, cx);
+            } else if matches!(v.update.state, State::Offer(..)) {
+                v.update.state = State::Quiet;
+            }
+            true
+        }
+        _ => return None,
+    })
+}
+
+/// A Datebook for a newer Olo is told of once.
+fn told(v: &mut Main, cx: &mut Cx<Main>) -> bool {
+    let State::Offer(Offer::NewerOlo(r), _) = v.update.state else { return false };
+    keep(v, move |u| u.tell(r), cx)
+}
+
+/// What the foot says while something is on its way that the person asked
+/// for. It goes before everything else.
+pub fn busy(v: &Main) -> Option<Foot> {
+    let stop = || vec![(w("Stop"), "update-stop")];
+    match &v.update.state {
+        State::Asking => Some((w("Asking GitHub…").into(), stop())),
+        State::Getting(r, n) => Some((say!("Getting Datebook {}… {}%", r, n), stop())),
+        State::Installing(r) => Some((say!("Installing Datebook {}…", r), Vec::new())),
+        _ => None,
+    }
+}
+
+/// And what it says when nothing is wrong. `offers`: there is room for
+/// buttons.
+pub fn foot(v: &Main, offers: bool) -> Option<Foot> {
+    let page = || (w("What’s New"), "update-page");
+    match &v.update.state {
+        State::Offer(Offer::New(r), may) if offers => {
+            let mut all: Vec<_> = may.then(|| (w("Install"), "update-install")).into_iter().collect();
+            all.extend([page(), (w("Later"), "update-later")]);
+            Some((say!("Datebook {} is available.", r), all))
+        }
+        State::Offer(Offer::NewerOlo(r), _) if offers => Some((say!("Datebook {} is available for Olo {}.", r, r.olo), vec![page(), (w("OK"), "update-told")])),
+        State::Done(r) => Some((say!("Datebook {} is installed. Quit Datebook and start it again.", r), Vec::new())),
+        State::Failed(r, e) => Some((say!("Datebook {} couldn’t be installed: {}. Nothing was changed.", r, reason(e)), vec![(w("Try Again"), "update-install"), (w("Later"), "update-later")])),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The words are the crate's, which all five apps have.
+    #[test]
+    fn a_reason_says_what_the_others_say() {
+        let of = |f: fn(String) -> Fault| f(String::new());
+        let all = [of(Fault::Network), of(Fault::Damaged), of(Fault::Contents), of(Fault::WontStart), of(Fault::DiskFull), Fault::CantWrite("/usr/bin".into(), String::new())];
+        for (fault, english) in all.iter().zip(olo_app_update::WORDS) {
+            assert_eq!(reason(fault), english.replace("{}", "/usr/bin"));
+        }
+    }
+}

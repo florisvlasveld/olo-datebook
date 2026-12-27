@@ -1313,3 +1313,69 @@ Datebook couldn’t be chosen for calendar files: {}
 
 Olo has no entry for Datebook.
 Olo 中沒有 Datebook 的項目。
+
+Install
+安裝
+
+What’s New
+新功能
+
+Try Again
+再試一次
+
+Check for Updates…
+檢查更新…
+
+Datebook {} is available.
+Datebook {} 可供使用。
+
+Check for Updates Automatically
+自動檢查更新
+
+Asking GitHub…
+正在詢問 GitHub…
+
+Getting Datebook {}… {}%
+正在下載 Datebook {}… {}%
+
+Installing Datebook {}…
+正在安裝 Datebook {}…
+
+Datebook {} is available for Olo {}.
+適用於 Olo {1} 的 Datebook {0} 可供使用。
+
+Datebook {} is installed. Quit Datebook and start it again.
+Datebook {} 已安裝。請結束 Datebook 再重新啟動。
+
+Datebook {} couldn’t be installed: {}. Nothing was changed.
+無法安裝 Datebook {}：{}。沒有任何變更。
+
+You have the newest Datebook for your Olo ({}).
+您的 Datebook 已是適用於您的 Olo 的最新版本（{}）。
+
+There is no Datebook for Olo {} yet. The one you have was made for Olo {}.
+還沒有適用於 Olo {} 的 Datebook。您現有的版本適用於 Olo {}。
+
+Datebook {} is for Olo {}. Your Olo was built from source.
+Datebook {} 適用於 Olo {}。您的 Olo 是從原始碼建置的。
+
+Datebook couldn’t look for a new version: {}.
+Datebook 無法檢查新版本：{}。
+
+GitHub couldn’t be reached
+無法連線至 GitHub
+
+the download was damaged
+下載的檔案已損毀
+
+the archive doesn’t hold what it should
+封存檔中缺少應有的內容
+
+the new version didn’t start on this computer
+新版本無法在這部電腦上啟動
+
+the disk is full
+磁碟已滿
+
+it couldn’t write to {}
+無法寫入 {}

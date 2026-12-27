@@ -37,6 +37,7 @@ use crate::{
     hub::{Told, hub},
     keys::{self, Keys},
     say,
+    update,
     win::{Settings, settings_path},
     words::{self, w},
 };
@@ -71,7 +72,7 @@ pub fn running() -> bool {
     matches!(f.try_lock_shared(), Err(TryLockError::WouldBlock))
 }
 
-fn program() -> Option<PathBuf> {
+pub fn program() -> Option<PathBuf> {
     // (An update replaced the file: the new one has its old name.)
     let exe = std::env::current_exe().ok()?;
     Some(PathBuf::from(exe.to_string_lossy().trim_end_matches(" (deleted)")))
@@ -248,6 +249,11 @@ pub fn run() -> ExitCode {
             if at - tried >= EVERY {
                 tried = at;
                 hub().sync_quietly();
+                // (A window that opens then has the answer. Nothing is said
+                // from here.)
+                if let (true, Some(u)) = (settings.updates, update::updates()) {
+                    std::thread::spawn(|| _ = u.wake(true));
+                }
             }
             by(tried + EVERY);
         }

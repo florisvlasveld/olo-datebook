@@ -1395,3 +1395,69 @@ Datebook couldn’t be chosen for calendar files: {}
 
 Olo has no entry for Datebook.
 В Olo нет записи о Datebook.
+
+Install
+Установить
+
+What’s New
+Что нового
+
+Try Again
+Попробовать снова
+
+Check for Updates…
+Проверить обновления…
+
+Datebook {} is available.
+Доступен Datebook {}.
+
+Check for Updates Automatically
+Проверять обновления автоматически
+
+Asking GitHub…
+Запрос к GitHub…
+
+Getting Datebook {}… {}%
+Загружается Datebook {}… {} %
+
+Installing Datebook {}…
+Устанавливается Datebook {}…
+
+Datebook {} is available for Olo {}.
+Доступен Datebook {} для Olo {}.
+
+Datebook {} is installed. Quit Datebook and start it again.
+Datebook {} установлен. Завершите Datebook и запустите его снова.
+
+Datebook {} couldn’t be installed: {}. Nothing was changed.
+Не удалось установить Datebook {}: {}. Ничего не изменено.
+
+You have the newest Datebook for your Olo ({}).
+У вас новейший Datebook для вашего Olo ({}).
+
+There is no Datebook for Olo {} yet. The one you have was made for Olo {}.
+Для Olo {} ещё нет Datebook. Ваш сделан для Olo {}.
+
+Datebook {} is for Olo {}. Your Olo was built from source.
+Datebook {} предназначен для Olo {}. Ваш Olo собран из исходного кода.
+
+Datebook couldn’t look for a new version: {}.
+Не удалось проверить, есть ли новая версия Datebook: {}.
+
+GitHub couldn’t be reached
+GitHub недоступен
+
+the download was damaged
+загруженный файл повреждён
+
+the archive doesn’t hold what it should
+в архиве нет того, что должно быть
+
+the new version didn’t start on this computer
+новая версия не запустилась на этом компьютере
+
+the disk is full
+диск заполнен
+
+it couldn’t write to {}
+не удалось записать в {}

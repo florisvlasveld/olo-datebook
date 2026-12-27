@@ -28,8 +28,9 @@ it to Google and `net.rs` has the two guards.
 
 ## Building
 
-    OLO_SRC=~/Projects/olo tools/build v2026.12.23            # a debug build
-    OLO_SRC=~/Projects/olo tools/build v2026.12.23 --test --clippy
+    export OLO_SRC=~/Projects/olo OLO_APP_UPDATE_SRC=~/Projects/olo-app-update   # or they come from GitHub
+    tools/build v2026.12.23            # a debug build
+    tools/build v2026.12.23 --test --clippy
 
 `tools/build` makes a checkout of that Olo release under `work/`, puts the two crates in
 it and builds there. It never changes the Olo it copies from. The tests of the whole
@@ -178,6 +179,7 @@ A test tells it what goes wrong with a POST to `<api>/standin`:
 | `{"cancel": {"account": …, "calendar": …, "id": …}}` | Somebody deletes one |
 | `{"vanish": …}`, `{"forget": …}` | An event is missing without word, a sync token is refused |
 | `{"api": {"account": …, "on": true}}` | The Google Calendar API is turned on |
+| `{"releases": […], "files": {NAME: PATH}}` | It is GitHub as well: these are the releases of Datebook |
 | `{"asked": true}` | Answers with every request so far |
 
 What it assumes about Google, to check when the first real account is read:
@@ -231,6 +233,16 @@ What it assumes about Google, to check when the first real account is read:
 - `tools/desk`, `tools/app-test` and `tools/ui-lint` turn the offer to open calendar files
   off (`ask_files`), or it would stand at the foot of every picture. Olo offers only an app
   whose desktop entry it finds, so a build that isn't installed never offers itself.
+- Datebook looks for a newer one only when it was built as a release. With a stand-in for Google
+  there is one for GitHub too, that of `olo-app-update`: its folder is `google/github` in the
+  desktop's, with a folder for each release (`published` in `tools/desk`). The program then takes
+  itself for the release named in `share/datebook/TRIAL-RELEASE`, beside its own `bin`
+  (`installed`, `unpacked`). Without that file it never looks, whatever it was built as. Which Olo it
+  finds is in `olo/share/olo/release.json` in the desktop's folder (`olo`).
+- `olo-app-update` is built at the commit that `tools/build` names. To change it, work in its own
+  repository, run its `tools/test TREE`, commit, and name the new commit here.
+- With `DATEBOOK_NOW`, each program that starts begins at that same minute. For what an earlier one
+  wrote down, the clock was then set back a little.
 - The files that the tests open are in `tools/ics`. Everything in them is made up.
 - GitHub's computers have their clock on UTC. A test that takes the hour of this computer for
   that of an event passes in one country only. `TZ=Etc/UTC tools/build TAG --test` finds it.
@@ -296,7 +308,8 @@ it stands there.
 `tools/package BIN TREE RELEASE ARCH OUT` makes the archive of a release: the program, its
 desktop entry and icon, the installer and the licences. `.github/workflows/build.yml` does the same
 for each Olo release, on both kinds of computer, after every test of the windows passed on Olo's
-own published programs.
+own published programs. The top part of `NEWS.md` goes into the notes of the release, where
+What’s New leads: write there what changed before a release with changes of our own.
 
 A finished archive can be tried on another Olo than the one it was built for. Make a folder
 with links to everything in `work/olo-TAG`, but with a copy of its `tools` and a

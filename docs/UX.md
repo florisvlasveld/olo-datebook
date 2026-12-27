@@ -389,16 +389,31 @@ One line at the foot of the window, 30 high, only while it applies.
 | Changed elsewhere meanwhile | “Design review was also changed elsewhere.” with Show |
 | Refused | “Google refused 1 change.” with Show |
 | Read-only | “Read-only. Changes are off.” with Turn Off… |
+| A new Datebook | “Datebook 2026.12.25-6 is available.” with Install, What’s New and Later. Comes before Read-only, which can stand there for good |
+| Beside an Olo built from source, a Datebook for a newer Olo | “Datebook 2026.12.30-1 is available for Olo 2026.12.30.” with What’s New and OK, once for each version |
+| Check for Updates… is asking | “Asking GitHub…” with Stop |
+| The new Datebook comes | “Getting Datebook 2026.12.25-6… 40%” with Stop, then “Installing Datebook 2026.12.25-6…” |
+| It didn’t work | “Datebook 2026.12.25-6 couldn’t be installed: the disk is full. Nothing was changed.” with Try Again and Later |
 | Another app opens calendar files | “Calendar files open in StyledEdit.” with Use Datebook, Not Now and Don’t Ask Again |
 
 A refused change stays with its event, with Google's reason and Retry or Discard
 Change. A conflict shows both versions and asks which to keep. The other accounts
 keep working when one fails.
 
-The last line is an offer, so it comes after all others, and only in a window with room for
-its buttons. Not Now is until Datebook opens again. Calendar ▸ Calendar Files has the same
-choice, and Check When Datebook Opens turns the question off and on. It is about files
+A new Datebook and calendar files are offers. They come only in a window with room for their
+buttons. What the person asked for (asking, getting, installing) goes before everything else in
+this line, as it is over in a moment.
+
+For calendar files, Not Now is until Datebook opens again. Calendar ▸ Calendar Files has the
+same choice, and Check When Datebook Opens turns the question off and on. It is about files
 alone: the clock's menu and Deskbar go on opening Olo's own Calendar.
+
+For a new Datebook, Later is until the next day. Calendar ▸ Check for Updates… always answers, in
+an alert, and Check for Updates Automatically turns the daily look off and on. A Datebook that was
+built from source never looks, and has neither. Datebook never installs anything by itself, and
+sends no notification for it. After Install the window comes back as it was, as the new version.
+The words and buttons are those of `SPEC.md` in `olo-app-update`, which this app shares with four
+others.
 
 ## 9. Undo
 
@@ -414,9 +429,10 @@ the answer it had, and tells them that too.
 
 ## 10. Menus and keys
 
-- **Calendar**: About, Keyboard Shortcuts…, Single Keys…, New Event… ⌘N, New Status ▸, New
-  From Template ▸, New Calendar…, Copy Booking Link, Sync Now ⌘R, Accounts…, Reminders,
-  Invitations, New Event from Anywhere ▸, Calendar Files ▸, Read-only, Close ⌘W, Quit ⌘Q
+- **Calendar**: About, Check for Updates…, Check for Updates Automatically, Keyboard
+  Shortcuts…, Single Keys…, New Event… ⌘N, New Status ▸, New From Template ▸, New Calendar…,
+  Copy Booking Link, Sync Now ⌘R, Accounts…, Reminders, Invitations, New Event from Anywhere ▸,
+  Calendar Files ▸, Read-only, Close ⌘W, Quit ⌘Q
 - **Edit**: Undo ⌘Z, Redo ⇧⌘Z, Copy ⌘C, Duplicate ⌘D, Delete… ⌘⌫, Find… ⌘F
 - **Event**: Open ⌘O, Join ⌘J, Find a Time…, Reply ▸, Move to Calendar ▸, Colour ▸, Show as
   Busy In ▸, Save as Template…, Copy Link, Copy as Text, Open in Google Calendar. A repeating

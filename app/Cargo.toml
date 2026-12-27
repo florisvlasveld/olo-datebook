@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 datebook-core = { path = "../../crates/datebook-core" }
 jiff = "0.2"
+olo-app-update = { path = "../olo-app-update" }
 olo-calendar.workspace = true
 olo-crash.workspace = true
 olo-kit.workspace = true

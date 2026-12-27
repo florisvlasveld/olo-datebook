@@ -1357,3 +1357,69 @@ Datebook kon niet worden gekozen voor agendabestanden: {}
 
 Olo has no entry for Datebook.
 Olo heeft geen vermelding voor Datebook.
+
+Install
+Installeren
+
+What’s New
+Wat is er nieuw
+
+Try Again
+Opnieuw proberen
+
+Check for Updates…
+Controleren op updates…
+
+Datebook {} is available.
+Datebook {} is beschikbaar.
+
+Check for Updates Automatically
+Automatisch controleren op updates
+
+Asking GitHub…
+GitHub wordt gevraagd…
+
+Getting Datebook {}… {}%
+Datebook {} wordt opgehaald… {}%
+
+Installing Datebook {}…
+Datebook {} wordt geïnstalleerd…
+
+Datebook {} is available for Olo {}.
+Datebook {} is beschikbaar voor Olo {}.
+
+Datebook {} is installed. Quit Datebook and start it again.
+Datebook {} is geïnstalleerd. Stop Datebook en start het opnieuw.
+
+Datebook {} couldn’t be installed: {}. Nothing was changed.
+Datebook {} kon niet worden geïnstalleerd: {}. Er is niets veranderd.
+
+You have the newest Datebook for your Olo ({}).
+U hebt de nieuwste Datebook voor uw Olo ({}).
+
+There is no Datebook for Olo {} yet. The one you have was made for Olo {}.
+Er is nog geen Datebook voor Olo {}. Die van u is gemaakt voor Olo {}.
+
+Datebook {} is for Olo {}. Your Olo was built from source.
+Datebook {} is voor Olo {}. Uw Olo is vanuit broncode gebouwd.
+
+Datebook couldn’t look for a new version: {}.
+Datebook kon niet naar een nieuwe versie zoeken: {}.
+
+GitHub couldn’t be reached
+GitHub is niet bereikbaar
+
+the download was damaged
+de download was beschadigd
+
+the archive doesn’t hold what it should
+het archief bevat niet wat het zou moeten
+
+the new version didn’t start on this computer
+de nieuwe versie startte niet op deze computer
+
+the disk is full
+de schijf is vol
+
+it couldn’t write to {}
+er kon niet worden geschreven in {}

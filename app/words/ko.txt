@@ -1313,3 +1313,69 @@ Datebook couldn’t be chosen for calendar files: {}
 
 Olo has no entry for Datebook.
 Olo에 Datebook 항목이 없습니다.
+
+Install
+설치
+
+What’s New
+새로운 기능
+
+Try Again
+다시 시도
+
+Check for Updates…
+업데이트 검사…
+
+Datebook {} is available.
+Datebook {}을(를) 사용할 수 있습니다.
+
+Check for Updates Automatically
+자동으로 업데이트 검사
+
+Asking GitHub…
+GitHub에 묻는 중…
+
+Getting Datebook {}… {}%
+Datebook {} 다운로드 중… {}%
+
+Installing Datebook {}…
+Datebook {} 설치 중…
+
+Datebook {} is available for Olo {}.
+Olo {1}용 Datebook {0}을(를) 사용할 수 있습니다.
+
+Datebook {} is installed. Quit Datebook and start it again.
+Datebook {}이(가) 설치되었습니다. Datebook을 종료하고 다시 시작하세요.
+
+Datebook {} couldn’t be installed: {}. Nothing was changed.
+Datebook {}을(를) 설치할 수 없습니다: {}. 아무것도 변경되지 않았습니다.
+
+You have the newest Datebook for your Olo ({}).
+사용 중인 Olo에 맞는 최신 Datebook입니다({}).
+
+There is no Datebook for Olo {} yet. The one you have was made for Olo {}.
+Olo {}용 Datebook이 아직 없습니다. 지금 있는 것은 Olo {}용입니다.
+
+Datebook {} is for Olo {}. Your Olo was built from source.
+Datebook {}은(는) Olo {}용입니다. 사용 중인 Olo는 소스에서 빌드되었습니다.
+
+Datebook couldn’t look for a new version: {}.
+새 버전을 검사할 수 없습니다: {}.
+
+GitHub couldn’t be reached
+GitHub에 연결할 수 없습니다
+
+the download was damaged
+다운로드한 파일이 손상되었습니다
+
+the archive doesn’t hold what it should
+아카이브에 있어야 할 것이 없습니다
+
+the new version didn’t start on this computer
+새 버전이 이 컴퓨터에서 시작되지 않았습니다
+
+the disk is full
+디스크가 가득 찼습니다
+
+it couldn’t write to {}
+{}에 쓸 수 없습니다

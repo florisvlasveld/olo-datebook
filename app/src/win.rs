@@ -41,7 +41,9 @@ use crate::{
     opens::{self, Where},
     others, plan, quick, say, side,
     sizes::{self, Sizes, Spacing, sized},
-    strip, tasks, view, week, year,
+    strip, tasks,
+    update::{self, Update},
+    view, week, year,
     words::{self, plus, w},
 };
 
@@ -122,6 +124,8 @@ pub struct Settings {
     pub animations: bool,
     /// Whether calendar files open here is looked at when a window opens.
     pub ask_files: bool,
+    /// Look for a new version of Datebook once a day.
+    pub updates: bool,
 }
 
 impl Default for Settings {
@@ -151,6 +155,7 @@ impl Default for Settings {
             booking: Vec::new(),
             animations: true,
             ask_files: true,
+            updates: true,
         }
     }
 }
@@ -226,6 +231,7 @@ pub enum Msg {
     Service(bool),
     /// Where calendar files open, and why that couldn't be changed.
     Files(Where, Option<String>),
+    Update(update::Heard),
     /// Whether Tickbox was opened, for the task of this key.
     Opened(bool, String),
     /// A step is in the queue, or couldn't be.
@@ -345,6 +351,7 @@ pub struct Main {
     pub files: Where,
     /// Not Now was said about that.
     pub not_now: bool,
+    pub update: Update,
     _ear: Ear,
     /// The event to open once the copy is read.
     starting: Option<String>,
@@ -481,6 +488,7 @@ impl Main {
             service: None,
             files: Where::default(),
             not_now: saved.not_now,
+            update: Update::default(),
             _ear: ear,
             starting: saved.on.filter(|_| saved.card),
             acts: acts::State::default(),
@@ -506,6 +514,7 @@ impl Main {
         if v.settings.ask_files {
             v.look_for_files(false, cx);
         }
+        update::consider(&mut v, cx);
         hub().tasks(v.settings.tasks);
         v
     }
@@ -1526,7 +1535,15 @@ impl Main {
         // part of Olo.)
         let app = Menu::new(w("Calendar"))
             .item(say!("About {}", "Datebook"), olo_kit::app_menu::ABOUT)
-            .english("About Datebook")
+            .english("About Datebook");
+        // (A build that never looks says nothing about it.)
+        let app = if update::updates().is_some() {
+            let app = add(app, "Check for Updates…", "check-updates");
+            add(app, "Check for Updates Automatically", "updates").checked(s.updates)
+        } else {
+            app
+        };
+        let app = app
             .separator()
             .item(say!("{}…", w("Keyboard Shortcuts")), olo_kit::app_menu::SHORTCUTS)
             .english("Keyboard Shortcuts…");
@@ -1696,7 +1713,7 @@ impl Main {
     fn act(&mut self, command: &str, cx: &mut Cx<Self>) -> bool {
         let (name, rest) = command.split_once(':').unwrap_or((command, ""));
         let rest = rest.to_owned();
-        if !matches!(name, "about" | "letters" | "sync" | "accounts" | "turn-on" | "integrations" | "welcomed" | "close" | "quit" | "reminders" | "invitations" | "new-key" | "read-only" | "show" | "check" | "calendar-files" | "calendar-files-later" | "ask-files") && (self.welcomes() || !self.loaded) {
+        if !matches!(name, "about" | "letters" | "sync" | "accounts" | "turn-on" | "integrations" | "welcomed" | "close" | "quit" | "reminders" | "invitations" | "new-key" | "read-only" | "show" | "check" | "calendar-files" | "calendar-files-later" | "ask-files" | "check-updates" | "updates" | "update-install" | "update-stop" | "update-page" | "update-told" | "update-later") && (self.welcomes() || !self.loaded) {
             return false;
         }
         if let Some(did) = plan::act(self, name, &rest, cx) {
@@ -1706,6 +1723,9 @@ impl Main {
             return did;
         }
         if let Some(did) = fields::act(self, name, &rest, cx) {
+            return did;
+        }
+        if let Some(did) = update::act(self, name, cx) {
             return did;
         }
         match name {
@@ -2207,7 +2227,7 @@ pub fn first_of_month(d: Date) -> Date {
 }
 
 /// Opens a web page in the browser. Nothing else is ever opened.
-fn follow(url: Option<&str>) -> bool {
+pub fn follow(url: Option<&str>) -> bool {
     let Some(url) = url.filter(|u| u.starts_with("https://") || u.starts_with("http://")) else { return false };
     olo_kit::links::open_with_policy(url, olo_kit::links::Policy::WebOnly);
     true
@@ -2306,6 +2326,7 @@ impl View for Main {
                     olo_kit::widgets::open_alert(cx, &w("Calendar Files"), "stop", &said, &[&w("OK")], |_, _| {});
                 }
             }
+            Msg::Update(said) => update::heard(self, said, cx),
             Msg::Opened(did, key) => tasks::opened(self, did, &key, cx),
         }
         cx.invalidate();
@@ -2346,6 +2367,7 @@ impl View for Main {
             if matches!(self.files, Where::Elsewhere(_)) && self.settings.ask_files && !self.not_now {
                 self.look_for_files(false, cx);
             }
+            update::consider(self, cx);
             self.tick(cx);
         }
     }

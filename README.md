@@ -38,8 +38,19 @@ Olo you run (Preferences ▸ About Olo shows its version).
 3. Start Datebook from Deskbar's Olo menu, under Other Applications, or run
    `datebook` in Terminal.
 
-When you upgrade Olo, install the Datebook built for the new release. A
-Datebook built for an older Olo may not work with a newer one.
+### New versions
+
+Once a day Datebook looks whether there is a newer one for your Olo, and says so at the
+foot of its window. Install puts it in place and goes on where you were. Nothing is
+installed without that click. Calendar ▸ Check for Updates… looks at once, and Check for
+Updates Automatically turns the daily look off. [What’s new](NEWS.md) lists the changes.
+
+When you upgrade Olo, you need the Datebook built for the new release: one built for an
+older Olo may not work with a newer one. Datebook sees that Olo was upgraded and offers the
+right one, usually within a day. If it doesn't open any more, run `datebook --update`, or
+install it as above. An Olo that you built from source doesn't say which release it is.
+Datebook then offers what is newer for the Olo it was built for itself, and tells you once
+of each version for a newer Olo.
 
 ### Your accounts
 
@@ -123,6 +134,8 @@ datebook --new --title "Room 12/3" --at 2027-01-18 --guest mona@example.com   op
 datebook season.ics                 opens a calendar file
 datebook --show 2027-01-14          opens a day or an event
 datebook --sync                     talks with Google once
+datebook --check-update             asks GitHub for a newer Datebook, as JSON
+datebook --update                   the same, and installs it
 ```
 
 `datebook --help` has the rest.
@@ -149,8 +162,11 @@ datebook --sync                     talks with Google once
   them with Google and tells nobody else.
 - The times of colleagues are asked when you want to see them, and never written
   to the disk.
-- Show on the Map opens the place in your browser. Nothing else goes to anyone
-  but Google.
+- Show on the Map opens the place in your browser.
+- To look for a new version, Datebook asks GitHub for its public list of releases. GitHub
+  sees that a computer with your address on the internet asks, and nothing about you or your
+  calendars. Calendar ▸ Check for Updates Automatically turns that off.
+- Nothing else goes to anyone but Google.
 
 ## What it can't change
 

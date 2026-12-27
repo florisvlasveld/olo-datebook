@@ -24,6 +24,7 @@ mod side;
 mod sizes;
 mod strip;
 mod tasks;
+mod update;
 mod view;
 mod week;
 mod welcome;
@@ -47,9 +48,9 @@ pub use datebook_core::account::APP_ID;
 /// for from source, "2026.12.23-dev".
 pub fn version() -> String {
     let of = |tag: &str| tag.trim_start_matches('v').to_owned();
-    match (option_env!("DATEBOOK_RELEASE"), option_env!("DATEBOOK_OLO_TAG")) {
-        (Some(release), _) if !release.is_empty() => of(release),
-        (_, tag) => format!("{}-dev", of(tag.unwrap_or(env!("CARGO_PKG_VERSION")))),
+    match (update::release(), option_env!("DATEBOOK_OLO_TAG")) {
+        (Some(release), _) => of(&release),
+        (None, tag) => format!("{}-dev", of(tag.unwrap_or(env!("CARGO_PKG_VERSION")))),
     }
 }
 
@@ -88,6 +89,9 @@ fn main() -> ExitCode {
     if let Err(e) = datebook_core::account::check() {
         eprintln!("datebook: {e}");
         return ExitCode::FAILURE;
+    }
+    if let Some(code) = olo_app_update::command(update::app(), &args, || None) {
+        return code;
     }
     match first {
         Some("--print") => return cli::print(args.get(1).map(String::as_str), args.get(2).map(String::as_str)),

@@ -310,6 +310,57 @@ and looking for what is there happen on a thread, and the window comes when both
   Open With in Tracker makes it. `app/src/opens.rs` looks on a thread, when a window opens
   and when it comes to the front while the offer shows. The service never looks.
 
+## 9b. New versions of Datebook
+
+Each release is built for one release of Olo, and may not work with the next. So Datebook
+looks for its own successor. The crate
+[`olo-app-update`](https://github.com/florisvlasveld/olo-app-update) asks, chooses, checks and
+installs, for this app and four others, and its `SPEC.md` says what all five have in common.
+`tools/build` pins the commit. `app/src/update.rs` is what the window does with it.
+
+**Which one.** The release that Olo was installed from is in its `release.json`. An Olo that was
+built from source has none, and then it is the one Datebook itself was built for. Of the
+releases for that Olo, the one with the highest number is offered, if it isn't this one. When
+Olo has moved on, that is another Datebook with a number of its own. Beside an Olo built from
+source the window also tells once of a Datebook for a newer Olo, without an Install. A Datebook
+built from source knows no release and never looks.
+
+**When.** Once a day, and at once when Olo has become another release. While there is no
+Datebook for that Olo, or when the last look had no answer, every hour. The service looks at
+its rounds, and a window when it opens or comes to the front. `updates.json` in
+`~/.local/state/datebook` holds what was found and until when Later counts, so all of them
+together ask once. The service says nothing about it: that is for the window.
+
+**What is asked.** GitHub's public list of Datebook's releases, with no more than the word
+“Datebook” as the asker. An archive comes through Olo's own download, which says “Olo”. None of
+it ever has a token: Datebook's client for Google isn't used here.
+
+**Installing** takes a click, every time. Nothing is installed by itself: this program can
+change somebody's calendars.
+
+1. The archive comes from the release's address, which is put together here and not read from
+   the answer. It is 64 MB at most, and has the SHA-256 that the release says.
+2. It is unpacked beside the program. Files and folders only, no links, nothing outside it, and
+   it has to be for this Olo (`BUILT-FOR`).
+3. The new program has to start on this computer and name the release that was asked for,
+   within 10 seconds.
+4. Its files are laid beside the old ones and renamed over them, the program last. If one can't
+   be, those before it go back. The same files end up in the same places as with `install.sh`,
+   and `a-new-version-is-installed` compares them.
+5. The service sees that and starts itself again. The window tells itself what Olo tells it
+   after an upgrade, and goes on as the new program with its days, card and unsaved words.
+
+Before step 4 nothing has changed. Stop answers at once; a download whose connection says
+nothing ends by itself later.
+
+It installs only over a program that `install.sh` put there and in folders that the person may
+write to. Elsewhere it shows the page of the release.
+
+**What this doesn't protect against.** The SHA-256 finds a damaged file and not a false one:
+who can publish as `olo-datebook` on GitHub can write both. That is as safe as fetching the
+archive by hand, and as Olo's own updates. Signing with a key that GitHub doesn't have would
+be safer, and then GitHub couldn't publish by itself for a new Olo.
+
 ## 10. Reading what people type
 
 It runs as you type, on the window's own thread, because it looks at one line and
@@ -331,6 +382,8 @@ title.
 | `datebook --free 1h [ADDRESS…]` | Times in two weeks when you and those people are free, and whose times can't be seen |
 | `datebook --show ID` or `DATE` | Opens the window there |
 | `datebook --sync` | One round, and what happened |
+| `datebook --check-update` | Asks GitHub, and prints as JSON the version, Olo's, the release that is `offered`, or `null`, with its page, and one `for_a_newer_olo`. A Datebook built from source says so and ends with 1 |
+| `datebook --update` | The same, and installs what is offered. A window that is open goes on as the new one. It is also for a Datebook that doesn't open any more after an upgrade of Olo |
 
 Only Datebook tells of an invitation, and a mail program that is there too stays quiet about
 it (decided on 2026-12-26). It can't know beforehand whether Datebook will: that takes the
@@ -340,8 +393,33 @@ that of the first day for a series) and `shown` is when it told of it, or 0 when
 setting was off, or the invitation was there before Datebook. The mail program opens the copy
 for reading only, and tells of an invitation itself when no such row came within some minutes.
 
-Each menu command also works over the window's socket. Every event drawn is in the
-window's tree with its title, time, calendar and state.
+### In an open window
+
+Every event drawn is in the window's tree with its title, time, calendar and state. Each menu
+command also works over the window's socket, and so do some that are in no menu. On an Agent
+Screen that is `olo-screen tree NAME` and `olo-screen invoke NAME COMMAND`:
+
+| Command | Result |
+| --- | --- |
+| `goto:2027-01-14` | Goes to that day |
+| `view:day`, `week`, `month`, `year` | Another view |
+| `find:WORDS`, `stop-finding` | A search, and its end |
+| `select:KEY` | Chooses an event. KEY is the `key` that `datebook --print` gives |
+| `event:KEY`, `close-card` | Opens its card, and closes it |
+| `new-at:2027-01-14T12:30+60` | A new event then, for 60 minutes, with the keyboard in its title. `add-event` keeps it |
+| `new-event:Lunch thu 12:30` | New Event with this line. Return in it adds the event |
+| `nudge:1+0`, `nudge:0+-15` | Moves the chosen event by days and minutes: a day later, a quarter of an hour earlier |
+| `reply:yes`, `maybe`, `no` | Answers the invitation that is chosen. **Google tells the host** |
+| `send:quiet`, `send:mail` | A change to a meeting waits for one of these. **The second mails its guests** |
+| `delete` | Deletes the chosen event. With guests it asks first |
+| `undo`, `redo` | As in the Edit menu |
+| `check-updates`, `update-install`, `update-stop`, `update-later` | Check for Updates…, and the buttons of the line at the foot |
+
+The hours of the week without an event aren't in the tree: `new-at` and `nudge` do by name what
+a drag does by place. A command that can't be done, such as moving somebody else's meeting, is
+refused. The words in the tree are those of the person's language, and commands are the same in
+every language. Nothing knows an agent from the person: what it does is done in their calendars.
+Read-only in the Calendar menu keeps all of this from changing anything.
 
 ## 12. The stand-in Google
 
@@ -375,6 +453,7 @@ real keyring and a real token can't reach a test. `HACKING.md` says how to use i
 | An event an hour off | Summer time, other time zones, a series across the change |
 | An invitation is declined without being asked | Make focus time and an absence, then read what Google was told |
 | A file invites somebody, or comes twice | Add a file with guests, read the list of mail, and open it again |
+| A new version breaks the old one | A damaged archive, one with another release in it, one that can't start: the program is the one it was |
 | A private event shows at work | Make a block, then read everything the other calendar got |
 | One account stops another | One of two always fails |
 

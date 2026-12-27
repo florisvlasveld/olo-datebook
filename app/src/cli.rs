@@ -71,6 +71,10 @@ pub const HELP: &str = "Datebook for Google Calendar
                               “--free 1h mona@example.com”. Only reads
   datebook --sync             sends your changes, gets Google’s once and
                               says what happened
+  datebook --check-update     asks GitHub which Datebook is the newest for
+                              your Olo, and prints what it found, as JSON
+  datebook --update           the same, and installs it. A window that is
+                              open goes on as the new version
   datebook --service          rings reminders and syncs without a window
 
 Neither Google nor the makers of Olo made this app.

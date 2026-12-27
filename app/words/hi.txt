@@ -1360,3 +1360,69 @@ Datebook couldn’t be chosen for calendar files: {}
 
 Olo has no entry for Datebook.
 Olo में Datebook की कोई एंट्री नहीं है।
+
+Install
+इंस्टॉल करें
+
+What’s New
+नया क्या है
+
+Try Again
+फिर कोशिश करें
+
+Check for Updates…
+अपडेट जाँचें…
+
+Datebook {} is available.
+Datebook {} उपलब्ध है।
+
+Check for Updates Automatically
+अपडेट अपने-आप जाँचें
+
+Asking GitHub…
+GitHub से पूछा जा रहा है…
+
+Getting Datebook {}… {}%
+Datebook {} डाउनलोड हो रहा है… {}%
+
+Installing Datebook {}…
+Datebook {} इंस्टॉल हो रहा है…
+
+Datebook {} is available for Olo {}.
+Datebook {} Olo {} के लिए उपलब्ध है।
+
+Datebook {} is installed. Quit Datebook and start it again.
+Datebook {} इंस्टॉल हो गया है। Datebook को बंद करके फिर शुरू करें।
+
+Datebook {} couldn’t be installed: {}. Nothing was changed.
+Datebook {} इंस्टॉल नहीं हो सका: {}। कुछ भी नहीं बदला गया।
+
+You have the newest Datebook for your Olo ({}).
+आपके पास अपने Olo के लिए सबसे नया Datebook है ({})।
+
+There is no Datebook for Olo {} yet. The one you have was made for Olo {}.
+Olo {} के लिए अभी कोई Datebook नहीं है। आपका Datebook Olo {} के लिए बना है।
+
+Datebook {} is for Olo {}. Your Olo was built from source.
+Datebook {} Olo {} के लिए है। आपका Olo सोर्स कोड से बनाया गया है।
+
+Datebook couldn’t look for a new version: {}.
+Datebook नया वर्शन नहीं ढूँढ सका: {}।
+
+GitHub couldn’t be reached
+GitHub तक नहीं पहुँचा जा सका
+
+the download was damaged
+डाउनलोड ख़राब था
+
+the archive doesn’t hold what it should
+आर्काइव में वह नहीं है जो होना चाहिए
+
+the new version didn’t start on this computer
+नया वर्शन इस कंप्यूटर पर शुरू नहीं हुआ
+
+the disk is full
+डिस्क भर गई है
+
+it couldn’t write to {}
+{} में लिखा नहीं जा सका

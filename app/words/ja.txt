@@ -1313,3 +1313,69 @@ Datebook couldn’t be chosen for calendar files: {}
 
 Olo has no entry for Datebook.
 OloにDatebookの項目がありません。
+
+Install
+インストール
+
+What’s New
+新機能
+
+Try Again
+再試行
+
+Check for Updates…
+アップデートを確認…
+
+Datebook {} is available.
+Datebook {}を利用できます。
+
+Check for Updates Automatically
+アップデートを自動的に確認
+
+Asking GitHub…
+GitHubに問い合わせ中…
+
+Getting Datebook {}… {}%
+Datebook {}をダウンロード中… {}%
+
+Installing Datebook {}…
+Datebook {}をインストール中…
+
+Datebook {} is available for Olo {}.
+Olo {1}用のDatebook {0}を利用できます。
+
+Datebook {} is installed. Quit Datebook and start it again.
+Datebook {}をインストールしました。Datebookを終了して、もう一度起動してください。
+
+Datebook {} couldn’t be installed: {}. Nothing was changed.
+Datebook {}をインストールできませんでした: {}。何も変更されていません。
+
+You have the newest Datebook for your Olo ({}).
+お使いのOloで使える最新のDatebookです（{}）。
+
+There is no Datebook for Olo {} yet. The one you have was made for Olo {}.
+Olo {}用のDatebookはまだありません。お使いのものはOlo {}用です。
+
+Datebook {} is for Olo {}. Your Olo was built from source.
+Datebook {}はOlo {}用です。お使いのOloはソースからビルドされています。
+
+Datebook couldn’t look for a new version: {}.
+新しいバージョンを確認できませんでした: {}。
+
+GitHub couldn’t be reached
+GitHubに接続できませんでした
+
+the download was damaged
+ダウンロードしたファイルが壊れていました
+
+the archive doesn’t hold what it should
+アーカイブの中身が正しくありません
+
+the new version didn’t start on this computer
+新しいバージョンがこのコンピュータで起動しませんでした
+
+the disk is full
+ディスクがいっぱいです
+
+it couldn’t write to {}
+{}に書き込めませんでした

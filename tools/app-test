@@ -2666,6 +2666,189 @@ def calendar_files_are_offered():
     assert offer not in t.text() and t.settings()["ask_files"] is True
 
 
+def looks(t):
+    """How often it asked GitHub for the list. Nobody's token goes there."""
+    said = [json.loads(l) for l in (t.d.dir / "google/github/asked").read_text().splitlines()] if (t.d.dir / "google/github/asked").exists() else []
+    # (An archive comes by Olo's own download, which gives its own name.)
+    assert all(a["agent"] == ("Olo" if a["path"].endswith(".zst") else "Datebook") and not a["token"] for a in said), said
+    return sum("/releases?" in a["path"] for a in said)
+
+
+@test
+def a_new_version_is_installed():
+    """It says that there is one. A click puts it in the place of this one,
+    and the window goes on as the new program. A damaged one changes
+    nothing, and neither does one that is stopped."""
+    t = yield T("update")
+    github, prefix = t.d.dir / "google/github", t.d.dir / "prefix"
+    desk.olo(t.d.dir, "v2026.12.25")
+    own = desk.installed(prefix, "v2026.12.25-9")
+    for tag in ("v2026.12.27-1", "v2026.12.25-8", "v2026.12.25-9"):
+        desk.published(github, tag)
+    archive = desk.published(github, "v2026.12.25-10", whole=True)
+    sound = archive.read_bytes()
+    archive.write_bytes(sound[:-1] + bytes([sound[-1] ^ 1]))
+    p = t.app(own)
+    exe, was, offer = Path(f"/proc/{p.pid}/exe"), own.stat(), "Datebook 2026.12.25-10 is available."
+    left = lambda: [f.name for f in (prefix / "bin").iterdir() if f.name != "datebook"]
+    t.sees(offer)
+    t.press("Button", "Install")
+    t.sees("Datebook 2026.12.25-10 couldn’t be installed: the download was damaged. Nothing was changed.")
+    assert own.stat() == was and not left(), left()
+    archive.write_bytes(sound)
+    (github / "holds").touch()
+    t.press("Button", "Try Again")
+    t.wait("half of it", lambda: re.search(r"Getting Datebook 2026\.12\.25-10… [45]\d%", t.text()))
+    # (At once, though GitHub doesn't say another word.)
+    t.press("Button", "Stop")
+    t.sees(offer)
+    (github / "holds").unlink()
+    t.wait("nothing left of it", lambda: not left())
+    t.press("Button", "Later")
+    t.misses(offer)
+    # What is open stays open.
+    t.do("goto:2027-01-20")
+    t.do("find")
+    t.type("ferry")
+    t.sees("Call with the ferry company")
+    t.press("ListItem", "Studio move")
+    t.wait("the card", lambda: t.node("Dialog", "Studio move"))
+    t.do("check-updates")
+    t.wait("the answer", lambda: offer in t.text("Check for Updates"))
+    t.press("Button", "Install", "Check for Updates")
+    t.wait("the new file", lambda: own.stat().st_ino != was.st_ino, 60)
+    t.wait("the new program", lambda: os.readlink(exe) == str(own), 60)
+    assert p.poll() is None
+    t.sees("Call with the ferry company")
+    t.wait("the card", lambda: t.node("Dialog", "Studio move"))
+    assert offer not in t.text() and not left(), left()
+    assert looks(t) == 2, looks(t)
+    t.do("check-updates")
+    t.wait("the answer", lambda: "You have the newest Datebook for your Olo (2026.12.25-10)." in t.text("Check for Updates"))
+    t.press("Button", "OK", "Check for Updates")
+    # The same files as by hand.
+    hand = desk.installed(t.d.dir / "hand", "v2026.12.25-10").parents[1]
+    files = lambda at: {str(f.relative_to(at)): (f.stat().st_mode, f.read_bytes().replace(str(at).encode(), b"PREFIX")) for f in at.rglob("*") if f.is_file()}
+    a, b = files(prefix), files(hand)
+    assert a == b and len(a) == 4, (list(a), list(b))
+
+
+@test
+def a_command_installs_a_new_version():
+    """For an agent, and for who has a Datebook that doesn't open after an
+    upgrade of Olo. A window that is open goes on as the new one."""
+    t = yield T("update-command")
+    github = t.d.dir / "google/github"
+    desk.olo(t.d.dir, "v2026.12.25")
+    own = desk.installed(t.d.dir / "prefix", "v2026.12.25-4")
+    def says(*args, exe=own):
+        r = subprocess.run([exe, *args], env=t.env(), capture_output=True, text=True, timeout=60)
+        return json.loads(r.stdout) if r.returncode == 0 else (r.returncode, r.stdout, r.stderr)
+    page = lambda v: {"version": v, "page": f"https://github.com/florisvlasveld/olo-datebook/releases/tag/v{v}"}
+    said = {"version": "2026.12.25-4", "olo": "2026.12.25", "offered": None, "for_a_newer_olo": None}
+    assert says("--check-update") == said == says("--update")
+    desk.published(github, "v2026.12.25-5", whole=True)
+    desk.published(github, "v2026.12.27-1", whole=True)
+    said |= {"offered": page("2026.12.25-5"), "for_a_newer_olo": page("2026.12.27-1")}
+    assert says("--check-update") == said, says("--check-update")
+    t.now = clock("14:00", "20")
+    p = t.app(own)
+    t.sees("Datebook 2026.12.25-5 is available.")
+    t.do("view:month")
+    was = own.stat()
+    assert says("--update") == said | {"installed": True}
+    assert own.stat().st_ino != was.st_ino
+    t.wait("the new program", lambda: os.readlink(f"/proc/{p.pid}/exe") == str(own), 60)
+    t.misses("is available")
+    assert p.poll() is None and t.settings()["view"] == "month"
+    # Olo moves on.
+    desk.olo(t.d.dir, "v2026.12.27")
+    assert says("--update") == {"version": "2026.12.25-5", "olo": "2026.12.27", "offered": page("2026.12.27-1"), "for_a_newer_olo": None, "installed": True}
+    assert subprocess.run([own, "--version"], env=t.env(), capture_output=True, text=True).stdout == "datebook 2026.12.27-1\n"
+    # What can't be, and why.
+    code, out, why = says("--check-update", exe=desk.BIN / "datebook")
+    assert (code, out) == (1, "") and "built from its source" in why, why
+    (github / "fails").write_text("503")
+    code, out, why = says("--update")
+    assert (code, out) == (1, "") and "GitHub couldn’t be reached" in why, why
+
+
+@test
+def updates_can_be_left_alone():
+    """Once a day, and not at all for who doesn't want it. Where Datebook
+    can't be replaced, it only says where the new one is."""
+    t = yield T("update-off")
+    github, offer = t.d.dir / "google/github", "Datebook 2026.12.27-1 is available."
+    # (A copy that no install.sh put there.)
+    own = desk.unpacked(t.d.dir / "copy", "v2026.12.25-4") / "bin/datebook"
+    def menu():
+        w = t.d.window("Datebook")
+        return {e["command"]: e for e in t.d.ask(w["pid"], {"menus_in": w["surface"]})["entries"] if e.get("command") in ("check-updates", "updates")}
+    def again(exe=own):
+        t.do("close")
+        t.wait("no window", lambda: not t.d.windows())
+        t.app(exe)
+        # (It looks, or not.)
+        time.sleep(1.2)
+    def answer(said):
+        t.do("check-updates")
+        t.wait(said, lambda: said in t.text("Check for Updates"))
+        t.press("Button", "OK", "Check for Updates")
+    # Built from source: it never looks, and doesn't speak of it.
+    t.app()
+    assert menu() == {} and looks(t) == 0
+    # Olo has moved on, and there is no Datebook for it yet.
+    desk.olo(t.d.dir, "v2026.12.27")
+    desk.published(github, "v2026.12.25-5")
+    again()
+    assert menu().keys() == {"check-updates", "updates"} and looks(t) == 1
+    answer("There is no Datebook for Olo 2026.12.27 yet. The one you have was made for Olo 2026.12.25.")
+    desk.published(github, "v2026.12.27-1")
+    again()
+    assert looks(t) == 2 and offer not in t.text(), "it looked twice in an hour"
+    t.now = clock("16:00")
+    again()
+    t.sees(offer)
+    assert looks(t) == 3 and t.node("Button", "What’s New") and not t.node("Button", "Install")
+    # Later is until the next day.
+    t.press("Button", "Later")
+    t.misses(offer)
+    again()
+    assert (looks(t), offer in t.text()) == (3, False)
+    t.now = clock("17:30", "14")
+    again()
+    t.sees(offer)
+    assert looks(t) == 4
+    # Off is off, but for who asks.
+    t.do("updates")
+    t.misses(offer)
+    assert t.settings()["updates"] is False
+    t.now = clock("14:00", "16")
+    again()
+    assert looks(t) == 4 and offer not in t.text()
+    t.do("check-updates")
+    t.wait("the answer", lambda: offer in t.text("Check for Updates") and not t.node("Button", "Install", "Check for Updates"))
+    t.press("Button", "Later", "Check for Updates")
+    t.misses(offer)
+    (github / "fails").write_text("503")
+    answer("Datebook couldn’t look for a new version: GitHub couldn’t be reached.")
+    (github / "fails").unlink()
+    t.do("updates")
+    assert looks(t) == 6
+    # Beside an Olo from source, one for a newer Olo is told of once.
+    desk.olo(t.d.dir)
+    newer = "Datebook 2026.12.27-1 is available for Olo 2026.12.27."
+    desk.published(github, "v2026.12.25-4")
+    shutil.rmtree(github / "v2026.12.25-5")
+    again()
+    t.sees(newer)
+    t.press("Button", "OK")
+    t.misses(newer)
+    again()
+    assert newer not in t.text()
+    answer("Datebook 2026.12.27-1 is for Olo 2026.12.27. Your Olo was built from source.")
+
+
 @test
 def a_mail_becomes_an_event():
     """Another program knows the title, the day and the people. Nothing is
