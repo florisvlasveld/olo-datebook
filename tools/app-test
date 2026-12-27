@@ -2626,9 +2626,14 @@ def calendar_files_are_offered():
     """They open in another app. Datebook offers itself, until the person
     says yes or doesn't want to be asked."""
     t = yield T("files-offer", "--set", '{"ask_files": true}')
-    chosen = Path(t.d.own()["XDG_CONFIG_HOME"]) / "olo/default-apps.list"
-    # (They are text, so Olo's own editor has them.)
-    offer = "Calendar files open in StyledEdit."
+    own = t.d.own()
+    chosen = Path(own["XDG_CONFIG_HOME"]) / "olo/default-apps.list"
+    # (An app of the test's own, and chosen: what opens them otherwise is
+    # what this computer has. Without StyledEdit that is Datebook.)
+    (Path(own["XDG_DATA_HOME"]) / "applications/planner.desktop").write_text("[Desktop Entry]\nType=Application\nName=Planner\nExec=true %f\nMimeType=text/calendar;\n")
+    chosen.parent.mkdir(parents=True, exist_ok=True)
+    chosen.write_text("[Default Applications]\ntext/calendar=planner.desktop;\n")
+    offer = "Calendar files open in Planner."
     def again():
         t.do("close")
         t.wait("no window", lambda: not t.d.windows())
@@ -2645,7 +2650,7 @@ def calendar_files_are_offered():
     t.sees(offer)
     t.press("Button", "Don’t Ask Again")
     t.misses(offer)
-    assert t.settings()["ask_files"] is False and not chosen.exists()
+    assert t.settings()["ask_files"] is False and "planner" in chosen.read_text()
     again()
     time.sleep(1.5)
     assert offer not in t.text()

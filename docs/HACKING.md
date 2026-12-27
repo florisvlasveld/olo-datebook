@@ -234,6 +234,8 @@ What it assumes about Google, to check when the first real account is read:
 - The files that the tests open are in `tools/ics`. Everything in them is made up.
 - GitHub's computers have their clock on UTC. A test that takes the hour of this computer for
   that of an event passes in one country only. `TZ=Etc/UTC tools/build TAG --test` finds it.
+  They also have four of Olo's programs and no other: a test that needs one brings its own.
+  `PATH=/usr/bin:/bin tools/app-test` comes near to that.
 - SQLite doesn't wait for other programs when it switches a new file to WAL.
   `copy.lock` lets one at a time open the copy.
 - `tools/desk` and `tools/app-test` turn the reminder service off, except in the tests
