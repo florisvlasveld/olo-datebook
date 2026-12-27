@@ -640,7 +640,7 @@ fn follow(rule: &Rule, from: Date, to: Date) -> Option<Rule> {
 
 /// A series that moves along with one of its days: new start and end of
 /// the series, and its lines.
-fn moved(series: &Value, original: &When, to: &Value) -> Result<(Value, Vec<String>), No> {
+pub(crate) fn moved(series: &Value, original: &When, to: &Value) -> Result<(Value, Vec<String>), No> {
     let home = when_zone(series);
     let first = when(series.get("start"), home.as_ref()).ok_or(No::Gone)?;
     let (start, end) = (when(to.get("start"), home.as_ref()).ok_or(No::Gone)?, when(to.get("end"), home.as_ref()).ok_or(No::Gone)?);

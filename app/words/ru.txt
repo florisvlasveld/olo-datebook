@@ -1317,3 +1317,81 @@ This is the last one.
 
 This is the first one.
 Это первый повтор.
+
+Add Events
+Добавить события
+
+{n} files
+one: {n} файл
+few: {n} файла
+many: {n} файлов
+
+{} in “{}”.
+{} в «{}».
+
+{n} of them are in your calendar already.
+one: {n} из них уже есть в вашем календаре.
+few: {n} из них уже есть в вашем календаре.
+many: {n} из них уже есть в вашем календаре.
+
+{}, in your calendar already
+{}, уже есть в вашем календаре
+
+Nobody who is named in it is invited.
+Никто из указанных в файле людей не получит приглашения.
+
+Add {n} Events
+one: Добавить {n} событие
+few: Добавить {n} события
+many: Добавить {n} событий
+
+not invited
+без приглашения
+
+You have this at another time: {}
+Это событие у вас в другое время: {}
+
+An invitation from {}. Adding it here doesn’t answer it.
+Приглашение от {}. Если добавить его здесь, ответ не отправится.
+
+“{}” can’t be opened.
+Не удалось открыть «{}».
+
+“{}” isn’t a calendar file that Datebook can read.
+«{}» не является файлом календаря, который Datebook может прочитать.
+
+There are no events in “{}”.
+В «{}» нет событий.
+
+“{}” is an answer to an invitation. There is no event in it to add.
+«{}» является ответом на приглашение. В нём нет события, которое можно добавить.
+
+“{}” says that its event is cancelled. Nothing was changed in your calendars.
+Согласно «{}», событие отменено. В ваших календарях ничего не изменилось.
+
+There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
+Событий в «{1}»: {0}. Это слишком много, чтобы добавлять их по одному. В веб-версии Google Календаря их можно импортировать в отдельный календарь.
+
+Calendar Files
+Файлы календаря
+
+Calendar files open in {}.
+Файлы календаря открываются в приложении {}.
+
+No app opens calendar files.
+Файлы календаря не открываются ни в одном приложении.
+
+Use Datebook
+Использовать Datebook
+
+Don’t Ask Again
+Больше не спрашивать
+
+Check When Datebook Opens
+Проверять при открытии Datebook
+
+Datebook couldn’t be chosen for calendar files: {}
+Не удалось выбрать Datebook для файлов календаря: {}
+
+Olo has no entry for Datebook.
+В Olo нет записи о Datebook.

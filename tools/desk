@@ -163,7 +163,7 @@ def start(name, args):
         tickbox(data)
     config = Path(own["XDG_CONFIG_HOME"]) / "datebook"
     config.mkdir(parents=True, exist_ok=True)
-    (config / "settings.json").write_text(json.dumps({"background": False, "welcomed": not fresh} | more))
+    (config / "settings.json").write_text(json.dumps({"background": False, "ask_files": False, "welcomed": not fresh} | more))
     log = open(d.dir / "standin.log", "w")
     google = d.dir / "google"
     google.mkdir(mode=0o700)

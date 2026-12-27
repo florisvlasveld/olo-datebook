@@ -1282,3 +1282,78 @@ Dit is de laatste.
 
 This is the first one.
 Dit is de eerste.
+
+Add Events
+Afspraken toevoegen
+
+{n} files
+one: {n} bestand
+other: {n} bestanden
+
+{} in “{}”.
+{} in “{}”.
+
+{n} of them are in your calendar already.
+one: {n} daarvan staat al in uw agenda.
+other: {n} daarvan staan al in uw agenda.
+
+{}, in your calendar already
+{}, staat al in uw agenda
+
+Nobody who is named in it is invited.
+Niemand die erin genoemd wordt, wordt uitgenodigd.
+
+Add {n} Events
+one: {n} afspraak toevoegen
+other: {n} afspraken toevoegen
+
+not invited
+niet uitgenodigd
+
+You have this at another time: {}
+Staat er al op een ander moment: {}
+
+An invitation from {}. Adding it here doesn’t answer it.
+Een uitnodiging van {}. Door haar hier toe te voegen is ze nog niet beantwoord.
+
+“{}” can’t be opened.
+“{}” kan niet worden geopend.
+
+“{}” isn’t a calendar file that Datebook can read.
+“{}” is geen agendabestand dat Datebook kan lezen.
+
+There are no events in “{}”.
+Er staan geen afspraken in “{}”.
+
+“{}” is an answer to an invitation. There is no event in it to add.
+“{}” is een antwoord op een uitnodiging. Er staat geen afspraak in om toe te voegen.
+
+“{}” says that its event is cancelled. Nothing was changed in your calendars.
+Volgens “{}” gaat de afspraak niet door. Er is niets veranderd in uw agenda’s.
+
+There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
+Er staan {} afspraken in “{}”, te veel om een voor een toe te voegen. Op het web kan Google Agenda ze importeren in een eigen agenda.
+
+Calendar Files
+Agendabestanden
+
+Calendar files open in {}.
+Agendabestanden openen in {}.
+
+No app opens calendar files.
+Geen enkele app opent agendabestanden.
+
+Use Datebook
+Datebook gebruiken
+
+Don’t Ask Again
+Niet meer vragen
+
+Check When Datebook Opens
+Controleren bij openen van Datebook
+
+Datebook couldn’t be chosen for calendar files: {}
+Datebook kon niet worden gekozen voor agendabestanden: {}
+
+Olo has no entry for Datebook.
+Olo heeft geen vermelding voor Datebook.

@@ -36,6 +36,10 @@ use crate::{
 pub const HELP: &str = "Datebook for Google Calendar
 
   datebook                    opens the window
+  datebook FILE...            opens calendar files (.ics). One event is a New
+                              Event to look at, and several are a list to
+                              choose from. Nothing is added before you say
+                              so, and nobody in a file is invited
   datebook --show WHAT        opens a day (today, 2027-01-14, 14 jan) or an
                               event, by the key that --print gives
   datebook --print [DAY [DAY]]

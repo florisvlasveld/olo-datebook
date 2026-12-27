@@ -65,6 +65,10 @@ then shows your calendars and sends no change to them.
 - New Event (N) reads what you type: `Lunch with Mona thu 12:30 at De Kas
   /private alert 30 min`. It knows dates in English, Dutch, German and Spanish.
   Calendar ▸ New Event from Anywhere gives it keys that work in every program.
+- A calendar file (`.ics`) from a mail or a web page opens as a filled-in New Event, or as
+  a list when it has several, such as the matches of a season. Who is named in it is
+  never invited. Datebook offers to open such files from now on; Calendar ▸ Calendar
+  Files has the same choice.
 - Drag over empty hours for a new event. Drag an event to move it, or its edge to
   make it longer. Escape puts everything back.
 - Events at the same time lie over each other as long as you can read both
@@ -116,6 +120,7 @@ datebook --add "Dentist thu 14:30 at Kade 12"   adds an event; it invites nobody
 datebook --free 1h mona@example.com   when you both have an hour
 datebook --answer yes UID --account sam@example.com   keeps an answer you mailed; it sends none itself
 datebook --new --title "Room 12/3" --at 2027-01-18 --guest mona@example.com   opens New Event with these; it invites nobody
+datebook season.ics                 opens a calendar file
 datebook --show 2027-01-14          opens a day or an event
 datebook --sync                     talks with Google once
 ```

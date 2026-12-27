@@ -8,6 +8,7 @@ use std::{
 };
 
 use jiff::{
+    Zoned,
     civil::{Date, DateTime, Time, Weekday},
     tz::TimeZone,
 };
@@ -20,6 +21,7 @@ use serde_json::Value;
 
 use crate::{
     account::{self, Account},
+    days::Happening,
     many,
     model::{CalId, Calendar, Event, Id, Status, text},
     people::Hours,
@@ -489,6 +491,13 @@ fn series(of: Arc<Event>, days: Vec<Arc<Event>>) -> Series {
         .unzip();
     let span = span(&of, &rule, &days);
     Series { of, rule, changed, days, span }
+}
+
+/// One series by itself, between two moments: its days in their order.
+pub(crate) fn of_series(of: &Arc<Event>, days: &[Arc<Event>], from: &Zoned, to: &Zoned) -> Vec<Happening> {
+    let s = series(of.clone(), days.to_vec());
+    let all = event::occurrences(&s.rule, &s.changed, from, to, from.time_zone());
+    all.into_iter().map(|o| Happening { event: o.changed.map_or(&s.of, |i| &s.days[i]).clone(), also: Vec::new(), start: o.start, end: o.end, all_day: o.all_day, colours: Vec::new() }).collect()
 }
 
 /// About when a series begins and ends, with the days that went elsewhere.

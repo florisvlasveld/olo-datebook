@@ -1285,3 +1285,78 @@ This is the last one.
 
 This is the first one.
 यह पहला है।
+
+Add Events
+इवेंट जोड़ें
+
+{n} files
+one: {n} फ़ाइल
+other: {n} फ़ाइलें
+
+{} in “{}”.
+“{1}” में {0}।
+
+{n} of them are in your calendar already.
+one: इनमें से {n} पहले से आपके कैलेंडर में है।
+other: इनमें से {n} पहले से आपके कैलेंडर में हैं।
+
+{}, in your calendar already
+{}, पहले से आपके कैलेंडर में
+
+Nobody who is named in it is invited.
+इसमें जिनके नाम हैं, उनमें से किसी को निमंत्रण नहीं भेजा जाता।
+
+Add {n} Events
+one: {n} इवेंट जोड़ें
+other: {n} इवेंट जोड़ें
+
+not invited
+निमंत्रण नहीं भेजा जाता
+
+You have this at another time: {}
+यह इवेंट आपके पास किसी और समय पर है: {}
+
+An invitation from {}. Adding it here doesn’t answer it.
+{} का निमंत्रण। इसे यहाँ जोड़ने से जवाब नहीं जाता।
+
+“{}” can’t be opened.
+“{}” को नहीं खोला जा सकता।
+
+“{}” isn’t a calendar file that Datebook can read.
+“{}” ऐसी कैलेंडर फ़ाइल नहीं है जिसे Datebook पढ़ सके।
+
+There are no events in “{}”.
+“{}” में कोई इवेंट नहीं है।
+
+“{}” is an answer to an invitation. There is no event in it to add.
+“{}” किसी निमंत्रण का जवाब है। इसमें जोड़ने के लिए कोई इवेंट नहीं है।
+
+“{}” says that its event is cancelled. Nothing was changed in your calendars.
+“{}” के अनुसार इसका इवेंट रद्द हो गया है। आपके कैलेंडर में कुछ नहीं बदला गया।
+
+There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
+“{1}” में {0} इवेंट हैं, जो एक-एक करके जोड़ने के लिए बहुत ज़्यादा हैं। वेब पर Google Calendar इन्हें एक अलग कैलेंडर में आयात कर सकता है।
+
+Calendar Files
+कैलेंडर फ़ाइलें
+
+Calendar files open in {}.
+कैलेंडर फ़ाइलें {} में खुलती हैं।
+
+No app opens calendar files.
+कोई ऐप कैलेंडर फ़ाइलें नहीं खोलता।
+
+Use Datebook
+Datebook इस्तेमाल करें
+
+Don’t Ask Again
+दोबारा न पूछें
+
+Check When Datebook Opens
+Datebook खुलने पर जाँचें
+
+Datebook couldn’t be chosen for calendar files: {}
+कैलेंडर फ़ाइलों के लिए Datebook नहीं चुना जा सका: {}
+
+Olo has no entry for Datebook.
+Olo में Datebook की कोई एंट्री नहीं है।

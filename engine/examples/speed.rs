@@ -12,7 +12,7 @@ use datebook_core::{
     account::Account,
     clock::now,
     days::{Pick, between, midnight, unanswered},
-    find,
+    files, find,
     store::{Page, Store},
 };
 use jiff::ToSpan as _;
@@ -108,6 +108,12 @@ fn main() {
         let n = find::find(&book, words, &z, 200).to_come.len();
         println!("  a search for “{words}”: {n} to come, {} ms", t.elapsed().as_millis());
     }
+    // A calendar file is opened: is any of this here already?
+    let file: String = [77, 40_077, 80_000].iter().map(|n| format!("BEGIN:VEVENT\nUID:made{n}@google.com\nDTSTART:20270119T090000Z\nEND:VEVENT\n")).collect();
+    let events = files::read(&[format!("BEGIN:VCALENDAR\nVERSION:2.0\n{file}END:VCALENDAR")], z.time_zone()).expect("a file with events");
+    let t = Instant::now();
+    let n = files::known(&store, &account(), &events, &z).expect("it can be read").iter().flatten().count();
+    println!("  {n} of the {} events in a file found: {} ms", events.len(), t.elapsed().as_millis());
     // One change, while a window holds the same copy.
     let window = book.clone();
     let mut e = event(5, &z);

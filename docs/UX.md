@@ -238,6 +238,26 @@ Return only closes that field. With guests the button says Invite 2 People, and 
 Without Mail stands beside it. The calendar is the one you used last for that account's set,
 and the row shows it before you add.
 
+### From a calendar file
+
+A file (`.ics`) from a mail or a web page opens in Datebook, by a double click or with
+`datebook FILE`.
+
+- **One event** opens as New Event, filled in, with the calendar to choose. Nothing is
+  anywhere before Add Event. What is typed behind its title, such as another time, counts
+  as always.
+- **Who the file names** stands behind Guests with “not invited”. Nobody gets mail. For an
+  invitation it says that adding it doesn’t answer it.
+- **An event that is there already** opens itself, with its card. When it is there at
+  another time, New Event says so, with a link to it.
+- **Several events**, such as the matches of a season, stand in a list with a tick each and
+  one calendar for all. Those that are there already are grey, without a tick. Up, down and
+  Space work, and ⌘A ticks all or none. They go in as one step, so one Undo takes them back.
+- **A file with nothing to add** says why: it can’t be read, it is empty, it is an answer to
+  an invitation, or its event is cancelled. Over 500 events Datebook sends you to Google’s
+  own import.
+- With Read-only on, both windows show what is in the file and add nothing.
+
 ## 5. The first start
 
 ![Your Google accounts](pictures/welcome.png)
@@ -369,10 +389,16 @@ One line at the foot of the window, 30 high, only while it applies.
 | Changed elsewhere meanwhile | “Design review was also changed elsewhere.” with Show |
 | Refused | “Google refused 1 change.” with Show |
 | Read-only | “Read-only. Changes are off.” with Turn Off… |
+| Another app opens calendar files | “Calendar files open in StyledEdit.” with Use Datebook, Not Now and Don’t Ask Again |
 
 A refused change stays with its event, with Google's reason and Retry or Discard
 Change. A conflict shows both versions and asks which to keep. The other accounts
 keep working when one fails.
+
+The last line is an offer, so it comes after all others, and only in a window with room for
+its buttons. Not Now is until Datebook opens again. Calendar ▸ Calendar Files has the same
+choice, and Check When Datebook Opens turns the question off and on. It is about files
+alone: the clock's menu and Deskbar go on opening Olo's own Calendar.
 
 ## 9. Undo
 
@@ -390,7 +416,7 @@ the answer it had, and tells them that too.
 
 - **Calendar**: About, Keyboard Shortcuts…, Single Keys…, New Event… ⌘N, New Status ▸, New
   From Template ▸, New Calendar…, Copy Booking Link, Sync Now ⌘R, Accounts…, Reminders,
-  Invitations, New Event from Anywhere ▸, Read-only, Close ⌘W, Quit ⌘Q
+  Invitations, New Event from Anywhere ▸, Calendar Files ▸, Read-only, Close ⌘W, Quit ⌘Q
 - **Edit**: Undo ⌘Z, Redo ⇧⌘Z, Copy ⌘C, Duplicate ⌘D, Delete… ⌘⌫, Find… ⌘F
 - **Event**: Open ⌘O, Join ⌘J, Find a Time…, Reply ▸, Move to Calendar ▸, Colour ▸, Show as
   Busy In ▸, Save as Template…, Copy Link, Copy as Text, Open in Google Calendar. A repeating

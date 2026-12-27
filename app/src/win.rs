@@ -38,6 +38,7 @@ use crate::{
     hub::{Ear, Told, hub},
     keys, month,
     motion::{self, Here},
+    opens::{self, Where},
     others, plan, quick, say, side,
     sizes::{self, Sizes, Spacing, sized},
     strip, tasks, view, week, year,
@@ -119,6 +120,8 @@ pub struct Settings {
     pub booking: Vec<(String, String)>,
     /// What changes moves to its place.
     pub animations: bool,
+    /// Whether calendar files open here is looked at when a window opens.
+    pub ask_files: bool,
 }
 
 impl Default for Settings {
@@ -147,6 +150,7 @@ impl Default for Settings {
             declines: BTreeMap::new(),
             booking: Vec::new(),
             animations: true,
+            ask_files: true,
         }
     }
 }
@@ -220,6 +224,8 @@ pub enum Msg {
     /// The clock, the language or the look changed.
     Tick,
     Service(bool),
+    /// Where calendar files open, and why that couldn't be changed.
+    Files(Where, Option<String>),
     /// Whether Tickbox was opened, for the task of this key.
     Opened(bool, String),
     /// A step is in the queue, or couldn't be.
@@ -335,6 +341,10 @@ pub struct Main {
     active: bool,
     /// The service that rings reminders. None until it was looked for.
     pub service: Option<bool>,
+    /// Where calendar files open.
+    pub files: Where,
+    /// Not Now was said about that.
+    pub not_now: bool,
     _ear: Ear,
     /// The event to open once the copy is read.
     starting: Option<String>,
@@ -386,6 +396,7 @@ pub struct Saved {
     /// The invitations stood in the place of the agenda.
     asks: bool,
     over: bool,
+    not_now: bool,
     kept: Option<Kept>,
 }
 
@@ -468,6 +479,8 @@ impl Main {
             alarm: Alarm::default(),
             active: false,
             service: None,
+            files: Where::default(),
+            not_now: saved.not_now,
             _ear: ear,
             starting: saved.on.filter(|_| saved.card),
             acts: acts::State::default(),
@@ -490,6 +503,9 @@ impl Main {
         }
         v.rework(cx);
         v.look_for_service(cx);
+        if v.settings.ask_files {
+            v.look_for_files(false, cx);
+        }
         hub().tasks(v.settings.tasks);
         v
     }
@@ -1348,6 +1364,15 @@ impl Main {
         });
     }
 
+    /// Looks where calendar files open. `ours`: in Datebook, from now on.
+    fn look_for_files(&mut self, ours: bool, cx: &mut Cx<Self>) {
+        let to = cx.messenger();
+        std::thread::spawn(move || {
+            let trouble = if ours { opens::choose().err() } else { None };
+            to.send(Msg::Files(opens::look(), trouble));
+        });
+    }
+
     // Keys and commands.
 
     fn escape(&mut self, cx: &mut Cx<Self>) -> bool {
@@ -1531,6 +1556,8 @@ impl Main {
         let app = add(app, "Reminders", "reminders").checked(s.reminders);
         let app = add(app, "Invitations", "invitations").checked(s.invitations);
         let app = app.submenu(self.keys_menu());
+        let files = add(Menu::new(w("Calendar Files")), "Use Datebook", "calendar-files").checked(self.files == Where::Here).enabled(self.files != Where::Here).separator();
+        let app = app.submenu(add(files, "Check When Datebook Opens", "ask-files").checked(s.ask_files));
         let app = add(app, "Read-only", "read-only").checked(self.read_only()).enabled(self.loaded).separator();
         let app = add(app, "Close", "close").key("w").item(w("Quit"), "quit").english("Quit").key("q");
 
@@ -1669,7 +1696,7 @@ impl Main {
     fn act(&mut self, command: &str, cx: &mut Cx<Self>) -> bool {
         let (name, rest) = command.split_once(':').unwrap_or((command, ""));
         let rest = rest.to_owned();
-        if !matches!(name, "about" | "letters" | "sync" | "accounts" | "turn-on" | "integrations" | "welcomed" | "close" | "quit" | "reminders" | "invitations" | "new-key" | "read-only" | "show" | "check") && (self.welcomes() || !self.loaded) {
+        if !matches!(name, "about" | "letters" | "sync" | "accounts" | "turn-on" | "integrations" | "welcomed" | "close" | "quit" | "reminders" | "invitations" | "new-key" | "read-only" | "show" | "check" | "calendar-files" | "calendar-files-later" | "ask-files") && (self.welcomes() || !self.loaded) {
             return false;
         }
         if let Some(did) = plan::act(self, name, &rest, cx) {
@@ -1838,6 +1865,16 @@ impl Main {
             "invitations" => {
                 self.settings.invitations = !self.settings.invitations;
                 self.save();
+            }
+            "calendar-files" => self.look_for_files(true, cx),
+            "calendar-files-later" => self.not_now = true,
+            "ask-files" => {
+                self.not_now = false;
+                self.settings.ask_files = rest != "no" && !self.settings.ask_files;
+                self.save();
+                if self.settings.ask_files {
+                    self.look_for_files(false, cx);
+                }
             }
             "animations" => {
                 self.settings.animations = !self.settings.animations;
@@ -2197,8 +2234,8 @@ pub fn needs() -> Date {
 /// The window of the version this one replaced.
 pub fn restore(state: &str) -> Option<WindowHandle<Main>> {
     let windows: Vec<String> = serde_json::from_str(state).ok()?;
-    // (New Event has a state of its own.)
-    let is_main = |w: &&String| serde_json::from_str::<serde_json::Value>(w).is_ok_and(|v| v.get("quick").is_none());
+    // (New Event has a state of its own, and so has a file's list.)
+    let is_main = |w: &&String| serde_json::from_str::<serde_json::Value>(w).is_ok_and(|v| v.get("quick").is_none() && v.get("files").is_none());
     windows.iter().filter(is_main).find_map(|w| serde_json::from_str(w).ok()).map(main)
 }
 
@@ -2262,6 +2299,13 @@ impl View for Main {
             }
             Msg::Tick => self.tick(cx),
             Msg::Service(on) => self.service = Some(on),
+            Msg::Files(opens, trouble) => {
+                self.files = opens;
+                if let Some(why) = trouble {
+                    let said = say!("Datebook couldn’t be chosen for calendar files: {}", why);
+                    olo_kit::widgets::open_alert(cx, &w("Calendar Files"), "stop", &said, &[&w("OK")], |_, _| {});
+                }
+            }
             Msg::Opened(did, key) => tasks::opened(self, did, &key, cx),
         }
         cx.invalidate();
@@ -2298,6 +2342,10 @@ impl View for Main {
             if self.welcomes() && self.book.accounts.iter().any(|a| a.state.why.is_some()) {
                 hub().sync_now();
             }
+            // (Chosen elsewhere meanwhile, the offer goes.)
+            if matches!(self.files, Where::Elsewhere(_)) && self.settings.ask_files && !self.not_now {
+                self.look_for_files(false, cx);
+            }
             self.tick(cx);
         }
     }
@@ -2322,6 +2370,7 @@ impl View for Main {
             asks: self.found.as_ref().is_some_and(|f| f.asks),
             find: self.found.as_ref().is_some_and(|f| !f.asks).then(|| self.search.read(cx).text(cx).to_owned()),
             over: self.over,
+            not_now: self.not_now,
             kept: self.card.as_ref().filter(|c| c.unsaved() || c.fresh.is_some() || c.edit.is_some() || !c.note.is_empty() || self.plan.is_some()).map(|c| Kept {
                 parts: c.parts.clone(),
                 fresh: c.fresh.clone().filter(|f| !f.sent),

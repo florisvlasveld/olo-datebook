@@ -45,7 +45,7 @@ fn standing(v: &Main, a: &Shown) -> (String, bool) {
 
 fn row(v: &Main, a: &Shown, first: bool, cx: &mut Cx<Main>) -> Element {
     let (said, bad) = standing(v, a);
-    let act = wrong(a).and_then(|f| f.1);
+    let act = wrong(a).and_then(|f| f.1.into_iter().next());
     let ready = !bad && a.state.synced.is_some();
     let (name, address) = (a.name.clone(), a.account.address.clone());
     let key = style::key((&name, &address, &said, bad, ready, act.is_some()));

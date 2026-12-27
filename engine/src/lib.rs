@@ -10,6 +10,7 @@ pub mod change;
 pub mod clock;
 pub mod colleagues;
 pub mod days;
+pub mod files;
 pub mod find;
 pub mod invited;
 pub mod layout;

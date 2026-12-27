@@ -1279,3 +1279,78 @@ Este es el último.
 
 This is the first one.
 Este es el primero.
+
+Add Events
+Añadir eventos
+
+{n} files
+one: {n} archivo
+other: {n} archivos
+
+{} in “{}”.
+{} en «{}».
+
+{n} of them are in your calendar already.
+one: {n} de ellos ya está en tu calendario.
+other: {n} de ellos ya están en tu calendario.
+
+{}, in your calendar already
+{}, ya está en tu calendario
+
+Nobody who is named in it is invited.
+No se invita a nadie de los que aparecen en él.
+
+Add {n} Events
+one: Añadir {n} evento
+other: Añadir {n} eventos
+
+not invited
+sin invitar
+
+You have this at another time: {}
+Ya lo tienes a otra hora: {}
+
+An invitation from {}. Adding it here doesn’t answer it.
+Una invitación de {}. Añadirla aquí no la responde.
+
+“{}” can’t be opened.
+No se puede abrir «{}».
+
+“{}” isn’t a calendar file that Datebook can read.
+«{}» no es un archivo de calendario que Datebook pueda leer.
+
+There are no events in “{}”.
+No hay eventos en «{}».
+
+“{}” is an answer to an invitation. There is no event in it to add.
+«{}» es una respuesta a una invitación. No contiene ningún evento que añadir.
+
+“{}” says that its event is cancelled. Nothing was changed in your calendars.
+«{}» dice que su evento se ha cancelado. No se ha cambiado nada en tus calendarios.
+
+There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
+Hay {} eventos en «{}», demasiados para añadirlos uno a uno. En la web, Google Calendar puede importarlos a un calendario propio.
+
+Calendar Files
+Archivos de calendario
+
+Calendar files open in {}.
+Los archivos de calendario se abren en {}.
+
+No app opens calendar files.
+Ninguna app abre los archivos de calendario.
+
+Use Datebook
+Usar Datebook
+
+Don’t Ask Again
+No volver a preguntar
+
+Check When Datebook Opens
+Comprobar al abrir Datebook
+
+Datebook couldn’t be chosen for calendar files: {}
+No se pudo elegir Datebook para los archivos de calendario: {}
+
+Olo has no entry for Datebook.
+Olo no tiene ninguna entrada para Datebook.

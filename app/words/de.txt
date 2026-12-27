@@ -1279,3 +1279,78 @@ Dies ist der letzte.
 
 This is the first one.
 Dies ist der erste.
+
+Add Events
+Termine hinzufügen
+
+{n} files
+one: {n} Datei
+other: {n} Dateien
+
+{} in “{}”.
+{} in „{}“.
+
+{n} of them are in your calendar already.
+one: {n} davon ist schon in Ihrem Kalender.
+other: {n} davon sind schon in Ihrem Kalender.
+
+{}, in your calendar already
+{}, schon in Ihrem Kalender
+
+Nobody who is named in it is invited.
+Niemand, der darin genannt ist, wird eingeladen.
+
+Add {n} Events
+one: {n} Termin hinzufügen
+other: {n} Termine hinzufügen
+
+not invited
+nicht eingeladen
+
+You have this at another time: {}
+Schon zu einer anderen Zeit: {}
+
+An invitation from {}. Adding it here doesn’t answer it.
+Eine Einladung von {}. Wenn Sie sie hier hinzufügen, ist sie noch nicht beantwortet.
+
+“{}” can’t be opened.
+„{}“ kann nicht geöffnet werden.
+
+“{}” isn’t a calendar file that Datebook can read.
+„{}“ ist keine Kalenderdatei, die Datebook lesen kann.
+
+There are no events in “{}”.
+In „{}“ sind keine Termine.
+
+“{}” is an answer to an invitation. There is no event in it to add.
+„{}“ ist eine Antwort auf eine Einladung. Darin ist kein Termin zum Hinzufügen.
+
+“{}” says that its event is cancelled. Nothing was changed in your calendars.
+Laut „{}“ ist der Termin abgesagt. In Ihren Kalendern wurde nichts geändert.
+
+There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
+Es sind {} Termine in „{}“, zu viele, um sie einzeln hinzuzufügen. Im Web kann Google Kalender sie in einen eigenen Kalender importieren.
+
+Calendar Files
+Kalenderdateien
+
+Calendar files open in {}.
+Kalenderdateien öffnen sich in {}.
+
+No app opens calendar files.
+Keine App öffnet Kalenderdateien.
+
+Use Datebook
+Datebook verwenden
+
+Don’t Ask Again
+Nicht mehr fragen
+
+Check When Datebook Opens
+Beim Öffnen von Datebook prüfen
+
+Datebook couldn’t be chosen for calendar files: {}
+Datebook konnte nicht für Kalenderdateien gewählt werden: {}
+
+Olo has no entry for Datebook.
+Olo hat keinen Eintrag für Datebook.

@@ -1285,3 +1285,78 @@ Questo è l’ultimo.
 
 This is the first one.
 Questo è il primo.
+
+Add Events
+Aggiungi eventi
+
+{n} files
+one: {n} file
+other: {n} file
+
+{} in “{}”.
+{} in «{}».
+
+{n} of them are in your calendar already.
+one: {n} di questi è già nel tuo calendario.
+other: {n} di questi sono già nel tuo calendario.
+
+{}, in your calendar already
+{}, già nel tuo calendario
+
+Nobody who is named in it is invited.
+Nessuna delle persone indicate viene invitata.
+
+Add {n} Events
+one: Aggiungi {n} evento
+other: Aggiungi {n} eventi
+
+not invited
+senza invito
+
+You have this at another time: {}
+Già presente a un altro orario: {}
+
+An invitation from {}. Adding it here doesn’t answer it.
+Un invito di {}. Aggiungerlo qui non equivale a rispondere.
+
+“{}” can’t be opened.
+Impossibile aprire «{}».
+
+“{}” isn’t a calendar file that Datebook can read.
+«{}» non è un file di calendario che Datebook può leggere.
+
+There are no events in “{}”.
+Non ci sono eventi in «{}».
+
+“{}” is an answer to an invitation. There is no event in it to add.
+«{}» è una risposta a un invito. Non contiene eventi da aggiungere.
+
+“{}” says that its event is cancelled. Nothing was changed in your calendars.
+Secondo «{}» l’evento è annullato. Nei tuoi calendari non è cambiato nulla.
+
+There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
+Ci sono {} eventi in «{}», troppi per aggiungerli uno a uno. Sul Web, Google Calendar può importarli in un calendario a parte.
+
+Calendar Files
+File di calendario
+
+Calendar files open in {}.
+I file di calendario si aprono in {}.
+
+No app opens calendar files.
+Nessuna app apre i file di calendario.
+
+Use Datebook
+Usa Datebook
+
+Don’t Ask Again
+Non chiedere più
+
+Check When Datebook Opens
+Controlla all’apertura di Datebook
+
+Datebook couldn’t be chosen for calendar files: {}
+Impossibile scegliere Datebook per i file di calendario: {}
+
+Olo has no entry for Datebook.
+Olo non ha una voce per Datebook.

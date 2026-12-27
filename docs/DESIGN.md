@@ -290,6 +290,26 @@ Two events are the same when they share `iCalUID` and start, in different calend
 They are drawn once. The card names both calendars, and an edit goes to the one where
 the person may change it. A reply goes from the account that was invited.
 
+## 9a. Calendar files
+
+`engine/src/files.rs` reads iCalendar files, and `app/src/files.rs` has their windows. Reading
+and looking for what is there happen on a thread, and the window comes when both are done.
+
+- Google's own import isn't used: it keeps the host and the guests of the file, and the
+  event would be somebody else's. Datebook makes a new event of the person's own, without
+  guests, through the queue like every other change.
+- The event keeps the `UID` of the file in a private property, `datebookUid`. With that, or
+  with Google's `iCalUID`, the same event is found again. The same start means it is there;
+  another start means that one of the two moved.
+- A series goes in with its rule, its days off and its days that are otherwise. Times keep
+  the time zone of the file. One that Olo doesn't know is worked out from the file's own
+  rules.
+- A file is at most 16 MB and 500 events. An answer (`METHOD:REPLY`) and a cancelled event
+  add nothing and change nothing.
+- Which app opens them is Olo's choice (`olo_xdg::open`, in `olo/default-apps.list`), as
+  Open With in Tracker makes it. `app/src/opens.rs` looks on a thread, when a window opens
+  and when it comes to the front while the offer shows. The service never looks.
+
 ## 10. Reading what people type
 
 It runs as you type, on the window's own thread, because it looks at one line and
@@ -304,6 +324,7 @@ title.
 | --- | --- |
 | `datebook --print [today, week, DATE, SET]` | Events as JSON |
 | `datebook --add "Lunch with Mona thu 12:30 /private"` | Adds an event without inviting anyone. Without a time it does nothing |
+| `datebook FILE…` | Opens calendar files, as a path or a `file:` address (section 9a). A file that isn't there ends it with 1 |
 | `datebook --new [TEXT]` | Opens New Event alone |
 | `datebook --new --title TITLE [--at START] [--account ADDRESS] [--guest PERSON]…` | The same for another program, such as a mail program that knows the subject, the day and the people. Nothing in the title is read, so “Room 12/3” isn't a date; what the person types behind it is. ADDRESS is the account that got the mail: the event goes in the calendar used last in that account, or its main one, so that guests aren't asked from another address (asked on 2026-12-26). An account that Datebook doesn't have is passed over. PERSON is `Eva Bos <eva@example.com>` or an address, is only offered (“Invite Eva Bos and Mona Visser”), and is never one of the person's own addresses. When New Event is open already and nothing was done in it, it turns to the new one; otherwise it stays as it is and comes to the front |
 | `datebook --answer yes UID [--account ADDRESS] [--note TEXT] [--at START]` | For a mail program that mailed the answer to an invitation: the person's own calendar says it too, and Google mails nobody. It looks in the copy first and asks Google once when the event isn't there. It ends with 3 when it isn't there either, so that the other program can try again later |
@@ -353,6 +374,7 @@ real keyring and a real token can't reach a test. `HACKING.md` says how to use i
 | A reminder is missed or comes twice | Move the clock, sleep, restart |
 | An event an hour off | Summer time, other time zones, a series across the change |
 | An invitation is declined without being asked | Make focus time and an absence, then read what Google was told |
+| A file invites somebody, or comes twice | Add a file with guests, read the list of mail, and open it again |
 | A private event shows at work | Make a block, then read everything the other calendar got |
 | One account stops another | One of two always fails |
 

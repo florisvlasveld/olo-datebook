@@ -323,6 +323,13 @@ pub fn when(h: &Happening, today: Date) -> String {
     say!("{}, {} to {}, {}", date_long(first, today), a, date_within(h.end.date(), today), b)
 }
 
+/// “Wed 13 Jan, 14:00” in a list, and “Wed 13 Jan” for whole days.
+pub fn when_short(h: &Happening, today: Date) -> String {
+    let d = h.first_day();
+    let day = clock::with_weekday(d.weekday().to_monday_zero_offset() as u8, &written(d, true, d.year() != today.year()), true);
+    if h.all_day { day } else { say!("{}, {}", day, time(h.start.time())) }
+}
+
 /// What an event is at the same time as. None: nothing.
 pub fn overlaps(all: &[crate::win::Item]) -> Option<String> {
     let first = all.first()?;

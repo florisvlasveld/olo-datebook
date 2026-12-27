@@ -1241,3 +1241,75 @@ This is the last one.
 
 This is the first one.
 これが最初です。
+
+Add Events
+予定を追加
+
+{n} files
+other: {n}個のファイル
+
+{} in “{}”.
+「{1}」に{0}。
+
+{n} of them are in your calendar already.
+other: そのうち{n}件はすでにカレンダーにあります。
+
+{}, in your calendar already
+{}、すでにカレンダーにあります
+
+Nobody who is named in it is invited.
+ファイルに名前がある人は招待されません。
+
+Add {n} Events
+other: {n}件の予定を追加
+
+not invited
+招待されません
+
+You have this at another time: {}
+この予定は別の日時にあります: {}
+
+An invitation from {}. Adding it here doesn’t answer it.
+{}からの招待です。ここで追加しても返答にはなりません。
+
+“{}” can’t be opened.
+「{}」を開けません。
+
+“{}” isn’t a calendar file that Datebook can read.
+「{}」はDatebookで読めるカレンダーファイルではありません。
+
+There are no events in “{}”.
+「{}」に予定はありません。
+
+“{}” is an answer to an invitation. There is no event in it to add.
+「{}」は招待への返答です。追加できる予定は入っていません。
+
+“{}” says that its event is cancelled. Nothing was changed in your calendars.
+「{}」によると、この予定はキャンセルされています。カレンダーは何も変更されていません。
+
+There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
+「{1}」には{0}件の予定があり、1件ずつ追加するには多すぎます。ウェブのGoogle カレンダーなら、専用のカレンダーに読み込めます。
+
+Calendar Files
+カレンダーファイル
+
+Calendar files open in {}.
+カレンダーファイルは{}で開きます。
+
+No app opens calendar files.
+カレンダーファイルを開くアプリがありません。
+
+Use Datebook
+Datebookを使う
+
+Don’t Ask Again
+今後は確認しない
+
+Check When Datebook Opens
+Datebookを開くときに確認
+
+Datebook couldn’t be chosen for calendar files: {}
+カレンダーファイルにDatebookを選べませんでした: {}
+
+Olo has no entry for Datebook.
+OloにDatebookの項目がありません。

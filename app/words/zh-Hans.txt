@@ -1241,3 +1241,75 @@ This is the last one.
 
 This is the first one.
 这是第一次。
+
+Add Events
+添加日程
+
+{n} files
+other: {n} 个文件
+
+{} in “{}”.
+“{1}”中有 {0}。
+
+{n} of them are in your calendar already.
+other: 其中 {n} 个已在您的日历中。
+
+{}, in your calendar already
+{}，已在您的日历中
+
+Nobody who is named in it is invited.
+其中提到的人都不会收到邀请。
+
+Add {n} Events
+other: 添加 {n} 个日程
+
+not invited
+不会邀请
+
+You have this at another time: {}
+您已有此日程，但时间不同：{}
+
+An invitation from {}. Adding it here doesn’t answer it.
+来自 {} 的邀请。在此添加并不会回复邀请。
+
+“{}” can’t be opened.
+无法打开“{}”。
+
+“{}” isn’t a calendar file that Datebook can read.
+“{}”不是 Datebook 能读取的日历文件。
+
+There are no events in “{}”.
+“{}”中没有日程。
+
+“{}” is an answer to an invitation. There is no event in it to add.
+“{}”是对邀请的回复，其中没有可添加的日程。
+
+“{}” says that its event is cancelled. Nothing was changed in your calendars.
+“{}”表示其日程已取消。您的日历没有任何更改。
+
+There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
+“{1}”中有 {0} 个日程，数量太多，无法逐个添加。您可以在网页版 Google 日历中将其导入单独的日历。
+
+Calendar Files
+日历文件
+
+Calendar files open in {}.
+日历文件用“{}”打开。
+
+No app opens calendar files.
+没有应用打开日历文件。
+
+Use Datebook
+使用 Datebook
+
+Don’t Ask Again
+不再询问
+
+Check When Datebook Opens
+打开 Datebook 时检查
+
+Datebook couldn’t be chosen for calendar files: {}
+无法为日历文件选择 Datebook：{}
+
+Olo has no entry for Datebook.
+Olo 中没有 Datebook 的条目。

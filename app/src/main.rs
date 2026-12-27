@@ -8,12 +8,14 @@ mod cli;
 mod drag;
 mod draw;
 mod fields;
+mod files;
 mod forms;
 mod hub;
 mod keys;
 mod marks;
 mod month;
 mod motion;
+mod opens;
 mod others;
 mod plan;
 mod quick;
@@ -64,7 +66,8 @@ fn new(args: &[String]) -> Option<quick::Saved> {
 
 fn main() -> ExitCode {
     olo_crash::install();
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // (A file can have any name.)
+    let mut args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     let service = args.first().is_some_and(|a| a == "--service");
     // (A one-job command says what went wrong itself.)
     let quiet = if service || args.is_empty() { "info" } else { "error" };
@@ -103,6 +106,15 @@ fn main() -> ExitCode {
             _ => {}
         },
         None => {}
+        Some(_) if files::named(&args).is_some() => {
+            let all = files::named(&args).unwrap_or_default();
+            if let Some(p) = all.iter().find(|p| !p.exists()) {
+                eprintln!("datebook: there is no file {}", p.display());
+                return ExitCode::FAILURE;
+            }
+            // (The program that is open has a folder of its own.)
+            args = all.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        }
         Some(_) => {
             eprint!("{}", cli::HELP);
             return ExitCode::FAILURE;
@@ -124,12 +136,15 @@ fn main() -> ExitCode {
         hub::hub().begun();
         if let Some(state) = olo_kit::restored_state() {
             let mut was = win::restore(&state);
-            if !quick::restore(&state, main(&was)) && was.is_none() {
+            let others = [quick::restore(&state, main(&was)), files::restore(&state, main(&was))];
+            if !others.contains(&true) && was.is_none() {
                 was = Some(open());
             }
             *window.borrow_mut() = was;
         } else if let Some(saved) = new(&args) {
             quick::window(saved, None, false);
+        } else if let Some(paths) = files::named(&args) {
+            files::open(paths);
         } else {
             let w = open();
             if let Some(c) = command(&args) {
@@ -145,8 +160,36 @@ fn main() -> ExitCode {
         });
         instance::listen(APP_ID, olo_kit::proxy());
         olo_kit::message_handler(app, move |message, _| {
-            let Ok(launch) = message.downcast::<Launch>() else { return };
             let mut window = window.borrow_mut();
+            let launch = match message.downcast::<Launch>() {
+                Ok(l) => l,
+                Err(other) => {
+                    let Ok(files) = other.downcast::<files::Ready>() else { return };
+                    // (Before the first page was seen no calendar is known.)
+                    let show = |window: &mut Option<WindowHandle<Main>>| {
+                        if !olo_kit::raise(window.as_ref()) {
+                            *window = Some(open());
+                        }
+                    };
+                    match files.next() {
+                        _ if !win::Settings::shared().welcomed => show(&mut window),
+                        files::Next::Show(key) => {
+                            show(&mut window);
+                            if let Some(w) = &*window {
+                                w.messenger().send(Msg::Command(format!("show:{key}")));
+                            }
+                        }
+                        files::Next::New(saved) => quick::asked(*saved, main(&window)),
+                        files::Next::Choose(saved) => files::window(*saved, main(&window)),
+                        files::Next::Say(why) => files::say(&why),
+                    }
+                    return;
+                }
+            };
+            if let Some(paths) = files::named(&launch.args) {
+                files::open(paths);
+                return;
+            }
             if let Some(saved) = new(&launch.args) {
                 quick::asked(saved, main(&window));
                 return;

@@ -48,7 +48,7 @@ The two variables keep the build tree small.
 | --- | --- |
 | `tools/build TAG --test --clippy` | The engine against the stand-in Google, and the app's own rules |
 | `tools/app-test [--jobs N] [NAME...]` | The whole program on headless desktops, each test on its own |
-| `tools/ui-lint --review --screen 2560x1600 --scales 1,1.25,1.5,1.75,2` | The layout of 44 windows, light and dark |
+| `tools/ui-lint --review --screen 2560x1600 --scales 1,1.25,1.5,1.75,2` | The layout of 57 windows, light and dark |
 | `tools/ui-lint --tiles --screen 2560x1600 --scales 2` | The same in every tiling layout |
 | `tools/pictures [FOLDER]` | Takes the pictures in `docs/pictures` |
 | `tools/desk start NAME`, `app`, `do`, `tree`, `shot`, `tell`, `stop` | A desktop to try something by hand |
@@ -228,6 +228,10 @@ What it assumes about Google, to check when the first real account is read:
   as Control, so a key of our own with Control takes the menu's away. Up to `-4`, ⌘1 to ⌘3
   changed the set, and ⌘← and ⌘→ did nothing. `the-keys-in-the-menus-arrive` presses them
   through Olo: `desk do` invokes a command and proves nothing about its keys.
+- `tools/desk`, `tools/app-test` and `tools/ui-lint` turn the offer to open calendar files
+  off (`ask_files`), or it would stand at the foot of every picture. Olo offers only an app
+  whose desktop entry it finds, so a build that isn't installed never offers itself.
+- The files that the tests open are in `tools/ics`. Everything in them is made up.
 - SQLite doesn't wait for other programs when it switches a new file to WAL.
   `copy.lock` lets one at a time open the copy.
 - `tools/desk` and `tools/app-test` turn the reminder service off, except in the tests

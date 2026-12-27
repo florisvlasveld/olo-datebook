@@ -1241,3 +1241,75 @@ This is the last one.
 
 This is the first one.
 첫 번째 일정입니다.
+
+Add Events
+일정 추가
+
+{n} files
+other: 파일 {n}개
+
+{} in “{}”.
+“{1}”에 {0}.
+
+{n} of them are in your calendar already.
+other: 그중 {n}개는 이미 캘린더에 있습니다.
+
+{}, in your calendar already
+{}, 이미 캘린더에 있음
+
+Nobody who is named in it is invited.
+파일에 이름이 있는 사람은 초대되지 않습니다.
+
+Add {n} Events
+other: 일정 {n}개 추가
+
+not invited
+초대하지 않음
+
+You have this at another time: {}
+이 일정이 다른 시간에 있습니다: {}
+
+An invitation from {}. Adding it here doesn’t answer it.
+{} 님의 초대입니다. 여기서 추가해도 응답이 되지는 않습니다.
+
+“{}” can’t be opened.
+“{}” 파일을 열 수 없습니다.
+
+“{}” isn’t a calendar file that Datebook can read.
+“{}” 파일은 Datebook이 읽을 수 있는 캘린더 파일이 아닙니다.
+
+There are no events in “{}”.
+“{}”에 일정이 없습니다.
+
+“{}” is an answer to an invitation. There is no event in it to add.
+“{}” 파일은 초대에 대한 응답입니다. 추가할 일정이 없습니다.
+
+“{}” says that its event is cancelled. Nothing was changed in your calendars.
+“{}”에 따르면 이 일정은 취소되었습니다. 캘린더에서 바뀐 것은 없습니다.
+
+There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
+“{1}”에 일정이 {0}개 있어 하나씩 추가하기에는 너무 많습니다. 웹의 Google Calendar에서 별도의 캘린더로 가져올 수 있습니다.
+
+Calendar Files
+캘린더 파일
+
+Calendar files open in {}.
+캘린더 파일이 {}에서 열립니다.
+
+No app opens calendar files.
+캘린더 파일을 여는 앱이 없습니다.
+
+Use Datebook
+Datebook 사용
+
+Don’t Ask Again
+다시 묻지 않기
+
+Check When Datebook Opens
+Datebook을 열 때 확인
+
+Datebook couldn’t be chosen for calendar files: {}
+캘린더 파일에 Datebook을 선택하지 못했습니다: {}
+
+Olo has no entry for Datebook.
+Olo에 Datebook 항목이 없습니다.

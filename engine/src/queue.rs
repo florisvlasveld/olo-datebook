@@ -3,13 +3,14 @@
 //! changes laid over it. The two are kept apart, so that no answer of
 //! Google's can undo an edit.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use rusqlite::{OptionalExtension as _, Transaction, params};
 use serde_json::{Value, json};
 
 use crate::{
     change::{Act, Change, Do, Mail, day_of, found_again, lay, lost as change_lost},
+    files,
     model::{CalId, text},
     store::{EventRow, Standing, Store, Trouble, Words, keep_calendar, keep_event},
 };
@@ -151,6 +152,19 @@ fn compose(t: &Transaction, waiting: &[Waiting], calendar: &CalId, id: &str) -> 
     Ok(now)
 }
 
+/// The days of a series that were changed by themselves.
+fn days_of(t: &Transaction, waiting: &[Waiting], calendar: &CalId, series: &str) -> Result<Vec<Value>> {
+    let mut rows = t.prepare_cached("SELECT id FROM events WHERE account=?1 AND calendar=?2 AND json->>'recurringEventId'=?3")?;
+    let ids: Vec<String> = rows.query_map(params![&*calendar.account, &*calendar.id, series], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?;
+    let new = waiting.iter().filter(|w| w.change.calendar == *calendar && w.change.series() == Some(series)).map(|w| w.change.event.clone());
+    let ids: BTreeSet<String> = ids.into_iter().chain(new).collect();
+    let mut out = Vec::new();
+    for id in ids {
+        out.extend(compose(t, waiting, calendar, &id)?.filter(|(_, s)| s.shows()).map(|(v, _)| v));
+    }
+    Ok(out)
+}
+
 /// Every event whose look may have changed after `since`.
 pub(crate) fn news(t: &Transaction, since: i64) -> Result<(Vec<EventRow>, Vec<Waiting>)> {
     let waiting = all(t)?;
@@ -180,17 +194,40 @@ impl Store {
 
     /// The days of a series that were changed by themselves.
     pub(crate) fn days_of(&self, calendar: &CalId, series: &str) -> Result<Vec<Value>> {
+        self.read(|t| days_of(t, &all(t)?, calendar, series))
+    }
+
+    /// The events with one of these UIDs, Google's or the one of the file
+    /// they came from, as the person sees them. A series comes with the
+    /// days that were changed by themselves.
+    pub(crate) fn with_uids(&self, uids: &HashSet<String>) -> Result<Vec<(CalId, Value)>> {
         self.read(|t| {
-            let mut rows = t.prepare_cached("SELECT id FROM events WHERE account=?1 AND calendar=?2 AND json->>'recurringEventId'=?3")?;
-            let ids: Vec<String> = rows.query_map(params![&*calendar.account, &*calendar.id, series], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?;
             let waiting = all(t)?;
-            let new = waiting.iter().filter(|w| w.change.calendar == *calendar && w.change.series() == Some(series)).map(|w| w.change.event.clone());
-            let ids: BTreeSet<String> = ids.into_iter().chain(new).collect();
-            let mut out = Vec::new();
-            for id in ids {
-                out.extend(compose(t, &waiting, calendar, &id)?.filter(|(_, s)| s.shows()).map(|(v, _)| v));
+            let is = |u: Option<&str>| u.is_some_and(|u| uids.contains(u));
+            let mut found: BTreeSet<(CalId, String)> = BTreeSet::new();
+            let mut rows = t.prepare_cached(&format!("SELECT account, calendar, id, json->>'iCalUID', json->>'$.extendedProperties.private.{}' FROM events", files::NAME))?;
+            let mut all = rows.query([])?;
+            while let Some(r) = all.next()? {
+                let word = |n: usize| r.get_ref(n).ok().and_then(|v| v.as_str().ok());
+                if is(word(3)) || is(word(4)) {
+                    found.insert((CalId::new(word(0).unwrap_or(""), word(1).unwrap_or("")), r.get(2)?));
+                }
             }
-            Ok(out)
+            for c in waiting.iter().map(|w| &w.change) {
+                let new = matches!(&c.what, Do::Make { event } if files::uids(event).any(|u| uids.contains(u)));
+                if new || found.contains(&(c.calendar.clone(), c.event.clone())) {
+                    found.extend(keys(c));
+                }
+            }
+            let mut out: BTreeMap<(CalId, String), Value> = BTreeMap::new();
+            for (calendar, id) in found {
+                let Some((v, _)) = compose(t, &waiting, &calendar, &id)?.filter(|(_, s)| s.shows()) else { continue };
+                if v.get("recurrence").is_some() {
+                    out.extend(days_of(t, &waiting, &calendar, &id)?.into_iter().map(|d| ((calendar.clone(), text(&d, "id").to_owned()), d)));
+                }
+                out.insert((calendar, id), v);
+            }
+            Ok(out.into_iter().map(|((c, _), v)| (c, v)).collect())
         })
     }
 

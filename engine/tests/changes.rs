@@ -3,10 +3,13 @@
 //! better of it.
 
 use datebook_core::{
-    Book, CalId, Store, busy,
+    Book, CalId, Store,
+    account::Account,
+    busy,
     change::{self, Act, Draft, Mail, No, Parts, Spot, Which},
     clock,
     days::{self, Happening, Pick, midnight},
+    files,
     invited::{self, Found, Miss},
     model::{Decline, Guard, Kind, Reply, Work, text},
     net::READ_ONLY,
@@ -1044,4 +1047,45 @@ fn a_block_knows_its_event_in_another_calendar() {
     d.put(change::copy(&d.store, &Spot { calendar: b[0].calendar.clone(), id: b[0].id.clone(), day: None }, None, &studio));
     assert_eq!(blocks(&d).len(), 1);
     assert!(d.find("Busy")[0].event.block.is_none());
+}
+
+/// A series with a day that is otherwise, as a mail program hands it over.
+/// It names people, and none of them hears of it.
+#[test]
+fn a_file_goes_to_google_as_the_persons_own() {
+    let d = Desk::synced("ordinary");
+    let of = |n: i64, h: i8| if let When::Zoned(z) = hour(n, h) { z.strftime("%Y%m%dT%H%M%S").to_string() } else { unreachable!() };
+    let zone = "TZID=Europe/Amsterdam";
+    let who = "ORGANIZER;CN=Eva Bos:mailto:eva@elsewhere.example\nATTENDEE:mailto:mona@harbour.example\nATTENDEE:mailto:sam@example.com";
+    let text = format!(
+        "BEGIN:VCALENDAR\nVERSION:2.0\nMETHOD:REQUEST\nBEGIN:VEVENT\nUID:choir@x\nSUMMARY:Choir\n{who}\nDTSTART;{zone}:{}\nDTEND;{zone}:{}\nRRULE:FREQ=WEEKLY;COUNT=5\nEND:VEVENT\nBEGIN:VEVENT\nUID:choir@x\nSUMMARY:Choir\\, in the church\n{who}\nRECURRENCE-ID;{zone}:{}\nDTSTART;{zone}:{}\nDTEND;{zone}:{}\nEND:VEVENT\nEND:VCALENDAR",
+        of(7, 18), of(7, 19), of(14, 18), of(15, 20), of(15, 22)
+    );
+    let found = files::read(&[text], clock::now().time_zone()).unwrap();
+    assert_eq!((found.len(), found[0].people.len(), found[0].from.as_deref()), (1, 3, Some("Eva Bos")));
+    let accounts = [Account { address: PRIVATE.into(), allowed: true, ticked: false }];
+    let there = || files::known(&d.store, &accounts, &found, &clock::now()).unwrap().remove(0).map(|t| t.same);
+    assert_eq!(there(), None);
+    let done = d.put(Ok(files::act([(&found[0].event, &*found[0].days)], &main_of(PRIVATE), None)));
+    let seen = |d: &Desk| (d.find("Choir").len(), d.find("Choir, in the church").iter().map(|h| h.start.clone()).collect::<Vec<_>>());
+    let When::Zoned(moved) = hour(15, 20) else { unreachable!() };
+    assert_eq!((seen(&d), there()), ((4, vec![moved.clone()]), Some(true)));
+    d.go(PRIVATE);
+    d.round(PRIVATE).unwrap();
+    assert!(d.held().is_empty(), "{:?}", d.held());
+    assert_eq!((seen(&d), there()), ((4, vec![moved]), Some(true)));
+    let series = d.server(&main_of(PRIVATE), &done.act[0].event);
+    assert!(series.get("attendees").is_none() && series["organizer"]["self"] == true, "{series}");
+    // Taken back at Google, all of it goes.
+    let back = d.store.take_back(&done).unwrap();
+    d.go(PRIVATE);
+    d.round(PRIVATE).unwrap();
+    assert!(d.held().is_empty(), "{:?}", d.held());
+    assert_eq!((seen(&d), there()), ((0, vec![]), None));
+    // And done again.
+    d.store.put(&back.act).unwrap();
+    d.go(PRIVATE);
+    d.round(PRIVATE).unwrap();
+    assert_eq!((seen(&d).0, seen(&d).1.len(), d.held()), (4, 1, vec![]));
+    assert!(d.google.mail().is_empty(), "{:?}", d.google.mail());
 }

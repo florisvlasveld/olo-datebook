@@ -5,7 +5,7 @@ use std::{ops::Range, rc::Rc, sync::Arc};
 
 use datebook_core::{
     Book, CalId,
-    change::{self, Draft, Mail, No},
+    change::{Act, Draft, Mail, No, Parts},
     days::{Happening, Pick, between},
     model::{Access, Calendar, Decline, Event, Guard, Kind, Rgb, Work},
     net::{Mode, READ_ONLY},
@@ -26,12 +26,14 @@ use olo_kit::{
 use olo_sync::Mutex;
 use olo_theme::Hue;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{
     acts::{self, Acted, TYPED},
     card::Fresh,
     cli,
     draw, fields,
+    files::{self, One},
     hub::{Ear, Told, hub},
     marks::{self, Mark, SIGN},
     say,
@@ -109,7 +111,7 @@ impl Known {
         self.people.iter().find(|p| p.address.eq_ignore_ascii_case(address)).map(|p| p.name.clone()).unwrap_or_default()
     }
 
-    fn is_mine(&self, address: &str) -> bool {
+    pub fn is_mine(&self, address: &str) -> bool {
         self.book.accounts.iter().any(|a| a.account.address.eq_ignore_ascii_case(address))
     }
 
@@ -161,7 +163,7 @@ impl Known {
         Some(d)
     }
 
-    pub fn happening(&self, calendar: &CalId, event: &serde_json::Value) -> Option<Happening> {
+    pub fn happening(&self, calendar: &CalId, event: &Value) -> Option<Happening> {
         let zone = self.now.time_zone();
         Some(Happening::of(Event::read(calendar, event, Some(zone))?, self.colour(calendar), zone))
     }
@@ -214,6 +216,8 @@ pub struct Saved {
     given: Option<(String, bool)>,
     offers: Vec<(String, String)>,
     account: Option<String>,
+    /// The event of a calendar file that was opened.
+    file: Option<One>,
 }
 
 /// The kinds a new event can be, by the word a command has for each.
@@ -238,6 +242,12 @@ impl Saved {
     pub fn of(kind: Kind) -> Saved {
         let text = if kind == Kind::Place { String::new() } else { words::kind(kind).map_or_else(String::new, |k| format!("{k} ")) };
         Saved { kind: word_of(kind).into(), ..Saved::with(text) }
+    }
+
+    /// The event of a file, with nothing of it read as a time or a place.
+    pub fn of_file(one: One) -> Saved {
+        let text = one.found.title().to_owned();
+        Saved { stays: text.len(), file: Some(one), ..Saved::with(text) }
     }
 
     /// `--new [TEXT]`, or from another program `--new --title TITLE [--at
@@ -319,6 +329,11 @@ pub struct Quick {
     offers: Vec<(String, String)>,
     /// The account it is for, when another program said so.
     account: Option<String>,
+    /// The event of a calendar file, which this one begins as.
+    file: Option<One>,
+    /// What the event is as it stands now, and its days that are otherwise.
+    /// None: it can't be so.
+    event: Option<(Value, Vec<(Value, Parts)>)>,
     /// The main window, which shows it too.
     to: Option<Messenger<win::Msg>>,
     trouble: Option<SharedString>,
@@ -345,7 +360,7 @@ pub fn window(saved: Saved, to: Option<Messenger<win::Msg>>, child: bool) {
 /// was done in it yet, it is for this event now.
 pub fn asked(saved: Saved, to: Option<Messenger<win::Msg>>) {
     let open = OPEN.lock().unwrap().as_ref().filter(|w| w.is_open()).map(WindowHandle::messenger);
-    if let Some(w) = open.filter(|_| !saved.text.is_empty() || saved.given.is_some()) {
+    if let Some(w) = open.filter(|_| !saved.text.is_empty() || saved.given.is_some() || saved.file.is_some()) {
         w.send(Msg::Instead(Box::new(saved.clone())));
     }
     window(saved, to, false);
@@ -409,7 +424,7 @@ pub fn typed(v: &mut Main, t: Told2Main, cx: &mut Cx<Main>) {
 
 impl Quick {
     fn new(cx: &mut Cx<Self>, saved: Saved, to: Option<Messenger<win::Msg>>) -> Quick {
-        let Saved { text, plain, from, when, calendar, place, guests, kind, declines, first, stays, given, offers, account } = saved;
+        let Saved { text, plain, from, when, calendar, place, guests, kind, declines, first, stays, given, offers, account, file } = saved;
         let kind = kind_of(&kind);
         let line = text_field(cx, |f| f.name(w("New Event")).hint(hint(kind)).with_text(text.clone()));
         cx.subscribe(&line, |_: &mut Quick, e: &TextFieldEvent, cx| match e {
@@ -448,6 +463,8 @@ impl Quick {
             given: None,
             offers,
             account,
+            file,
+            event: None,
             to,
             trouble: None,
             made: false,
@@ -481,7 +498,7 @@ impl Quick {
         }
         self.from = typed::next_half(&self.known.now);
         self.give(s.given);
-        (self.stays, self.offers, self.account, self.plain) = (s.stays, s.offers, s.account, Vec::new());
+        (self.stays, self.offers, self.account, self.file, self.plain) = (s.stays, s.offers, s.account, s.file, Vec::new());
         (self.was, self.first) = (s.text.clone(), s.text.clone());
         self.line.update(cx, |f, cx| {
             f.set_text(s.text, cx);
@@ -530,10 +547,9 @@ impl Quick {
     fn work_out(&mut self, cx: &mut Cx<Self>) {
         self.trouble = None;
         let usual = self.known.usual();
-        let given = self.given.and_then(|(at, all_day)| {
-            let end = if all_day { at.saturating_add(1.day()) } else { at.saturating_add(usual.minutes()) };
-            typed::given(&self.read, &self.was, (at, end, all_day), usual, &self.known.context())
-        });
+        let of_file = self.file.as_ref().and_then(|f| files::shown(&f.found)).map(|h| (h.start.datetime(), h.end.datetime(), h.all_day));
+        let given = self.given.map(|(at, all_day)| (at, if all_day { at.saturating_add(1.day()) } else { at.saturating_add(usual.minutes()) }, all_day));
+        let given = of_file.or(given).and_then(|was| typed::given(&self.read, &self.was, was, usual, &self.known.context()));
         self.draft = self.known.draft(&self.read, self.from).map(|mut d| {
             if let Some((a, b)) = self.when.as_ref().or(given.as_ref()) {
                 (d.start, d.end) = (a.clone(), b.clone());
@@ -541,6 +557,12 @@ impl Quick {
             }
             if let Some(c) = self.calendar.clone().or_else(|| self.own_calendar()) {
                 d.calendar = c;
+            }
+            if let Some(f) = self.file.as_ref().map(|f| &f.found) {
+                if d.place.is_empty() {
+                    f.place().clone_into(&mut d.place);
+                }
+                d.notes = [f.notes(), &d.notes].into_iter().filter(|n| !n.is_empty()).collect::<Vec<_>>().join("\n\n");
             }
             if let Some(p) = &self.place {
                 d.place.clone_from(p);
@@ -576,12 +598,27 @@ impl Quick {
             }
             d
         });
-        self.shows = self.draft.as_ref().and_then(|d| self.known.happening(&d.calendar, &self.event(d)));
+        self.event = None;
+        if let Some(d) = &self.draft {
+            let made = self.file.as_ref().map_or_else(|| Ok((self.event_of(d), Vec::new())), |f| f.found.made(d));
+            match made {
+                Ok(event) => self.event = Some(event),
+                Err(no) => self.trouble = Some(acts::why(&no).into()),
+            }
+        }
+        let event = |d: &Draft| self.event.as_ref().map_or_else(|| d.event(), |e| e.0.clone());
+        self.shows = self.draft.as_ref().and_then(|d| self.known.happening(&d.calendar, &event(d)));
         if let Some(to) = self.to.as_ref().filter(|_| !self.made) {
-            let f = self.draft.as_ref().map(|d| Box::new(Fresh { calendar: d.calendar.clone(), event: self.event(d), touched: true, sent: false }));
+            let f = self.draft.as_ref().map(|d| Box::new(Fresh { calendar: d.calendar.clone(), event: event(d), touched: true, sent: false }));
             to.send(win::Msg::Typed(Box::new(Told2Main::Shows(f))));
         }
         cx.invalidate();
+    }
+
+    /// Who the file names beside the person, by what they are called here.
+    fn in_file(&self) -> Vec<String> {
+        let all = self.file.iter().flat_map(|f| &f.found.people).filter(|p| !self.known.is_mine(&p.0));
+        all.map(|(address, name)| [self.known.name_of(address), name.clone()].into_iter().find(|n| !n.is_empty()).unwrap_or_else(|| address.clone())).collect()
     }
 
     /// The calendar of the account it is for. A name in the line goes before
@@ -591,7 +628,7 @@ impl Quick {
     }
 
     /// The event of a draft, of the kind that was chosen.
-    fn event(&self, d: &Draft) -> serde_json::Value {
+    fn event_of(&self, d: &Draft) -> Value {
         let mut v = d.event();
         let words = if self.declines == Decline::Nothing { String::new() } else { words::declined_words(self.kind).into() };
         status::shape(&mut v, self.kind, &Guard { decline: self.declines, words, ..status::USUAL }, &self.work(), self.known.now.time_zone());
@@ -610,7 +647,7 @@ impl Quick {
 
     /// Something is typed, or it needs no words.
     fn ready(&self, cx: &Cx<Self>) -> bool {
-        self.draft.is_some() && !self.made && self.shows.as_ref().is_none_or(|h| status::fits(&h.event)) && (self.kind == Kind::Place || !self.line_text(cx).trim().is_empty())
+        self.event.is_some() && !self.made && self.shows.as_ref().is_none_or(|h| status::fits(&h.event)) && (self.kind == Kind::Place || !self.line_text(cx).trim().is_empty())
     }
 
     fn become_kind(&mut self, kind: Kind, cx: &mut Cx<Self>) {
@@ -626,9 +663,8 @@ impl Quick {
         self.keep(cx);
         let ready = self.ready(cx);
         let Some(d) = self.draft.as_ref().filter(|_| ready) else { return };
-        let event = self.event(d);
-        self.shows = self.known.happening(&d.calendar, &event).or(self.shows.take());
-        let act = change::make(&d.calendar, event, (!d.guests.is_empty()).then_some(mail));
+        let Some((event, days)) = &self.event else { return };
+        let act = step(d, event, days, mail);
         let start = self.shows.as_ref().map(|h| h.start.timestamp().as_second());
         self.made = true;
         if self.kind == Kind::Ordinary {
@@ -763,6 +799,11 @@ impl Quick {
             "when" => self.edit(Field::When, cx),
             "place" => self.edit(Field::Place, cx),
             "guests" => self.edit(Field::Guests, cx),
+            // (The one of a file that is there already.)
+            "there" => match self.file.as_ref().and_then(|f| f.there.as_ref()) {
+                Some((key, ..)) => crate::service::show(key, None),
+                None => return false,
+            },
             "kind" => self.become_kind(kind_of(rest), cx),
             "declines" => {
                 self.declines = DECLINES[rest.parse::<usize>().unwrap_or(0).min(2)];
@@ -791,6 +832,20 @@ impl Quick {
     }
 }
 
+/// The new event, with its days that are otherwise.
+fn step(d: &Draft, event: &Value, days: &[(Value, Parts)], mail: Mail) -> Act {
+    datebook_core::files::act([(event, days)], &d.calendar, (!d.guests.is_empty()).then_some(mail))
+}
+
+/// No more than three names, or two and how many more.
+fn shorter(mut names: Vec<String>) -> Vec<String> {
+    if names.len() > 3 {
+        let more = names.split_off(2).len();
+        names.push(count(more, "1 more", "{n} more"));
+    }
+    names
+}
+
 /// What the empty line shows.
 fn hint(kind: Kind) -> SharedString {
     match kind {
@@ -803,7 +858,7 @@ fn hint(kind: Kind) -> SharedString {
 
 /// The next new event goes to this calendar too: any, or one that is for
 /// this account.
-fn remember(k: &Known, c: &CalId, all: bool) {
+pub fn remember(k: &Known, c: &CalId, all: bool) {
     let mut s = Settings::shared();
     let key = c.key();
     let into = || all.then(|| k.sets.now.clone()).into_iter().chain([c.account.to_string()]);
@@ -829,6 +884,8 @@ struct Row {
     value: String,
     /// More of it, in quiet words.
     more: String,
+    /// The value makes room for those.
+    keeps: bool,
     /// The value is an offer, not a fact.
     link: bool,
     /// The value says that there is none.
@@ -840,11 +897,11 @@ struct Row {
 
 impl Row {
     fn new(id: &str, label: SharedString, sign: Mark, value: impl Into<String>, command: impl Into<String>) -> Row {
-        Row { id: id.into(), label, sign: Sign::Mark(sign), value: value.into(), more: String::new(), link: false, empty: false, command: command.into(), cross: None }
+        Row { id: id.into(), label, sign: Sign::Mark(sign), value: value.into(), more: String::new(), keeps: false, link: false, empty: false, command: command.into(), cross: None }
     }
 
     fn view(self, cx: &mut Cx<Quick>) -> Element {
-        let Row { id, label, sign, value, more, link, empty, command, cross } = self;
+        let Row { id, label, sign, value, more, keeps, link, empty, command, cross } = self;
         let said = if label.is_empty() { value.clone() } else { format!("{label}: {value}") };
         let sign_key = match sign {
             Sign::Mark(k) => format!("{k:?}"),
@@ -874,7 +931,8 @@ impl Row {
             };
             let x = b.left() + px(values_at());
             let end = b.right() - px(if has_cross { 22.0 } else { 0.0 });
-            let at = style::label_fit(g, x, cy, style::Align::Left, value.clone(), style::PLAIN_SIZE, marks::plain(), ink, end - x);
+            let kept = if keeps { px(style::text_width_app(&more, style::PLAIN_SIZE, &marks::plain()).ceil() + 6.0) } else { px(0.0) };
+            let at = style::label_fit(g, x, cy, style::Align::Left, value.clone(), style::PLAIN_SIZE, marks::plain(), ink, end - x - kept);
             if live && (s.hovered || s.focused) {
                 style::hline(g, at.left(), at.right(), at.bottom(), ink);
             }
@@ -1018,6 +1076,7 @@ impl View for Quick {
             given: self.given.map(|(at, all_day)| (at.to_string(), all_day)),
             offers: self.offers.clone(),
             account: self.account.clone(),
+            file: self.file.clone(),
         };
         (!self.made).then(|| serde_json::to_string(&Kept { quick }).ok()).flatten()
     }
@@ -1122,7 +1181,7 @@ impl View for Quick {
             let has = !self.known.homes(None).is_empty();
             if special {
                 rows.push(Row::new("kind", w("Kind"), crate::draw::sign(h).unwrap_or(Mark::Day), words::kind(self.kind).unwrap_or_default(), "kinds").view(cx));
-            } else if let Some(k) = status::called(&d.title).filter(|_| has) {
+            } else if let Some(k) = status::called(&d.title).filter(|_| has && self.file.is_none()) {
                 let sign = match k {
                     Kind::Focus => Mark::Focus,
                     Kind::OutOfOffice => Mark::Away,
@@ -1134,6 +1193,9 @@ impl View for Quick {
                     _ => w("Make it a working location"),
                 };
                 rows.push(Row { link: true, ..Row::new("kind", w("Kind"), sign, said, format!("kind:{}", word_of(k))) }.view(cx));
+            }
+            if let Some((_, when, _)) = self.file.as_ref().and_then(|f| f.there.as_ref()) {
+                rows.push(Row { link: true, ..Row::new("there", SharedString::default(), Mark::Day, say!("You have this at another time: {}", when), "there") }.view(cx));
             }
             if open == Some(Field::When) {
                 rows.push(field(self, w("When"), Mark::Clock, cx));
@@ -1176,6 +1238,13 @@ impl View for Quick {
                 rows.push(row.view(cx));
             }
             let mut label = w("Guests");
+            // (Who a file names is said, and not asked.)
+            let named = self.in_file();
+            if !named.is_empty() {
+                let mut row = Row::new("in-file", std::mem::take(&mut label), Mark::People, words::list(shorter(named)), "");
+                (row.more, row.keeps) = (w("not invited").into(), true);
+                rows.push(row.view(cx));
+            }
             for (address, name) in &d.guests {
                 let mut row = Row::new(&format!("guest-{address}"), std::mem::take(&mut label), Mark::People, if name.is_empty() { address } else { name }.clone(), "");
                 row.cross = self.guests.iter().any(|g| g.0 == *address).then(|| format!("leave-out:{address}"));
@@ -1194,16 +1263,13 @@ impl View for Quick {
                         offers.push((called, address));
                     }
                 }
-                let (mut names, addresses): (Vec<String>, Vec<String>) = offers.into_iter().unzip();
-                if names.len() > 3 {
-                    let more = names.split_off(2).len();
-                    names.push(count(more, "1 more", "{n} more"));
-                }
+                let (names, addresses): (Vec<String>, Vec<String>) = offers.into_iter().unzip();
+                let names = shorter(names);
                 let mut row = match names.is_empty() {
                     false => Row { link: true, ..Row::new("offer", label, Mark::Plus, say!("Invite {}", words::list(names)), format!("invite:{}", addresses.join(","))) },
                     true => Row { empty: true, ..Row::new("guests", label, Mark::Plus, w("Add a guest").to_string(), "guests") },
                 };
-                if row.label.is_empty() && !row.link {
+                if row.label.is_empty() && !row.link && !d.guests.is_empty() {
                     row.value = w("Add another").into();
                 }
                 rows.push(row.view(cx));
@@ -1213,7 +1279,13 @@ impl View for Quick {
                 rows.push(Row::new("reminder", w("Reminder"), Mark::Bell, words::commas(&said), "").view(cx));
             }
             if !d.notes.is_empty() {
-                rows.push(Row::new("notes", w("Notes"), Mark::Notes, d.notes.clone(), "").view(cx));
+                // (Its first line. The rest is there once the event is.)
+                let notes = datebook_core::notes::plain(&d.notes);
+                rows.push(Row::new("notes", w("Notes"), Mark::Notes, notes.trim().lines().next().unwrap_or_default(), "").view(cx));
+            }
+            if let Some(from) = self.file.as_ref().and_then(|f| f.found.from.as_ref()) {
+                let said = StringView::new(say!("An invitation from {}. Adding it here doesn’t answer it.", from)).small(true).wrap(true).dim(true);
+                rows.push(div().w_full().flex_shrink_0().pl(px(values_at())).pt(px(m::TIGHT)).child(said).into_element());
             }
             col = col.child(div().w_full().pt(px(9.0)).pb(px(9.0)).flex().flex_col().children(rows));
             let day = h.first_day();
@@ -1225,6 +1297,19 @@ impl View for Quick {
             let all: Vec<Happening> = between(&self.known.book, &from, &to, &Pick { calendar: &shows, declined: false }).into_iter().filter(|h| !h.all_day).collect();
             col = col.child(strip(all, mine));
         } else {
+            // (What a file says can be read where nothing can be added.)
+            if let Some((f, h)) = self.file.as_ref().and_then(|f| Some((&f.found, crate::files::shown(&f.found)?))) {
+                let mut said = vec![Row::new("when", w("When"), Mark::Clock, words::when(&h, self.known.now.date()), "")];
+                said.extend(words::repeat(&h.event, self.known.now.date()).map(|r| Row::new("repeat", w("Repeat"), Mark::Repeat, r, "")));
+                said.extend(Some(f.place().trim()).filter(|t| !t.is_empty()).map(|t| Row::new("place", w("Place"), Mark::Pin, t, "")));
+                let named = self.in_file();
+                if !named.is_empty() {
+                    said.push(Row::new("in-file", w("Guests"), Mark::People, words::list(shorter(named)), ""));
+                }
+                let notes = datebook_core::notes::plain(f.notes());
+                said.extend(notes.trim().lines().next().map(|n| Row::new("notes", w("Notes"), Mark::Notes, n, "")));
+                col = col.child(div().w_full().pt(px(9.0)).flex().flex_col().children(said.into_iter().map(|r| r.view(cx)).collect::<Vec<_>>()));
+            }
             let mode = Mode::read(self.known.book.meta.get(READ_ONLY).map(String::as_str));
             let why = match () {
                 () if mode == Mode::ReadOnly => w("Changes are off."),

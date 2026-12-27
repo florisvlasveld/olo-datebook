@@ -1279,3 +1279,78 @@ Este é o último.
 
 This is the first one.
 Este é o primeiro.
+
+Add Events
+Adicionar eventos
+
+{n} files
+one: {n} arquivo
+other: {n} arquivos
+
+{} in “{}”.
+{} em “{}”.
+
+{n} of them are in your calendar already.
+one: {n} deles já está no seu calendário.
+other: {n} deles já estão no seu calendário.
+
+{}, in your calendar already
+{}, já está no seu calendário
+
+Nobody who is named in it is invited.
+Ninguém citado no arquivo é convidado.
+
+Add {n} Events
+one: Adicionar {n} evento
+other: Adicionar {n} eventos
+
+not invited
+sem convite
+
+You have this at another time: {}
+Já existe em outro horário: {}
+
+An invitation from {}. Adding it here doesn’t answer it.
+Um convite de {}. Adicioná-lo aqui não é uma resposta.
+
+“{}” can’t be opened.
+Não é possível abrir “{}”.
+
+“{}” isn’t a calendar file that Datebook can read.
+“{}” não é um arquivo de calendário que o Datebook consiga ler.
+
+There are no events in “{}”.
+Não há eventos em “{}”.
+
+“{}” is an answer to an invitation. There is no event in it to add.
+“{}” é uma resposta a um convite. Não há nenhum evento nele para adicionar.
+
+“{}” says that its event is cancelled. Nothing was changed in your calendars.
+Segundo “{}”, o evento foi cancelado. Nada mudou nos seus calendários.
+
+There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
+Há {} eventos em “{}”, demais para adicionar um por um. Na Web, o Google Agenda pode importá-los para um calendário próprio.
+
+Calendar Files
+Arquivos de calendário
+
+Calendar files open in {}.
+Os arquivos de calendário abrem no app {}.
+
+No app opens calendar files.
+Nenhum app abre os arquivos de calendário.
+
+Use Datebook
+Usar o Datebook
+
+Don’t Ask Again
+Não perguntar de novo
+
+Check When Datebook Opens
+Verificar ao abrir o Datebook
+
+Datebook couldn’t be chosen for calendar files: {}
+Não foi possível escolher o Datebook para os arquivos de calendário: {}
+
+Olo has no entry for Datebook.
+O Olo não tem uma entrada para o Datebook.

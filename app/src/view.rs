@@ -18,7 +18,9 @@ use crate::{
     card, drag, draw,
     hub::hub,
     marks::{self, Mark},
-    month, plan, say, side,
+    month,
+    opens::Where,
+    plan, say, side,
     sizes::sized,
     strip, week, welcome, year,
     win::{Kind, Main, Msg, SEVEN, Shape, WIDE},
@@ -78,8 +80,11 @@ pub fn tool(id: impl Into<SharedString>, name: impl Into<SharedString>, k: Mark,
     .on_click(on_click)
 }
 
-/// What the foot says, and what its button says and does.
-pub type Foot = (String, Option<(SharedString, &'static str)>);
+/// What the foot says, and what its buttons say and do.
+pub type Foot = (String, Vec<(SharedString, &'static str)>);
+
+/// The least width of a window that offers to open calendar files.
+const OFFER: f32 = 620.0;
 
 /// What is wrong with an account, in a line without its name.
 pub fn wrong(a: &Shown) -> Option<Foot> {
@@ -87,20 +92,20 @@ pub fn wrong(a: &Shown) -> Option<Foot> {
         let left = hub().again(&a.account.address)?.saturating_duration_since(std::time::Instant::now()).as_secs();
         Some(left.div_ceil(60).max(1) as usize)
     };
-    let integrations = || Some((w("Open Integrations"), "integrations"));
+    let integrations = || vec![(w("Open Integrations"), "integrations")];
     if !a.account.allowed {
         return Some((w("sign in again and allow Calendar.").into(), integrations()));
     }
     Some(match a.state.why? {
         Why::Unreachable => match again() {
-            Some(n) => (count(n, "Google can’t be reached. Trying again in 1 minute.", "Google can’t be reached. Trying again in {n} minutes."), Some((w("Try Now"), "sync"))),
-            None => (w("Google can’t be reached.").into(), Some((w("Try Now"), "sync"))),
+            Some(n) => (count(n, "Google can’t be reached. Trying again in 1 minute.", "Google can’t be reached. Trying again in {n} minutes."), vec![(w("Try Now"), "sync")]),
+            None => (w("Google can’t be reached.").into(), vec![(w("Try Now"), "sync")]),
         },
-        Why::Wait => (w("Google asked Datebook to wait.").into(), None),
+        Why::Wait => (w("Google asked Datebook to wait.").into(), Vec::new()),
         Why::SignIn => (w("sign in again.").into(), integrations()),
-        Why::ApiOff => (w("the Google Calendar API is off.").into(), Some((w("Turn On…"), "turn-on"))),
+        Why::ApiOff => (w("the Google Calendar API is off.").into(), vec![(w("Turn On…"), "turn-on")]),
         Why::NotAllowed => (w("sign in again and allow Calendar.").into(), integrations()),
-        Why::Refused => (say!("Google refused: {}", a.state.words), Some((w("Try Now"), "sync"))),
+        Why::Refused => (say!("Google refused: {}", a.state.words), vec![(w("Try Now"), "sync")]),
     })
 }
 
@@ -121,7 +126,7 @@ fn state_line(v: &Main) -> Option<Foot> {
             None => String::new(),
         };
         let said = format!("{said} {more}").trim_end().to_owned();
-        return Some((said, olo_net::online().then(|| (w("Try Now"), "sync"))));
+        return Some((said, olo_net::online().then(|| (w("Try Now"), "sync")).into_iter().collect()));
     }
     // What the person has to say something about.
     if let Some(x) = v.book.waiting.iter().find(|w| w.held != Held::Waits) {
@@ -133,25 +138,34 @@ fn state_line(v: &Main) -> Option<Foot> {
             Held::Asks => say!("“{}” has guests now. May they hear of your change?", title),
             _ => count(more, "Google refused 1 change.", "Google refused {n} changes."),
         };
-        return Some((said, Some((w("Show"), "held-show"))));
+        return Some((said, vec![(w("Show"), "held-show")]));
     }
     let gone = v.gone().len();
     if gone > 0 {
-        return Some((count(gone, "1 change waits for an account that left Olo.", "{n} changes wait for an account that left Olo."), Some((w("Discard…"), "gone-drop"))));
+        return Some((count(gone, "1 change waits for an account that left Olo.", "{n} changes wait for an account that left Olo."), vec![(w("Discard…"), "gone-drop")]));
     }
     let bad = all.iter().find_map(|a| Some((a, wrong(a)?)));
     if let Some((a, (said, act))) = bad {
         return Some((format!("{}: {said}", a.name), act));
     }
     if v.service == Some(false) && v.settings.background && v.settings.reminders {
-        return Some((w("Reminders aren’t running.").into(), Some((w("Start"), "start-service"))));
+        return Some((w("Reminders aren’t running.").into(), vec![(w("Start"), "start-service")]));
     }
     // A calendar whose events are still on their way.
     let first = all.iter().any(|a| a.state.synced.is_none() && a.state.why.is_none());
     if first && v.running {
-        return Some((w("Getting your events from Google…").into(), None));
+        return Some((w("Getting your events from Google…").into(), Vec::new()));
     }
-    v.read_only().then(|| (w("Read-only. Changes are off.").into(), Some((w("Turn Off…"), "read-only:no"))))
+    if v.read_only() {
+        return Some((w("Read-only. Changes are off.").into(), vec![(w("Turn Off…"), "read-only:no")]));
+    }
+    // An offer comes last, and only where its buttons leave room for it.
+    let Where::Elsewhere(app) = &v.files else { return None };
+    if !v.settings.ask_files || v.not_now || v.wide < OFFER {
+        return None;
+    }
+    let said = app.as_ref().map_or_else(|| w("No app opens calendar files.").into(), |a| say!("Calendar files open in {}.", a));
+    Some((said, vec![(w("Use Datebook"), "calendar-files"), (w("Not Now"), "calendar-files-later"), (w("Don’t Ask Again"), "ask-files:no")]))
 }
 
 fn foot_line(f: Foot, cx: &mut Cx<Main>) -> Element {
@@ -166,8 +180,8 @@ fn foot_line(f: Foot, cx: &mut Cx<Main>) -> Element {
     .inset_0();
     let mut row = div().relative().w_full().h(px(FOOT)).flex_shrink_0().px(px(m::WINDOW_INSET)).flex().flex_row().items_center().gap(px(m::SPACING)).child(line);
     row = row.child(div().flex_1().min_w_0().child(StringView::new(f.0).color(style::secondary_text(&p)).cut(true)));
-    if let Some((word, command)) = f.1 {
-        row = row.child(Button::new(word).id("state").small().beside(style::PLAIN_SIZE).on_click(does(cx, command)));
+    for (word, command) in f.1 {
+        row = row.child(Button::new(word).id(format!("state-{command}")).small().beside(style::PLAIN_SIZE).on_click(does(cx, command)));
     }
     row.into_element()
 }
@@ -564,8 +578,10 @@ pub fn body(v: &mut Main, cx: &mut Cx<Main>) -> Element {
     } else if v.welcomes() {
         div().size_full().bg(style::c(p.document_background)).child(welcome::view(v, wide, high, cx)).into_element()
     } else {
-        let foot = state_line(v);
         let low = high + olo_kit::menu::BAR_HEIGHT < LOW;
+        // (In a low window it stands in the header, without its buttons. An
+        // offer is nothing without them.)
+        let foot = state_line(v).filter(|f| !low || f.1.len() < 2);
         let foot_h = if foot.is_some() && !low { FOOT } else { 0.0 };
         v.pane.panes(wide, REST);
         v.fit(wide, high - foot_h, cx);

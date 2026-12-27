@@ -65,6 +65,9 @@ ENTRIES = {
     "New Event": ("ordinary", ["new-event:Kick-off thu 16:30 for 45 min at Room 1"]),
     "New Event, Guests": ("ordinary", ["new-event:Kick-off thu 16:30 mona@harbour.example joost@harbour.example", "> guests"]),
     "New Event, Repeats": ("ordinary", ["new-event:Choir every thu 20:00 alert 30 min", "> when"]),
+    "New Event from a File": ("ordinary", ["file:fair"]),
+    "Add Events": ("ordinary", ["file:season"]),
+    "Calendar Files": ("ordinary", ["offer"]),
     "New Event, Not by Date": ("ordinary", ["new-event:home every month", "> kind:place"]),
     "Find": ("ordinary", ["find"]),
     "Found": ("ordinary", ["find:mona"]),
@@ -110,7 +113,7 @@ def entry(name):
     (here / "google").mkdir(parents=True, mode=0o700)
     (here / "config/datebook").mkdir(parents=True)
     # (No service: it would outlive the window that is looked at.)
-    (here / "config/datebook/settings.json").write_text(json.dumps({"background": False, "welcomed": True} | SIZES))
+    (here / "config/datebook/settings.json").write_text(json.dumps({"background": False, "welcomed": True, "ask_files": "offer" in then} | SIZES))
     log = open(here / "standin.log", "w")
     server = subprocess.Popen([desk.BIN / "examples/standin", accounts, str(desk.free_port()), here / "google"], env=os.environ | {"DATEBOOK_NOW": desk.NOW}, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
     STANDINS.append(server)
@@ -121,6 +124,14 @@ def entry(name):
     # (The copy is there when the window opens, as on every day but the first.)
     if accounts not in ("off", "none"):
         subprocess.run([desk.BIN / "datebook", "--sync"], env=os.environ | env, check=True, timeout=60, stdout=subprocess.DEVNULL)
+    if "offer" in then:
+        # (Olo offers only an app that it knows.)
+        (here / "data/applications").mkdir(parents=True, exist_ok=True)
+        for f in (desk.HERE / "data").glob("*.desktop"):
+            (here / "data/applications" / f.name).write_text(f.read_text().replace("Exec=datebook", f"Exec={desk.BIN / 'datebook'}"))
+    # (A file is opened with the program, and its window is the only one.)
+    files = [str(desk.HERE / f"tools/ics/{c[5:]}.ics") for c in then if c.startswith("file:")]
+    then = [c for c in then if c != "offer" and not c.startswith("file:")]
     # (An event goes by its key.)
     if any(c.startswith("event:") for c in then):
         today = json.loads(subprocess.run([desk.BIN / "datebook", "--print"], env=os.environ | env, check=True, timeout=60, capture_output=True, text=True).stdout)
@@ -128,7 +139,7 @@ def entry(name):
         then = ["event:" + keys[c[6:]] if c.startswith("event:") else c for c in then]
     if then:
         TO_DO[env["OLO_GOOGLE_API"]] = then
-    return (name, ["datebook"], env, False)
+    return (name, ["datebook", *files], env, False)
 
 
 def begin(lint, pid):

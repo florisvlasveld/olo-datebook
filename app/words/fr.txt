@@ -1282,3 +1282,78 @@ C’est le dernier.
 
 This is the first one.
 C’est le premier.
+
+Add Events
+Ajouter des événements
+
+{n} files
+one: {n} fichier
+other: {n} fichiers
+
+{} in “{}”.
+{} dans « {} ».
+
+{n} of them are in your calendar already.
+one: {n} d’entre eux est déjà dans votre calendrier.
+other: {n} d’entre eux sont déjà dans votre calendrier.
+
+{}, in your calendar already
+{}, déjà dans votre calendrier
+
+Nobody who is named in it is invited.
+Aucune des personnes citées n’est invitée.
+
+Add {n} Events
+one: Ajouter {n} événement
+other: Ajouter {n} événements
+
+not invited
+sans invitation
+
+You have this at another time: {}
+Déjà à un autre moment : {}
+
+An invitation from {}. Adding it here doesn’t answer it.
+Une invitation de {}. L’ajouter ici n’y répond pas.
+
+“{}” can’t be opened.
+Impossible d’ouvrir « {} ».
+
+“{}” isn’t a calendar file that Datebook can read.
+« {} » n’est pas un fichier de calendrier que Datebook peut lire.
+
+There are no events in “{}”.
+Il n’y a aucun événement dans « {} ».
+
+“{}” is an answer to an invitation. There is no event in it to add.
+« {} » est une réponse à une invitation. Il n’y a aucun événement à ajouter.
+
+“{}” says that its event is cancelled. Nothing was changed in your calendars.
+Selon « {} », l’événement est annulé. Rien n’a changé dans vos calendriers.
+
+There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
+Il y a {} événements dans « {} », trop pour les ajouter un à un. Sur le Web, Google Agenda peut les importer dans un calendrier à part.
+
+Calendar Files
+Fichiers de calendrier
+
+Calendar files open in {}.
+Les fichiers de calendrier s’ouvrent dans {}.
+
+No app opens calendar files.
+Aucune app n’ouvre les fichiers de calendrier.
+
+Use Datebook
+Utiliser Datebook
+
+Don’t Ask Again
+Ne plus demander
+
+Check When Datebook Opens
+Vérifier à l’ouverture de Datebook
+
+Datebook couldn’t be chosen for calendar files: {}
+Impossible de choisir Datebook pour les fichiers de calendrier : {}
+
+Olo has no entry for Datebook.
+Olo n’a pas d’entrée pour Datebook.

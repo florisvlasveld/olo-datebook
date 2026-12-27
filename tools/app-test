@@ -2460,6 +2460,207 @@ def new_event_alone_and_from_the_command_line():
     assert not t.google("Choir")[0].get("attendees") and not t.mail()
 
 
+def opened(name, **parts):
+    """A file of tools/ics, or one event of these parts, as a program
+    would write it."""
+    if not parts:
+        return (HERE / f"tools/ics/{name}.ics").read_text()
+    lines = "\n".join(f"{k.replace('_', '-')}{v if v.startswith(';') else ':' + v}" for k, v in parts.items())
+    return f"BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\n{lines}\nEND:VEVENT\nEND:VCALENDAR\n"
+
+
+@test
+def an_event_in_a_file_becomes_the_persons_own():
+    """A mail program hands it over. Who is named in it is said, and never
+    asked, and opened again it is the event that is there."""
+    t = yield T("file")
+    fair, title = t.d.dir / "The fair.ics", "Harbour fair"
+    fair.write_text(opened("fair"))
+    t.cli("--sync")
+    # Looked at and left: nothing is anywhere.
+    p = t.start(str(fair))
+    t.sees("When: Tuesday, 19 January, 10:00 to 17:00", "Place: Pier 4, Hall 3", "Guests: Eva Bos and Mona Visser not invited", "Notes: Bring your badge.", "An invitation from Eva Bos.", title="New Event")
+    t.key(ESC)
+    assert p.wait(20) == 0
+    assert not t.changes(), t.changes()
+    # Kept, with another time typed behind its title.
+    p = t.start(fair.as_uri())
+    t.sees("When: Tuesday, 19 January, 10:00 to 17:00", title="New Event")
+    t.wait("the keyboard", lambda: any(n.get("focused") for n in t.nodes("New Event") if n["role"] == "TextInput"))
+    t.type(" 11:00")
+    t.sees("When: Tuesday, 19 January, 11:00 to 18:00", title="New Event")
+    t.press("Button", "Add Event", "New Event")
+    assert p.wait(20) == 0
+    e = t.at_google(title, starts("11:00", "19"))
+    assert e["location"] == "Pier 4, Hall 3" and e["description"] == "Bring your badge.\nCoffee is at half past nine.\n\nhttps://fair.example/2027", e
+    assert not e.get("attendees") and e["organizer"].get("self") and not t.mail(), e
+    # The file has it at ten: that is said, and what is there is a click away.
+    t.start(str(fair))
+    t.sees("You have this at another time: Tue 19 Jan, 11:00", title="New Event")
+    t.do("there", "New Event")
+    t.wait("its card", lambda: t.node("Dialog", title, "Datebook"))
+    t.do("cancel", "New Event")
+    # Moved back on the web, the file is that event, in the window that is
+    # open.
+    t.do("close-card")
+    t.put(PRIVATE, PRIVATE, id=e["id"], start=at("10:00", "19"), end=at("17:00", "19"))
+    t.sync()
+    t.sees("Harbour fair Tuesday, 19 January, 10:00 to 17:00")
+    assert t.start(str(fair)).wait(20) == 0
+    t.wait("its card", lambda: t.node("Dialog", title, "Datebook"))
+    assert not t.d.window("New Event") and len(t.changes()) == 1, t.changes()
+
+
+@test
+def a_file_with_a_season_goes_in_as_one_step():
+    t = yield T("season")
+    season = t.d.dir / "season.ics"
+    season.write_text(opened("season"))
+    t.app()
+    boxes = lambda: [n for n in t.nodes("Add Events") if n["role"] == "CheckBox"]
+    t.start(str(season))
+    t.sees("13 events in “season.ics”.", "Training Tue 12 Jan, 19:00", "End of the season Sat 17 Apr", title="Add Events")
+    t.wait("the keyboard", lambda: t.d.window("Add Events")["focused"])
+    # The first match isn't theirs, nor is what a click finds.
+    assert all(n["checked"] for n in boxes())
+    t.key(DOWN)
+    t.key(57)  # Space
+    t.wait("one without a tick", lambda: [n["name"] for n in boxes() if not n["checked"]] == ["Harbour against De Kade"])
+    t.press("CheckBox", "Harbour against Noord", "Add Events")
+    t.sees("Add 11 Events", title="Add Events")
+    t.key(ENTER)
+    t.wait("the window gone", lambda: not t.d.window("Add Events"))
+    t.at_google("End of the season", lambda e: e["start"] == {"date": "2027-04-17"})
+    e = t.at_google("Training", lambda e: e.get("recurrence"))
+    assert sorted(e["recurrence"]) == ["EXDATE;TZID=Europe/Amsterdam:20270216T190000", "RRULE:FREQ=WEEKLY;UNTIL=20270414T215959Z"], e
+    # A day that is otherwise is so here and there.
+    t.do("goto:2027-01-27")
+    t.wait("the day that is otherwise", lambda: t.slab("Training", "Wednesday"))
+    assert not t.slab("Training", "Tuesday") and not t.slab("Harbour against Noord")
+    t.wait("everything sent", lambda: not t.kept("SELECT 1 FROM changes"))
+    # Opened again, only what isn't there has a tick.
+    t.start(str(season))
+    t.sees("11 of them are in your calendar already.", "Add 2 Events", title="Add Events")
+    assert sorted(n["name"] for n in boxes() if n["checked"]) == ["Harbour against De Kade", "Harbour against Noord"]
+    t.key(ESC)
+    t.wait("the window gone", lambda: not t.d.window("Add Events"))
+    # And all of it goes with one undo.
+    t.do("undo")
+    t.wait("the season gone", lambda: not any(t.google(x) for x in ("Training", "End of the season", "Harbour against Zeeburg")), 30)
+    assert t.google("Training", gone=True) and not t.mail()
+
+
+@test
+def a_file_that_cant_be_added_says_why():
+    t = yield T("odd-files")
+    t.cli("--sync")
+    def says(text, *words, name="odd.ics"):
+        f = t.d.dir / name
+        f.write_text(text) if text is not None else None
+        p = t.start(str(f))
+        t.sees(*words, title="")
+        t.press("Button", "OK")
+        assert p.wait(20) == 0
+    says("Dear Sam,", "isn’t a calendar file that Datebook can read")
+    says(opened("", UID="x", DTSTART="20270119T090000").replace("VERSION:2.0", "VERSION:2.0\nMETHOD:REPLY"), "“odd.ics” is an answer to an invitation")
+    says(opened("", UID="x", DTSTART="20270119T090000", STATUS="CANCELLED"), "says that its event is cancelled")
+    one = opened("", DTSTART="20270119T090000", SUMMARY="Swim").split("BEGIN:VEVENT")[1].split("END:VEVENT")[0]
+    says("BEGIN:VCALENDAR\nVERSION:2.0\n" + f"BEGIN:VEVENT{one}END:VEVENT\n" * 501 + "END:VCALENDAR", "There are 501 events in “odd.ics”, too many")
+    assert "there is no file" in t.cli(str(t.d.dir / "gone.ics"), code=1)
+    assert not t.changes()
+
+
+@test
+def with_changes_off_a_file_can_be_read():
+    t = yield T("file-reads")
+    (t.d.dir / "fair.ics").write_text(opened("fair"))
+    (t.d.dir / "season.ics").write_text(opened("season"))
+    t.app()
+    t.do("read-only:yes")
+    t.sees("Read-only. Changes are off.")
+    # (By its name alone, from the folder it is in.)
+    subprocess.Popen([desk.BIN / "datebook", "fair.ics"], env=t.env(), cwd=t.d.dir, stdin=subprocess.DEVNULL).wait(20)
+    t.sees("When: Tuesday, 19 January, 10:00 to 17:00", "Place: Pier 4, Hall 3", "Guests: Eva Bos and Mona Visser", "Notes: Bring your badge.", "Changes are off.", title="New Event")
+    for title, n in (("New Event", None), ("Add Events", "season.ics")):
+        if n:
+            t.start(str(t.d.dir / n))
+            t.sees("Training Tue 12 Jan, 19:00", "Changes are off.", title=title)
+        t.wait("the keyboard", lambda: t.d.window(title)["focused"])
+        t.key(ENTER)
+        time.sleep(1)
+        assert t.d.window(title) and not t.changes() and not t.kept("SELECT 1 FROM changes")
+        t.key(ESC)
+        t.wait("the window gone", lambda: not t.d.window(title))
+
+
+@test
+def files_from_a_program_outlive_an_upgrade():
+    """What New Event and the list have is there in the new version."""
+    t = yield T("file-upgrade")
+    (t.d.dir / "fair.ics").write_text(opened("fair"))
+    (t.d.dir / "season.ics").write_text(opened("season"))
+    t.cli("--sync")
+    own, new = t.d.dir / "datebook", t.d.dir / "datebook.new"
+    shutil.copy2(desk.BIN / "datebook", own)
+    p = t.start(str(t.d.dir / "fair.ics"), exe=own)
+    t.sees("Harbour fair", title="New Event")
+    t.start(str(t.d.dir / "season.ics"), exe=own)
+    t.sees("Add 13 Events", title="Add Events")
+    t.do("all", "Add Events")
+    t.press("CheckBox", "Training", "Add Events")
+    t.sees("Add 1 Event", title="Add Events")
+    exe = Path(f"/proc/{p.pid}/exe")
+    shutil.copy2(desk.BIN / "datebook", new)
+    new.replace(own)
+    t.wait("the old file gone", lambda: os.readlink(exe) == f"{own} (deleted)")
+    p.send_signal(signal.SIGURG)
+    t.wait("the new program", lambda: os.readlink(exe) == str(own))
+    t.sees("Tuesday, 19 January, 10:00 to 17:00", "Eva Bos and Mona Visser not invited", title="New Event")
+    t.sees("Add 1 Event", title="Add Events")
+    t.press("Button", "Add 1 Event", "Add Events")
+    t.at_google("Training", lambda e: e.get("recurrence"))
+
+
+@test
+def calendar_files_are_offered():
+    """They open in another app. Datebook offers itself, until the person
+    says yes or doesn't want to be asked."""
+    t = yield T("files-offer", "--set", '{"ask_files": true}')
+    chosen = Path(t.d.own()["XDG_CONFIG_HOME"]) / "olo/default-apps.list"
+    # (They are text, so Olo's own editor has them.)
+    offer = "Calendar files open in StyledEdit."
+    def again():
+        t.do("close")
+        t.wait("no window", lambda: not t.d.windows())
+        t.app()
+    def use():
+        w = t.d.window("Datebook")
+        return next(e for e in t.d.ask(w["pid"], {"menus_in": w["surface"]})["entries"] if e.get("command") == "calendar-files")
+    t.app()
+    t.sees(offer)
+    t.press("Button", "Not Now")
+    t.misses(offer)
+    # Not now is until the next time.
+    again()
+    t.sees(offer)
+    t.press("Button", "Don’t Ask Again")
+    t.misses(offer)
+    assert t.settings()["ask_files"] is False and not chosen.exists()
+    again()
+    time.sleep(1.5)
+    assert offer not in t.text()
+    # From the menu it is asked again, and then it is yes.
+    t.do("ask-files")
+    t.sees(offer)
+    t.press("Button", "Use Datebook")
+    t.misses(offer)
+    t.wait("the choice", lambda: "text/calendar=io.github.florisvlasveld.Datebook.desktop" in chosen.read_text())
+    t.wait("that it is known", lambda: not use()["enabled"])
+    again()
+    t.wait("that it is known at once", lambda: not use()["enabled"])
+    assert offer not in t.text() and t.settings()["ask_files"] is True
+
+
 @test
 def a_mail_becomes_an_event():
     """Another program knows the title, the day and the people. Nothing is
