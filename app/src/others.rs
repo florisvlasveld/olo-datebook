@@ -3,10 +3,11 @@
 //! lane at the right of every day, and in one day a column of their own.
 
 use datebook_core::{
+    account::{Keeper, keeper, login},
     CalId, Event,
     colleagues::{self, Colleague, Colleagues},
     days::{Happening, midnight},
-    net::{Api, Fault},
+    net::Fault,
     people::{self, Busy, Hours, Person, Sees, Span},
 };
 use jiff::{Timestamp, Zoned, civil::Date};
@@ -32,7 +33,7 @@ const DAYS: i64 = 35;
 /// sync asks again.
 const GOOD: i64 = 5 * 60;
 /// Someone's busy time, which has no calendar.
-const GREY: [u8; 3] = [0x76; 3];
+pub const GREY: [u8; 3] = [0x76; 3];
 
 /// Someone in a column of their own.
 pub struct Who {
@@ -70,8 +71,10 @@ impl Who {
     }
 }
 
+/// What someone is called in a few words. (“Bos, Eva” is Eva.)
 pub fn first_word(name: &str) -> &str {
-    if name.contains('@') { name } else { name.split_whitespace().next().unwrap_or(name) }
+    let given = name.split_once(", ").map_or(name, |n| n.1);
+    if name.contains('@') { name } else { given.split_whitespace().next().unwrap_or(name) }
 }
 
 pub fn at(v: &Main, t: i64) -> Zoned {
@@ -132,7 +135,7 @@ pub struct Others {
     asked: Option<(Date, Vec<String>)>,
     /// When the last answer came.
     heard: i64,
-    pub trouble: Option<Fault>,
+    pub trouble: Option<(String, Fault)>,
     seen: Vec<Person>,
     /// Those with a column or a lane now, the person themselves first.
     /// Empty: nobody is shown beside them.
@@ -181,17 +184,17 @@ pub fn lay(v: &mut Main, cx: &mut Cx<Main>) {
     }
     let from = plus(week_of(first, v.book.week_start()), -7);
     let who: Vec<String> = on.into_iter().map(|c| c.address).collect();
-    let accounts: Vec<String> = v.book.accounts.iter().filter(|a| a.account.allowed).map(|a| a.account.address.clone()).collect();
+    let accounts = v.book.askable();
     let zone = v.now.time_zone();
     let span: Span = (seconds(&midnight(from, zone)), seconds(&midnight(plus(from, DAYS), zone)));
     let o = &mut v.others;
     o.run += 1;
     o.asked = Some((from, who.clone()));
     let run = o.run;
-    cx.work(move || people::ask(&accounts.iter().map(|a| Api::new(a)).collect::<Vec<_>>(), &who, span, None), move |r| Msg::Others(run, r));
+    cx.work(move || people::ask_from(&accounts, &who, span, None), move |r| Msg::Others(run, r));
 }
 
-pub fn heard(v: &mut Main, run: u64, said: Result<Vec<Person>, Fault>, cx: &mut Cx<Main>) {
+pub fn heard(v: &mut Main, run: u64, said: Result<Vec<Person>, (String, Fault)>, cx: &mut Cx<Main>) {
     if v.others.run != run {
         return;
     }
@@ -268,8 +271,9 @@ pub fn menu(v: &Main, address: &str) -> Option<Menu> {
 /// Whether the list of calendars has a place for colleagues: they are in
 /// it, or an account is one of an organisation.
 pub fn wanted(v: &Main) -> bool {
-    let own = |a: &str| !a.ends_with("@gmail.com") && !a.ends_with("@googlemail.com");
-    !v.others.list.all().is_empty() || v.book.accounts.iter().any(|a| own(&a.account.address))
+    let shared = ["@gmail.com", "@googlemail.com", "@fastmail.com", "@fastmail.fm"];
+    let own = |a: &str| !shared.iter().any(|s| a.ends_with(s));
+    !v.others.list.all().is_empty() || v.book.accounts.iter().any(|a| keeper(&a.account.address) == Keeper::Google && own(&a.account.address)) || v.book.askable().iter().any(|a| own(a))
 }
 
 // How they look.
@@ -310,7 +314,10 @@ pub fn paint_row(v: &Main, g: &mut Painter, r: Bounds<Pixels>, n: usize, (left, 
     let x = r.left() + px(left + 21.0);
     let ink = if c.on { style::c(p.panel_text) } else { quiet };
     style::label_fit(g, x, cy, style::Align::Left, name.clone(), z.plain(), marks::plain(), ink, end - x);
-    let about = if c.on && v.others.trouble.is_some() { w("Google can’t be reached.").to_string() } else { about(sees) };
+    let about = match v.others.trouble.as_ref().filter(|_| c.on) {
+        Some((who, _)) => say!("{} can’t be reached.", who),
+        None => about(sees),
+    };
     let tip = [name.as_str(), if name == c.address { "" } else { &c.address }, &about].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
     olo_kit::cut::note(g, tip.into(), r);
     g.agent(agent::Node { role: "CheckBox", name: Some(name.into()), value: Some(about.into()), bounds: r, enabled: true, clickable: true, checked: Some(c.on), ..Default::default() });
@@ -356,7 +363,7 @@ fn draw_colour(name: &str, ground: Rgba, p: &Palette) -> Rgba {
 pub fn account_with(v: &Main, address: &str) -> Option<String> {
     let host = |a: &str| a.split_once('@').map(|(_, h)| h.to_lowercase());
     let of = host(address).filter(|h| h != "gmail.com" && h != "googlemail.com")?;
-    v.book.accounts.iter().map(|a| a.account.address.clone()).find(|a| host(a).as_ref() == Some(&of) && v.new_calendar(Some(a)).is_some())
+    v.book.accounts.iter().map(|a| a.account.address.clone()).find(|a| host(login(a)).as_ref() == Some(&of) && v.new_calendar(Some(a)).is_some())
 }
 
 /// A new event that was drawn in someone's column is with them.
@@ -379,7 +386,7 @@ pub fn paint_name(v: &Main, g: &mut olo_kit::Painter, b: Bounds<olo_kit::Pixels>
     let mut someone = who.mark();
     if n == 0 {
         // (Their own letter: that of the main account.)
-        someone.handle = v.book.accounts.first().map_or_else(String::new, |a| a.account.address.clone()).into();
+        someone.handle = v.book.accounts.first().map_or_else(String::new, |a| login(&a.account.address).to_owned()).into();
     }
     if wide < across * 2.0 + 24.0 {
         person::mark(g, b.center(), across, &someone, p.document_background);
@@ -410,4 +417,16 @@ pub fn paint_name(v: &Main, g: &mut olo_kit::Painter, b: Bounds<olo_kit::Pixels>
 pub fn names_high() -> f32 {
     let z = sized();
     z.grown(20.0, 1.5) + z.agenda_second() + 8.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn people_go_by_their_first_name() {
+        for (name, first) in [("Eva Bos", "Eva"), ("Bos, Eva", "Eva"), ("Bos, Eva Maria", "Eva"), ("Eva", "Eva"), ("eva@elsewhere.example", "eva@elsewhere.example"), ("Bos,", "Bos,"), ("Bos, ", "Bos, "), ("", "")] {
+            assert_eq!(first_word(name), first, "{name}");
+        }
+    }
 }

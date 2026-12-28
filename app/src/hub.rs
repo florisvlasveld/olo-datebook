@@ -21,7 +21,7 @@ use datebook_core::{
     account::{self, Account},
     change::{Act, DELETE_WAIT, No},
     clock,
-    net::{Api, Fault, Mode},
+    net::{Fault, Mode},
     queue::Done,
     store::Trouble,
     sync::{self, Failure},
@@ -59,19 +59,19 @@ pub enum Told {
 type Ears = Vec<(u64, Arc<dyn Fn(Told) + Send + Sync>)>;
 type Job = Box<dyn FnOnce(&mut Desk) + Send>;
 
-/// One account's talk with Google.
+/// One account's talk with its server.
 #[derive(Debug, Default, Clone)]
 struct Talk {
     running: bool,
     due: Option<Instant>,
     last: Option<Instant>,
-    /// How often in a row Google couldn't be reached, and when it is tried
+    /// How often in a row it couldn't be reached, and when it is tried
     /// again.
     tries: u32,
     again: Option<Instant>,
     /// The next change that waits can go.
     send: Option<Instant>,
-    /// Google won't have this account before the person did something.
+    /// The server won't have this account before the person did something.
     stuck: bool,
     /// Someone asked for it: also calendars that were refused before.
     thorough: bool,
@@ -100,7 +100,7 @@ pub struct Hub {
     bell: Condvar,
     jobs: Mutex<mpsc::Sender<Job>>,
     next_ear: AtomicU64,
-    /// No thread talks with Google: a one-job command.
+    /// No thread talks with a server: a one-job command.
     quiet: AtomicBool,
     /// A window sends first.
     behind: AtomicBool,
@@ -185,8 +185,12 @@ impl Hub {
             hub().tell(Told::Sync);
         });
         self.open(tasks);
-        // (Olo's list of accounts, which Preferences writes.)
-        std::mem::forget(olo_kit::watch::watch([account::listed()], move |_| hub().refresh()));
+        // (Olo's lists of accounts, which Preferences writes. A new sign-in is
+        // tried at once.)
+        std::mem::forget(olo_kit::watch::watch(account::listed(), move |_| {
+            hub().refresh();
+            hub().ask(|t| t.stuck);
+        }));
     }
 
     /// Without a sync of its own.
@@ -298,7 +302,7 @@ impl Hub {
     }
 
     /// The last thing a program does. What was done just before its last
-    /// window closed is on the disk, and still goes to Google when no
+    /// window closed is on the disk, and still goes out when no
     /// service is there to send it.
     pub fn finish(&'static self) {
         let soon = clock::seconds() + SOON;
@@ -553,7 +557,8 @@ impl Hub {
 
     /// One account's thread: sleeps until a round is due.
     fn syncing(&'static self, address: &str) {
-        let api = Api::new(address);
+        let mut server = account::connect(address);
+        let mut mark = server.mark();
         let mut store: Option<Store> = None;
         loop {
             let thorough = {
@@ -565,8 +570,8 @@ impl Hub {
                         s.talks.remove(address);
                         return;
                     }
-                    // (A change doesn't wake an account that Google can't be
-                    // reached for: it goes with the next round.)
+                    // (A change doesn't wake an account that can't be reached:
+                    // it goes with the next round.)
                     let send = t.send.filter(|_| t.again.is_none() && !t.stuck);
                     match [t.due, send].into_iter().flatten().min() {
                         Some(due) if due <= now => {
@@ -579,13 +584,19 @@ impl Hub {
                 }
             };
             self.tell(Told::Sync);
+            // (The person changed something in Olo's list: its address may be
+            // another, though it is called the same.)
+            let now = server.mark();
+            if now != mark {
+                (server, mark) = (account::connect(address), now);
+            }
             let gone = || self.shared.lock().unwrap().talks.get(address).is_none_or(|t| t.gone);
             let done = match &store {
                 Some(_) => Ok(()),
                 None => Store::open(&account::data()).map(|s| store = Some(s)),
             };
             let done = match (done, &store) {
-                (Ok(()), Some(store)) => sync::round(store, &api, clock::seconds(), thorough, &gone),
+                (Ok(()), Some(store)) => sync::round(store, &*server, clock::seconds(), thorough, &gone),
                 (Err(e), _) => Err(Failure::Store(e)),
                 (Ok(()), None) => Err(Failure::Busy),
             };
@@ -607,13 +618,13 @@ impl Hub {
                         Some(Duration::from_secs(60))
                     }
                     Err(Failure::Net(f)) => {
-                        tracing::info!("sync: {f}");
+                        tracing::info!("sync: {}", f.by(server.name()));
                         t.tries += 1;
                         match f {
                             Fault::Wait(Some(n)) => Some(Duration::from_secs((*n).clamp(1, 3600) as u64)),
                             // (These need the person: not before a window
                             // comes to the front again.)
-                            Fault::SignIn | Fault::ApiOff(_) | Fault::NotAllowed => None,
+                            Fault::SignIn | Fault::ApiOff(_) | Fault::NotAllowed | Fault::NoHttps => None,
                             _ => Some(Duration::from_secs(60 << (t.tries - 1).min(4))),
                         }
                     }
@@ -621,7 +632,7 @@ impl Hub {
                 if done.is_ok() {
                     t.tries = 0;
                 }
-                t.stuck = matches!(done, Err(Failure::Net(Fault::SignIn | Fault::ApiOff(_) | Fault::NotAllowed)));
+                t.stuck = matches!(done, Err(Failure::Net(Fault::SignIn | Fault::ApiOff(_) | Fault::NotAllowed | Fault::NoHttps)));
                 let busy = matches!(done, Err(Failure::Busy));
                 t.again = wait.filter(|_| !busy).map(|w| Instant::now() + w);
                 let after = wait.map(|w| Instant::now() + w).or(next);

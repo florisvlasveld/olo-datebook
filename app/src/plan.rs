@@ -5,10 +5,11 @@
 
 use datebook_core::{
     Book,
+    account::keeper_name,
     change::Parts,
     days::{Happening, Pick, between, midnight},
     model::{Calendar, Kind, Reply},
-    net::{Api, Fault},
+    net::Fault,
     people::{self, Busy, Own, Person, Sees, Slot, Span},
     status,
 };
@@ -74,7 +75,9 @@ pub struct Plan {
     run: u64,
     /// Whom Google is asked about now.
     asking: Vec<String>,
-    trouble: Option<Fault>,
+    trouble: Option<(String, Fault)>,
+    /// Whose server is asked now.
+    of: String,
     /// What Google said of the days from `from` on.
     people: Vec<Person>,
     /// The person first, then the guests.
@@ -143,6 +146,7 @@ pub fn open(v: &mut Main, was: Option<Was>, cx: &mut Cx<Main>) -> bool {
         from: first_day(v, day),
         run: 0,
         asking: Vec::new(),
+        of: String::new(),
         trouble: None,
         people: Vec::new(),
         who: Vec::new(),
@@ -192,7 +196,7 @@ pub fn done(v: &mut Main, cx: &mut Cx<Main>) -> bool {
     v.refresh_width();
     v.rework(cx);
     // (Without guests nobody has to be asked.)
-    let alone = v.card.as_ref().filter(|c| !c.parts.is_empty() && c.happening().event.others().next().is_none());
+    let alone = v.card.as_ref().filter(|c| !c.parts.is_empty() && v.book.told(&c.happening().event) == 0);
     if alone.is_some() {
         v.send_changes(datebook_core::change::Mail::Nobody, cx);
     }
@@ -223,6 +227,15 @@ pub fn cancel(v: &mut Main, cx: &mut Cx<Main>) -> bool {
 }
 
 // Who is busy when.
+
+/// Why a server didn't say when people are busy.
+pub fn unheard((who, f): &(String, Fault)) -> String {
+    match f {
+        Fault::Unreachable(_) | Fault::Server(_) => say!("{} can’t be reached.", who),
+        Fault::Wait(_) => say!("{} asked Datebook to wait.", who),
+        f => say!("{} refused: {}", who, f),
+    }
+}
 
 /// Someone else's calendar that the person follows: what is in it doesn't
 /// take their own time.
@@ -313,7 +326,7 @@ pub fn lay(v: &mut Main, cx: &mut Cx<Main>) {
         p.asking.clear();
     } else if p.trouble.is_none() && p.asking != missing {
         // (The event's own account knows its colleagues best.)
-        let mut accounts: Vec<String> = v.book.accounts.iter().filter(|a| a.account.allowed).map(|a| a.account.address.clone()).collect();
+        let mut accounts = v.book.askable();
         accounts.sort_by_key(|a| **a != *h.event.calendar.account);
         let own = real.map(|r| Own {
             uid: r.event.uid.to_string(),
@@ -324,12 +337,13 @@ pub fn lay(v: &mut Main, cx: &mut Cx<Main>) {
         p.run += 1;
         p.asking = missing.clone();
         let (run, span) = (p.run, (seconds(&from), seconds(&to)));
-        cx.work(move || people::ask(&accounts.iter().map(|a| Api::new(a)).collect::<Vec<_>>(), &missing, span, own.as_ref()), move |r| Msg::Planned(run, r));
+        p.of = accounts.first().map(|a| keeper_name(a).to_owned()).unwrap_or_default();
+        cx.work(move || people::ask_from(&accounts, &missing, span, own.as_ref()), move |r| Msg::Planned(run, r));
     }
     v.plan = Some(p);
 }
 
-pub fn heard(v: &mut Main, run: u64, said: Result<Vec<Person>, Fault>, cx: &mut Cx<Main>) {
+pub fn heard(v: &mut Main, run: u64, said: Result<Vec<Person>, (String, Fault)>, cx: &mut Cx<Main>) {
     let Some(p) = v.plan.as_mut().filter(|p| p.run == run) else { return };
     p.asking.clear();
     match said {
@@ -885,15 +899,10 @@ pub fn panel(v: &mut Main, wide: f32, cx: &mut Cx<Main>) -> Element {
         () => w("Everyone is free"),
     };
     col = col.child(caps(heading));
-    if let Some(f) = &plan.trouble {
-        let why = match f {
-            Fault::Unreachable(_) | Fault::Server(_) => w("Google can’t be reached.").to_string(),
-            Fault::Wait(_) => w("Google asked Datebook to wait.").into(),
-            f => say!("Google refused: {}", f),
-        };
-        col = col.child(says(why)).child(link("plan-again", w("Try Again").into(), "plan:again", LEFT, wide, cx));
+    if let Some(t) = &plan.trouble {
+        col = col.child(says(unheard(t))).child(link("plan-again", w("Try Again").into(), "plan:again", LEFT, wide, cx));
     } else if !plan.asking.is_empty() {
-        col = col.child(says(w("Asking Google…")));
+        col = col.child(says(say!("Asking {}…", plan.of)));
     } else {
         if plan.all.is_empty() {
             col = col.child(says(plan.said.clone().unwrap_or_else(|| w("No time in these two weeks."))));

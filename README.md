@@ -1,15 +1,15 @@
-# Datebook for Google Calendar
+# Datebook
 
 ![A week in Datebook](docs/pictures/week.png)
 
 Datebook is a calendar for [Olo Desktop](https://olo-desktop.com), the Linux
-desktop in the spirit of BeOS. It shows your Google calendars, from several
-accounts at once, in Olo's own windows and menus. It keeps a copy of them on
-your computer, so you can go on without a network. What you change then goes
-to Google when the network is back.
+desktop in the spirit of BeOS. It shows your calendars at Google, at Fastmail and
+at other CalDAV servers, such as Nextcloud, from several accounts at once, in Olo's
+own windows and menus. It keeps a copy of them on your computer, so you can go on
+without a network. What you change then goes out when the network is back.
 
-Datebook is not created by, affiliated with, or supported by Google. It isn't
-part of Olo either, and Olo's authors don't make it.
+Datebook is not created by, affiliated with, or supported by Google or Fastmail. It
+isn't part of Olo either, and Olo's authors don't make it.
 
 | | |
 | --- | --- |
@@ -17,6 +17,8 @@ part of Olo either, and Olo's authors don't make it.
 | An event and its card, here in dark | A new event shows in the week while you type |
 | ![Finding a time with others](docs/pictures/people.png) | ![The year](docs/pictures/year.png) |
 | Finding a time that suits everyone | The year, by how much of each day is taken |
+| ![Calendars of four accounts](docs/pictures/elsewhere-calendars.png) | ![An invitation at Fastmail](docs/pictures/elsewhere.png) |
+| Calendars at Google, Fastmail and another server, side by side | An invitation at Fastmail, to be answered |
 
 ## Install
 
@@ -54,17 +56,22 @@ of each version for a newer Olo.
 
 ### Your accounts
 
-Datebook uses the Google accounts you signed in to under Integrations in
-Olo's Preferences. You don't sign in again, and it adds no accounts of its own.
+Datebook uses the accounts under Integrations in Olo's Preferences: Google, Fastmail
+and other CalDAV servers. You don't sign in again, and it adds no accounts of its own.
 The first window lists them and says which are ready.
 
-- **The API is off.** Google wants its Calendar API turned on for each account.
-  Turn On… opens Google's page for that account. Click Enable there and come
-  back.
+- **The API is off.** This is for Google alone, which wants its Calendar API turned
+  on for each account. Turn On… opens Google's page for that account. Click Enable
+  there and come back.
 - **Calendar wasn't allowed.** Sign in to that account again under
   Integrations, and allow Calendar.
-- **Reminders come twice.** Olo's own Calendar rings for the same accounts.
-  Untick Calendar for them under Integrations, and Datebook does it alone.
+- **An app password without calendars.** Fastmail makes a password for each program. Make
+  one that may use your calendars, and enter it under Integrations.
+- **A server without `https`.** Others could read your password on its way there, so
+  Datebook doesn't use such an address.
+- **Reminders.** Olo's own Calendar rings for the same accounts. For Google, untick Calendar
+  under Integrations, or both ring. For the others Datebook stays quiet where Olo's Calendar
+  rings, and its first window says how to have Datebook do it, with Join and Snooze.
 
 If you want to look around first, tick Read-only in the Calendar menu. Datebook
 then shows your calendars and sends no change to them.
@@ -87,7 +94,11 @@ then shows your calendars and sends no change to them.
 - The next meeting stands in the header from 10 minutes before, with Join when it
   has a video link: Meet, Zoom, Teams or Webex.
 - Nobody gets mail by accident. With guests, Datebook asks before it sends an
-  invitation, a change or a cancellation.
+  invitation, a change or a cancellation. Google can also save without mail. A CalDAV
+  server mails your guests itself or never does, and Datebook offers only what the
+  server can do.
+- New Event shows the day of each guest under yours, as far as they share it, and says who
+  is free at the time you type.
 - Find a Time (F) puts your guests' days beside yours and lists the times that
   suit everyone. A guest whose times you can't see is marked as such.
 - View ▸ Colleague… shows when somebody is busy, beside your own days.
@@ -106,7 +117,7 @@ then shows your calendars and sends no change to them.
   computer, View ▸ Tasks from Tickbox shows your Todoist tasks between your events.
 - Google Calendar's single keys work: T for today, D W M Y for the views, E to
   open, / to search. Calendar ▸ Single Keys… lists them all.
-- Edit ▸ Undo takes back your last change, also after it reached Google.
+- Edit ▸ Undo takes back your last change, also after it was sent.
 - What you move or take back glides to its new time, so you see where it went. View
   ▸ Animations turns that off.
 
@@ -115,7 +126,7 @@ reminders, with buttons to join the meeting or to be reminded again, and tells
 you about new invitations. It also keeps the copy up to date while no window is
 open. Calendar ▸ Reminders turns the reminders off.
 
-When Google refuses a change, the event says so and keeps the change until you
+When a server refuses a change, the event says so and keeps the change until you
 retry or discard it. When somebody changed the same thing elsewhere, Datebook
 shows both and asks which one to keep.
 
@@ -133,7 +144,7 @@ datebook --answer yes UID --account sam@example.com   keeps an answer you mailed
 datebook --new --title "Room 12/3" --at 2027-01-18 --guest mona@example.com   opens New Event with these; it invites nobody
 datebook season.ics                 opens a calendar file
 datebook --show 2027-01-14          opens a day or an event
-datebook --sync                     talks with Google once
+datebook --sync                     talks with the servers of your accounts once
 datebook --check-update             asks GitHub for a newer Datebook, as JSON
 datebook --update                   the same, and installs it
 ```
@@ -142,7 +153,14 @@ datebook --update                   the same, and installs it
 
 ## What isn't there yet
 
-- Only Google accounts. Other providers may follow.
+- At Fastmail and other CalDAV servers there is no Google Meet, no colour for a single
+  event, no note with an answer, and no focus time, out of office or working location. The
+  standard has no place for them.
+- A meeting with guests stays in its calendar when that is at a CalDAV server. When the
+  server sends no invitations, Datebook shows such a meeting, can remind you of it and
+  delete it, and changes nothing else about it.
+- A calendar's name and colour that you change at a CalDAV server's account change on this
+  computer alone.
 - Files from Google Drive can be opened from an event, and not added to one.
 - Google has no way for a program to make a booking page. You can keep the links
   of the ones you made on the web.
@@ -153,20 +171,23 @@ datebook --update                   the same, and installs it
 - Datebook is new. It was tried with two real accounts, also with invitations and
   replies between them. Moving an event to another account and a “Busy” block for
   an event in another account were only tried with a stand-in server.
+- CalDAV was tried with two servers, Radicale and Cyrus, and not yet with an account at
+  Fastmail. If something goes wrong there, please say so.
 
 ## What is kept, and who is told
 
 - The copy of your calendars is in `~/.local/share/datebook`, and Datebook's
   settings are in `~/.config/datebook/settings.json`.
-- Olo keeps your sign-ins, in the login keyring. Datebook reads them there, uses
-  them with Google and tells nobody else.
-- The times of colleagues are asked when you want to see them, and never written
-  to the disk.
+- Olo keeps your sign-ins and passwords, in the login keyring. Datebook reads them
+  there, and uses each only with the server it is for.
+- The times of colleagues and guests are asked when you want to see them, and never
+  written to the disk. The account that the event is in is asked first, and your other
+  accounts only for those it can't see.
 - Show on the Map opens the place in your browser.
 - To look for a new version, Datebook asks GitHub for its public list of releases. GitHub
   sees that a computer with your address on the internet asks, and nothing about you or your
   calendars. Calendar ▸ Check for Updates Automatically turns that off.
-- Nothing else goes to anyone but Google.
+- Nothing else goes to anyone but the servers that keep your calendars.
 
 ## What it can't change
 
@@ -185,8 +206,8 @@ Run the uninstaller from the folder you unpacked:
 datebook/uninstall.sh
 ```
 
-Your calendars stay at Google. The copy stays in `~/.local/share/datebook`,
-because it may hold changes that Google never got. Delete that folder if you no
+Your calendars stay where they are kept. The copy stays in `~/.local/share/datebook`,
+because it may hold changes that were never sent. Delete that folder if you no
 longer need it.
 
 ## Building

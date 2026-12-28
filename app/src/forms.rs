@@ -237,7 +237,8 @@ pub fn rename_calendar(v: &mut Main, key: &str, cx: &mut Cx<Main>) {
     let Some((id, name)) = CalId::parse(key).and_then(|id| Some((id.clone(), v.book.calendar(&id)?.name.clone()))) else { return };
     let to = cx.messenger();
     open(&mut v.picker, w("Rename Calendar"), NARROW, move |cx| {
-        let said = Said { name: w("Name"), hint: w("Name"), note: w("Google shows this name to you alone. Others keep theirs."), verb: w("Rename") };
+        let note = if datebook_core::change::is_google(&id) { w("Google shows this name to you alone. Others keep theirs.") } else { w("Datebook shows this name on this computer alone.") };
+        let said = Said { name: w("Name"), hint: w("Name"), note, verb: w("Rename") };
         let reads = |t: &str| if t.is_empty() { Err(String::new()) } else { Ok((t.to_owned(), String::new())) };
         Ask::new(cx, said, name, Box::new(reads), move |name| _ = to.send(Msg::NameCalendar(id.clone(), name)))
     });
@@ -541,6 +542,6 @@ pub fn letters(kept: &mut Option<Closer>) {
 
 /// About Datebook, over the window that asked.
 pub fn about(cx: &mut olo_kit::WindowCx) {
-    let said = format!("Datebook {}\n\n{}", crate::version(), w("A calendar on top of Google Calendar. Neither Google nor the makers of Olo made it."));
+    let said = format!("Datebook {}\n\n{}", crate::version(), w("A calendar for Google, Fastmail and other CalDAV accounts. None of them, nor the makers of Olo, made it."));
     open_alert(cx, &say!("About {}", "Datebook"), crate::APP_ID, &said, &[&w("OK")], |_, _| {});
 }

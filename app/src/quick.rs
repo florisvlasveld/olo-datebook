@@ -5,17 +5,23 @@ use std::{ops::Range, rc::Rc, sync::Arc};
 
 use datebook_core::{
     Book, CalId,
+    account::{keeper_name, login},
     change::{Act, Draft, Mail, No, Parts},
-    days::{Happening, Pick, between},
+    days::{Happening, Pick, between, midnight},
     model::{Access, Calendar, Decline, Event, Guard, Kind, Rgb, Work},
-    net::{Mode, READ_ONLY},
+    net::{Fault, Mode, READ_ONLY},
+    people::{self, Sees, Span},
     queue::Done,
     sets::Sets,
     status,
     typed::{self, Named, Person, Typed},
     when::Context,
 };
-use jiff::{ToSpan as _, Zoned, civil::DateTime};
+use jiff::{
+    ToSpan as _, Zoned,
+    civil::{Date, DateTime},
+    tz::TimeZone,
+};
 use olo_calendar::event::When;
 use olo_kit::{
     Bounds, Child, ClickEvent, Cx, Element, InteractiveElement as _, IntoElement as _, KeyDownEvent, Menu, Messenger, MouseButton, MouseUpEvent, ParentElement as _, SharedString, Styled as _, View,
@@ -36,9 +42,11 @@ use crate::{
     files::{self, One},
     hub::{Ear, Told, hub},
     marks::{self, Mark, SIGN},
+    others::{GREY, about, first_word, seconds},
+    plan::unheard,
     say,
     win::{self, Main, Settings, colour_of},
-    words::{self, count, plus, w},
+    words::{self, away, count, plus, w},
 };
 
 const WIDE: f32 = 450.0;
@@ -47,6 +55,13 @@ const ROW: f32 = 26.0;
 /// How wide the names of the rows are at least.
 const LABELS: f32 = 74.0;
 const STRIP: f32 = 25.0;
+/// A guest's part of it.
+const LANE: f32 = 19.0;
+/// So many guests have one. What the others have at the time of the event
+/// is behind their names all the same.
+const LANES: usize = 8;
+/// So many days are asked about at once, from a week before the event's.
+const DAYS: i32 = 21;
 
 /// The width of the rows' names, which takes the longest of them: Dutch
 /// has "Uitnodigingen".
@@ -87,6 +102,9 @@ pub struct Known {
 impl Known {
     pub fn new(book: Arc<Book>, settings: Settings) -> Known {
         let mut known = Known { sets: Sets::read(&book), calendars: typed::calendars(&book, &w("Main calendar")), people: typed::people(&book), now: datebook_core::clock::now(), settings, book };
+        let mode = Mode::read(known.book.meta.get(READ_ONLY).map(String::as_str));
+        let book = known.book.clone();
+        known.calendars.retain(|c| mode == Mode::ReadOnly || mode.takes(&c.id) || book.calendar(&c.id).is_none());
         // (Of two with one name, that of the account in use is meant.)
         if let Some(usual) = known.calendar() {
             known.calendars.sort_by_key(|c| c.id.account != usual.account);
@@ -112,13 +130,13 @@ impl Known {
     }
 
     pub fn is_mine(&self, address: &str) -> bool {
-        self.book.accounts.iter().any(|a| a.account.address.eq_ignore_ascii_case(address))
+        self.book.accounts.iter().any(|a| login(&a.account.address).eq_ignore_ascii_case(address))
     }
 
     /// Where a new event goes in this account. None: nowhere, or it isn't
     /// one of theirs.
     fn calendar_in(&self, account: &str) -> Option<CalId> {
-        let a = self.book.accounts.iter().find(|a| a.account.address.eq_ignore_ascii_case(account))?;
+        let a = self.book.accounts.iter().find(|a| login(&a.account.address).eq_ignore_ascii_case(account))?;
         acts::calendar_for(&self.book, &self.sets, &self.settings, Some(&*a.account.address))
     }
 
@@ -191,6 +209,43 @@ pub enum Msg {
     /// Another program asks for another event.
     Instead(Box<Saved>),
     Made(Box<(Result<Option<Done>, No>, bool)>),
+    /// When the guests are busy.
+    Times(u64, Box<Result<Vec<people::Person>, (String, Fault)>>),
+    /// That isn't there yet, and it takes long enough to say so.
+    Late(u64),
+}
+
+/// When the guests are busy, as far as it was heard.
+#[derive(Default)]
+struct Times {
+    /// The first of the days that were asked about.
+    from: Option<Date>,
+    /// Numbers the questions: an old answer is known for old.
+    run: u64,
+    /// Who was asked about last, and isn't known yet.
+    asking: Vec<String>,
+    /// Whose server is asked.
+    of: String,
+    late: bool,
+    trouble: Option<(String, Fault)>,
+    people: Vec<people::Person>,
+}
+
+impl Times {
+    fn of(&self, address: &str) -> Option<&people::Person> {
+        self.people.iter().find(|p| p.address.eq_ignore_ascii_case(address))
+    }
+}
+
+/// A guest's part of the strip.
+struct Lane {
+    name: String,
+    /// The same, short enough to stand before it.
+    called: String,
+    /// What they have that day, in seconds.
+    busy: Vec<Span>,
+    /// Why that isn't known.
+    says: Option<String>,
 }
 
 /// What the window has while the app becomes a newer one.
@@ -337,6 +392,7 @@ pub struct Quick {
     /// The main window, which shows it too.
     to: Option<Messenger<win::Msg>>,
     trouble: Option<SharedString>,
+    times: Times,
     /// It is on its way, or there.
     made: bool,
     _ear: Ear,
@@ -467,6 +523,7 @@ impl Quick {
             event: None,
             to,
             trouble: None,
+            times: Times::default(),
             made: false,
             _ear: ear,
         };
@@ -612,7 +669,82 @@ impl Quick {
             let f = self.draft.as_ref().map(|d| Box::new(Fresh { calendar: d.calendar.clone(), event: event(d), touched: true, sent: false }));
             to.send(win::Msg::Typed(Box::new(Told2Main::Shows(f))));
         }
+        self.ask(cx);
         cx.invalidate();
+    }
+
+    /// Asks when the guests are busy, for those it isn't known of yet.
+    fn ask(&mut self, cx: &mut Cx<Self>) {
+        let Some((d, h)) = self.draft.as_ref().zip(self.shows.as_ref()).filter(|_| !self.made) else { return };
+        let t = &mut self.times;
+        if t.from.is_none_or(|f| !(0..DAYS).contains(&away(h.first_day(), f))) {
+            // (With the days around it, so that another day is there at once.)
+            let from = plus(win::week_of(h.first_day(), self.known.book.week_start()), -7);
+            *t = Times { from: Some(from), run: t.run, ..Times::default() };
+        }
+        let missing: Vec<String> = d.guests.iter().filter(|g| t.of(&g.0).is_none()).map(|g| g.0.clone()).collect();
+        // (Nor is it asked again right after a server didn't say.)
+        if missing.is_empty() || missing == t.asking {
+            return;
+        }
+        // (The event's own account knows its colleagues best.)
+        let mut accounts = self.known.book.askable();
+        accounts.sort_by_key(|a| **a != *d.calendar.account);
+        let (zone, from) = (self.known.now.time_zone(), t.from.unwrap_or_else(|| h.first_day()));
+        let within = (seconds(&midnight(from, zone)), seconds(&midnight(plus(from, DAYS.into()), zone)));
+        (t.run, t.late, t.trouble) = (t.run + 1, false, None);
+        t.of = accounts.first().map(|a| keeper_name(a).to_owned()).unwrap_or_default();
+        t.asking.clone_from(&missing);
+        let run = t.run;
+        cx.work(move || people::ask_from(&accounts, &missing, within, None), move |r| Msg::Times(run, Box::new(r)));
+        cx.after(win::LATE, Msg::Late(run));
+    }
+
+    /// What a guest has at the time of the event, in a word and as a
+    /// sentence when it has a name. None: that isn't known, or it is for
+    /// whole days.
+    fn has(&self, (address, name): &(String, String), h: &Happening) -> Option<(SharedString, Option<String>)> {
+        let p = self.times.of(address).filter(|_| !h.all_day)?;
+        if p.sees == Sees::Nothing {
+            return Some((w("not shared"), None));
+        }
+        let (from, to) = (seconds(&h.start), seconds(&h.end).max(seconds(&h.start) + 1));
+        let mut has = p.busy.iter().filter(|b| b.from < to && from < b.to).peekable();
+        if has.peek().is_none() {
+            return Some((w("free"), None));
+        }
+        let called = if name.is_empty() { address } else { name };
+        Some((w("busy"), has.find(|b| !b.title.is_empty()).map(|b| say!("{} has “{}”", first_word(called), b.title))))
+    }
+
+    /// The guests' parts of the strip.
+    fn lanes(&self, d: &Draft, (from, to): Span) -> Vec<Lane> {
+        let t = &self.times;
+        let lane = |(address, name): &(String, String)| {
+            let known = t.of(address);
+            let says = match known {
+                Some(p) if p.sees == Sees::Nothing => Some(about(Some(p.sees))),
+                Some(_) => None,
+                None => Some(match &t.trouble {
+                    Some(f) => unheard(f),
+                    None if t.late => say!("Asking {}…", t.of),
+                    None => String::new(),
+                }),
+            };
+            let busy = known.map(|p| people::together(p.busy.iter().map(|b| (b.from.max(from), b.to.min(to))).collect())).unwrap_or_default();
+            let name = if name.is_empty() { address } else { name };
+            // (Two of one name have the rest of it too.)
+            let first = first_word(name);
+            let alone = d.guests.iter().filter(|g| first_word(&g.1).eq_ignore_ascii_case(first)).count() < 2;
+            Lane { name: name.clone(), called: if alone { first } else { name }.to_owned(), busy, says }
+        };
+        // (With too many of them, those who share nothing go first.)
+        let hides = |n: &usize| t.of(&d.guests[*n].0).is_some_and(|p| p.sees == Sees::Nothing);
+        let mut on: Vec<usize> = (0..d.guests.len()).collect();
+        on.sort_by_key(hides);
+        on.truncate(LANES);
+        on.sort_unstable();
+        on.into_iter().map(|n| lane(&d.guests[n])).collect()
     }
 
     /// Who the file names beside the person, by what they are called here.
@@ -647,7 +779,12 @@ impl Quick {
 
     /// Something is typed, or it needs no words.
     fn ready(&self, cx: &Cx<Self>) -> bool {
-        self.event.is_some() && !self.made && self.shows.as_ref().is_none_or(|h| status::fits(&h.event)) && (self.kind == Kind::Place || !self.line_text(cx).trim().is_empty())
+        self.event.is_some() && !self.made && self.no_guests().is_none() && self.shows.as_ref().is_none_or(|h| status::fits(&h.event)) && (self.kind == Kind::Place || !self.line_text(cx).trim().is_empty())
+    }
+
+    /// Why the guests can't be invited from the calendar it goes in.
+    fn no_guests(&self) -> Option<String> {
+        self.draft.as_ref().filter(|d| !d.guests.is_empty()).and_then(|d| acts::no_guests(&self.known.book, &d.calendar))
     }
 
     fn become_kind(&mut self, kind: Kind, cx: &mut Cx<Self>) {
@@ -662,7 +799,9 @@ impl Quick {
     fn add(&mut self, mail: Mail, open: bool, cx: &mut Cx<Self>) {
         self.keep(cx);
         let ready = self.ready(cx);
-        let Some(d) = self.draft.as_ref().filter(|_| ready) else { return };
+        // (A server that mails by itself does so, whatever it is told.)
+        let quiet = |d: &Draft| mail == Mail::Nobody && !d.guests.is_empty() && acts::mailer(&d.calendar).is_some();
+        let Some(d) = self.draft.as_ref().filter(|d| ready && !quiet(d)) else { return };
         let Some((event, days)) = &self.event else { return };
         let act = step(d, event, days, mail);
         let start = self.shows.as_ref().map(|h| h.start.timestamp().as_second());
@@ -886,6 +1025,9 @@ struct Row {
     more: String,
     /// The value makes room for those.
     keeps: bool,
+    /// They begin after this much at least, so that those of rows under each
+    /// other stand in line.
+    after: f32,
     /// The value is an offer, not a fact.
     link: bool,
     /// The value says that there is none.
@@ -897,18 +1039,18 @@ struct Row {
 
 impl Row {
     fn new(id: &str, label: SharedString, sign: Mark, value: impl Into<String>, command: impl Into<String>) -> Row {
-        Row { id: id.into(), label, sign: Sign::Mark(sign), value: value.into(), more: String::new(), keeps: false, link: false, empty: false, command: command.into(), cross: None }
+        Row { id: id.into(), label, sign: Sign::Mark(sign), value: value.into(), more: String::new(), keeps: false, after: 0.0, link: false, empty: false, command: command.into(), cross: None }
     }
 
     fn view(self, cx: &mut Cx<Quick>) -> Element {
-        let Row { id, label, sign, value, more, keeps, link, empty, command, cross } = self;
+        let Row { id, label, sign, value, more, keeps, after, link, empty, command, cross } = self;
         let said = if label.is_empty() { value.clone() } else { format!("{label}: {value}") };
         let sign_key = match sign {
             Sign::Mark(k) => format!("{k:?}"),
             Sign::Disc(c) => format!("{c:?}"),
         };
         let shown = more.clone();
-        let look = style::key((&*label, &sign_key, &value, &more, link, empty, cross.is_some()));
+        let look = style::key((&*label, &sign_key, &value, &more, after.to_bits(), link, empty, cross.is_some()));
         let live = !command.is_empty();
         let has_cross = cross.is_some();
         let row = control(format!("row-{id}"), INNER, ROW, move |g, b, s| {
@@ -936,7 +1078,7 @@ impl Row {
             if live && (s.hovered || s.focused) {
                 style::hline(g, at.left(), at.right(), at.bottom(), ink);
             }
-            let x = at.right() + px(5.0);
+            let x = at.right().max(x + px(after).min(end - x - kept)) + px(5.0);
             if !more.is_empty() && end - x > px(20.0) {
                 style::label_fit(g, x, cy, style::Align::Left, more.clone(), style::PLAIN_SIZE, marks::plain(), quiet, end - x);
             }
@@ -970,56 +1112,109 @@ impl Row {
     }
 }
 
-/// The day of the event, with everything in it.
-fn strip(all: Vec<Happening>, mine: Happening) -> Element {
+/// The day of the event, with everything in it, and under it the same day of
+/// each guest. `guests`: how many there are.
+fn strip(all: Vec<Happening>, mine: Happening, lanes: Vec<Lane>, guests: usize) -> Element {
     let hour = |z: &Zoned| f32::from(z.hour()) + f32::from(z.minute()) / 60.0;
     let day = mine.first_day();
-    let part = move |h: &Happening| (if h.start.date() < day { 0.0 } else { hour(&h.start) }, if h.end.date() > day { 24.0 } else { hour(&h.end) });
-    let hours = |h: &&Happening| !h.all_day;
-    // (Eight to ten at night, and more when there is something.)
-    let from = all.iter().chain([&mine]).filter(hours).map(|h| part(h).0.floor()).fold(8.0_f32, f32::min);
-    let to = all.iter().chain([&mine]).filter(hours).map(|h| part(h).1.ceil()).fold(22.0_f32, f32::max);
-    let key = style::key((all.iter().chain([&mine]).map(|h| (h.start.timestamp().as_second(), h.end.timestamp().as_second(), h.colours.first().copied())).collect::<Vec<_>>(), mine.all_day));
+    let part = move |start: &Zoned, end: &Zoned| (if start.date() < day { 0.0 } else { hour(start) }, if end.date() > day { 24.0 } else { hour(end) });
+    let zone = mine.start.time_zone().clone();
+    let theirs: Vec<Vec<(f32, f32)>> = lanes.iter().map(|l| l.busy.iter().map(|s| part(&moment(s.0, &zone), &moment(s.1, &zone))).collect()).collect();
+    let own = all.iter().chain([&mine]).filter(|h| !h.all_day).map(|h| part(&h.start, &h.end));
+    // (Eight to ten at night, and more when there is something. What someone
+    // else has all night isn't worth that.)
+    let hours: Vec<(f32, f32)> = own.chain(theirs.iter().flatten().copied().filter(|(a, z)| *a > 0.0 && *z < 24.0)).collect();
+    let from = hours.iter().map(|h| h.0.floor()).fold(8.0_f32, f32::min);
+    let to = hours.iter().map(|h| h.1.ceil()).fold(22.0_f32, f32::max);
+    let key = style::key((
+        all.iter().chain([&mine]).map(|h| (h.start.timestamp().as_second(), h.end.timestamp().as_second(), h.colours.first().copied())).collect::<Vec<_>>(),
+        mine.all_day,
+        lanes.iter().map(|l| (&l.called, &l.busy, &l.says)).collect::<Vec<_>>(),
+        guests,
+    ));
+    let high = STRIP + LANE * lanes.len() as f32;
     canvas(move |g, b| {
         let p = theme::palette();
-        let r = style::snap(g, Bounds { origin: b.origin, size: size(b.size.width, px(STRIP)) });
+        let quiet = style::secondary_text(&p);
+        // (With guests each part has a name before it, where the rows have theirs.)
+        let left = if lanes.is_empty() { 0.0 } else { labels() };
+        let r = style::snap(g, Bounds { origin: point(b.left() + px(left), b.top()), size: size(b.size.width - px(left), px(high)) });
         let line = px(marks::whole(g, 1.0));
         g.paint_quad(olo_kit::fill(r, style::c(p.document_background)).corner_radii(px(3.0)).border_widths(line).border_color(marks::line(&p)));
         let inside = Bounds { origin: point(r.left() + line, r.top() + line), size: size(r.size.width - line * 2.0, r.size.height - line * 2.0) };
         let x = |h: f32| inside.left() + inside.size.width * ((h - from) / (to - from)).clamp(0.0, 1.0);
+        let tops: Vec<_> = (0..=lanes.len()).map(|n| style::snap(g, Bounds { origin: point(inside.left(), r.top() + px(STRIP + LANE * n as f32)), size: size(px(1.0), px(1.0)) }).top()).collect();
+        let lane = |n: usize| Bounds::from_corners(point(inside.left(), tops[n]), point(inside.right(), if n + 1 == lanes.len() { inside.bottom() } else { tops[n + 1] }));
+        // (Where nothing is known it doesn't look free.)
+        for (n, _) in lanes.iter().enumerate().filter(|(_, l)| l.says.is_some()) {
+            g.paint_quad(olo_kit::fill(lane(n), style::c(p.panel_background)));
+        }
+        let new = draw::colour(mine.colours.first().copied().unwrap_or([128; 3]), p.document_background);
+        let (a, z) = if mine.all_day { (from, to) } else { part(&mine.start, &mine.end) };
+        let band = (x(a) + line, if mine.all_day { x(z) - line } else { x(z).max(x(a) + line + px(3.0)) });
+        for (n, _) in lanes.iter().enumerate().filter(|(_, l)| l.says.is_none() && !mine.all_day) {
+            let r = lane(n);
+            let r = Bounds::from_corners(point(band.0, r.top()), point(band.1, r.bottom()));
+            g.paint_quad(olo_kit::fill(style::snap(g, r), style::c(olo_theme::mix(p.document_background, new, 0.35))));
+        }
         let step = if to - from > 16.0 { 4 } else { 2 };
         for h in (0..=24).step_by(step).filter(|h| (*h as f32) > from && (*h as f32) < to) {
             style::vline(g, x(h as f32), inside.top(), inside.bottom(), marks::rule(&p));
             let named = words::hour(jiff::civil::Time::constant(h as i8 % 24, 0, 0, 0));
-            style::label(g, x(h as f32), r.bottom() + px(8.0), style::Align::Center, named, style::DETAIL_SIZE, marks::plain(), style::secondary_text(&p));
+            style::label(g, x(h as f32), r.bottom() + px(8.0), style::Align::Center, named, style::DETAIL_SIZE, marks::plain(), quiet);
         }
-        let mut block = |h: &Happening, new: bool| {
-            let (a, z) = if h.all_day { (from, to) } else { part(h) };
+        for h in all.iter().filter(|h| !h.all_day) {
+            let (a, z) = part(&h.start, &h.end);
             let own = draw::colour(h.colours.first().copied().unwrap_or([128; 3]), p.document_background);
             // (A whole day is a line over the day, which stays to be seen.)
-            let (top, bottom) = match (new, mine.all_day) {
-                (true, true) => (3.0, STRIP - 7.0),
-                (false, true) => (9.0, 4.0),
-                (true, false) => (2.0, 2.0),
-                (false, false) => (4.0, 4.0),
-            };
+            let (top, bottom) = if mine.all_day { (9.0, 4.0) } else { (4.0, 4.0) };
             let left = x(a) + line;
-            let right = if h.all_day { x(z) - line } else { x(z).max(left + px(3.0)) };
-            let r = Bounds::from_corners(point(left, r.top() + px(top)), point(right, r.bottom() - px(bottom)));
-            let fill = if new { own } else { olo_theme::mix(p.document_background, own, 0.35) };
-            g.paint_quad(olo_kit::fill(style::snap(g, r), style::c(fill)).corner_radii(px(2.0)));
-        };
-        for h in all.iter().filter(|h| !h.all_day) {
-            block(h, false);
+            let r = Bounds::from_corners(point(left, r.top() + px(top)), point(x(z).max(left + px(3.0)), r.top() + px(STRIP - bottom)));
+            g.paint_quad(olo_kit::fill(style::snap(g, r), style::c(olo_theme::mix(p.document_background, own, 0.35))).corner_radii(px(2.0)));
         }
-        block(&mine, true);
+        let (top, bottom) = if mine.all_day { (3.0, STRIP - 7.0) } else { (2.0, 2.0) };
+        let r_new = Bounds::from_corners(point(band.0, r.top() + px(top)), point(band.1, r.top() + px(STRIP - bottom)));
+        g.paint_quad(olo_kit::fill(style::snap(g, r_new), style::c(new)).corner_radii(px(2.0)));
+
+        let names = |g: &mut olo_kit::Painter, cy, name: SharedString| style::label_fit(g, b.left(), cy, style::Align::Left, name, style::PLAIN_SIZE, marks::plain(), quiet, px(labels() - 8.0));
         let said = say!("{}: {}", words::capital(&words::weekday_long(day)), count(all.len(), "1 event", "{n} events"));
-        g.agent(agent::Node { role: "Label", name: Some(said.into()), bounds: r, enabled: true, ..Default::default() });
+        let whole = Bounds { origin: r.origin, size: size(r.size.width, px(STRIP)) };
+        g.agent(agent::Node { role: "Label", name: Some(said.into()), bounds: whole, enabled: true, ..Default::default() });
+        if !lanes.is_empty() {
+            names(g, whole.center().y, w("You"));
+        }
+        for (n, l) in lanes.iter().enumerate() {
+            let r = lane(n);
+            style::hline(g, inside.left(), inside.right(), r.top(), marks::rule(&p));
+            names(g, r.center().y, l.called.clone().into());
+            let grey = olo_theme::mix(p.document_background, draw::colour(GREY, p.document_background), 0.5);
+            for (a, z) in theirs[n].iter().filter(|(a, z)| *z > from && *a < to) {
+                let left = x(*a) + line;
+                let r = Bounds::from_corners(point(left, r.top() + px(4.0)), point(x(*z).max(left + px(3.0)), r.bottom() - px(3.0)));
+                g.paint_quad(olo_kit::fill(style::snap(g, r), style::c(grey)).corner_radii(px(2.0)));
+            }
+            if let Some(says) = l.says.as_ref().filter(|s| !s.is_empty()) {
+                // (On one line with the name, which is larger.)
+                let cy = r.center().y;
+                let cy = cy + (style::baseline_at(g, cy, style::PLAIN_SIZE) - style::baseline_at(g, cy, style::DETAIL_SIZE));
+                style::label_fit(g, inside.left() + px(6.0), cy, style::Align::Left, says.clone(), style::DETAIL_SIZE, marks::plain(), quiet, inside.size.width - px(12.0));
+            }
+            let times: Vec<String> = l.busy.iter().map(|s| say!("{} to {}", words::time(moment(s.0, &zone).time()), words::time(moment(s.1, &zone).time()))).collect();
+            let has = l.says.clone().unwrap_or_else(|| if times.is_empty() { w("free").into() } else { words::commas(&times) });
+            g.agent(agent::Node { role: "Label", name: Some(say!("{}: {}", l.name, has).into()), bounds: r, enabled: true, ..Default::default() });
+        }
+        if guests > lanes.len() && !lanes.is_empty() {
+            names(g, r.bottom() + px(8.0), count(guests - lanes.len(), "1 more", "{n} more").into());
+        }
     })
     .paint_key(key)
     .w_full()
-    .h(px(STRIP + 16.0))
+    .h(px(high + 16.0))
     .flex_shrink_0()
+}
+
+fn moment(t: i64, zone: &TimeZone) -> Zoned {
+    jiff::Timestamp::from_second(t).unwrap_or_default().to_zoned(zone.clone())
 }
 
 impl View for Quick {
@@ -1029,11 +1224,29 @@ impl View for Quick {
         match message {
             Msg::Told => {
                 self.known = Known::new(hub().book(), Settings::shared());
+                if self.times.trouble.is_some() {
+                    self.times.asking.clear();
+                }
                 self.reread(cx);
             }
             Msg::Changed => self.reread(cx),
             Msg::Entered => self.add(Mail::All, false, cx),
             Msg::Instead(s) => self.instead(*s, cx),
+            Msg::Times(run, said) if run == self.times.run => {
+                match *said {
+                    Ok(new) => {
+                        self.times.asking.clear();
+                        self.times.people.extend(new);
+                    }
+                    Err(f) => self.times.trouble = Some(f),
+                }
+                cx.invalidate();
+            }
+            Msg::Late(run) if run == self.times.run && !self.times.asking.is_empty() => {
+                self.times.late = true;
+                cx.invalidate();
+            }
+            Msg::Times(..) | Msg::Late(_) => {}
             Msg::Made(m) => {
                 let (done, open) = *m;
                 match done {
@@ -1245,12 +1458,20 @@ impl View for Quick {
                 (row.more, row.keeps) = (w("not invited").into(), true);
                 rows.push(row.view(cx));
             }
+            let widest = d.guests.iter().map(|(a, n)| style::text_width_app(if n.is_empty() { a } else { n }, style::PLAIN_SIZE, &marks::plain()).ceil()).fold(0.0, f32::max);
             for (address, name) in &d.guests {
                 let mut row = Row::new(&format!("guest-{address}"), std::mem::take(&mut label), Mark::People, if name.is_empty() { address } else { name }.clone(), "");
                 row.cross = self.guests.iter().any(|g| g.0 == *address).then(|| format!("leave-out:{address}"));
-                rows.push(row.view(cx));
+                let has = self.has(&(address.clone(), name.clone()), h);
+                row.after = widest;
+                (row.more, row.keeps) = (has.as_ref().map(|h| h.0.to_string()).unwrap_or_default(), has.is_some());
+                let row = row.view(cx);
+                rows.push(match has.and_then(|h| h.1) {
+                    Some(what) => olo_kit::tip::on_row(row, format!("has-{address}"), what),
+                    None => row,
+                });
             }
-            if special {
+            if special || acts::no_guests(&self.known.book, &d.calendar).is_some() {
             } else if open == Some(Field::Guests) {
                 rows.push(field(self, label, Mark::Plus, cx));
             } else {
@@ -1295,7 +1516,8 @@ impl View for Quick {
             let mut mine = h.clone();
             mine.colours = vec![self.known.colour(&d.calendar)];
             let all: Vec<Happening> = between(&self.known.book, &from, &to, &Pick { calendar: &shows, declined: false }).into_iter().filter(|h| !h.all_day).collect();
-            col = col.child(strip(all, mine));
+            let lanes = self.lanes(d, (seconds(&from), seconds(&to)));
+            col = col.child(strip(all, mine, lanes, d.guests.len()));
         } else {
             // (What a file says can be read where nothing can be added.)
             if let Some((f, h)) = self.file.as_ref().and_then(|f| Some((&f.found, crate::files::shown(&f.found)?))) {
@@ -1318,8 +1540,8 @@ impl View for Quick {
             };
             col = col.child(div().py(px(m::SPACING)).child(StringView::new(why).dim(true)));
         }
-        if let Some(t) = &self.trouble {
-            col = col.child(div().pt(px(m::TIGHT)).child(StringView::new(t.clone()).small(true).wrap(true).color(style::c(p.hue_text(Hue::Red)))));
+        if let Some(t) = self.trouble.clone().or_else(|| self.no_guests().map(Into::into)) {
+            col = col.child(div().pt(px(m::TIGHT)).child(StringView::new(t).small(true).wrap(true).color(style::c(p.hue_text(Hue::Red)))));
         }
 
         let n = self.draft.as_ref().map_or(0, |d| d.guests.len());
@@ -1328,10 +1550,15 @@ impl View for Quick {
         let least = button_width(&w("Cancel"), false).max(button_width(&w("Add Event"), false));
         let mut buttons = div().mt(px(m::SPACING)).flex().justify_end().gap(px(m::SPACING));
         buttons = buttons.child(Button::new(w("Cancel")).id("cancel").min_width(least).on_click(cx.listener(|_: &mut Quick, _: &ClickEvent, cx| cx.close_window())));
-        if n > 0 {
+        let itself = self.draft.as_ref().filter(|_| n > 0).and_then(|d| acts::mailer(&d.calendar));
+        if n > 0 && itself.is_none() {
             buttons = buttons.child(Button::new(w("Save Without Mail")).id("quietly").enabled(ready).on_click(cx.listener(|v: &mut Quick, _: &ClickEvent, cx| v.add(Mail::Nobody, false, cx))));
         }
-        buttons = buttons.child(Button::new(verb).id("add").default(true).enabled(ready).min_width(least).on_click(cx.listener(|v: &mut Quick, _: &ClickEvent, cx| v.add(Mail::All, false, cx))));
+        let add = Button::new(verb).id("add").default(true).enabled(ready).min_width(least).on_click(cx.listener(|v: &mut Quick, _: &ClickEvent, cx| v.add(Mail::All, false, cx)));
+        buttons = match itself {
+            Some(who) => buttons.child(olo_kit::tip::on(add.into_element(), "mails-itself", say!("{} mails your guests when this is saved.", who))),
+            None => buttons.child(add),
+        };
         col.child(buttons).into_element()
     }
 }

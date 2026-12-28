@@ -12,7 +12,7 @@ stand-in of its own (see tools/desk), so several run at once.
 A wait looks for what should have happened and gives up after its
 deadline. How long something took is never a result.
 """
-import concurrent.futures, contextlib, importlib.machinery, importlib.util, io, json, os, re, shutil, signal, sqlite3, subprocess, sys, time, traceback, urllib.parse, urllib.request
+import base64, concurrent.futures, contextlib, importlib.machinery, importlib.util, io, json, os, re, shutil, signal, sqlite3, subprocess, sys, time, traceback, urllib.parse, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
@@ -28,6 +28,17 @@ KEYS = {c: n + k for n, row in ((16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxc
 RINGS = ("--set", '{"background": true}')
 PRIVATE, STUDIO = "sam@example.com", "sam@harbour.example"
 TEAM = "studio@group.calendar.google.com"
+# The accounts elsewhere, and calendars there (engine/src/standin/dav.rs).
+FASTMAIL, CLOUD = "sam@example.org", "sam"
+PERSONAL, GARDEN = "/dav/calendars/user/sam%40example.org/Default/", "/remote.php/dav/calendars/sam/garden/"
+# The same calendars as commands have them.
+PERSONAL_KEY, GARDEN_KEY = f"fastmail:{FASTMAIL}/{PERSONAL}", f"caldav:sam@cloud.example.org/{GARDEN}"
+APP_PASSWORD = "standin app password"
+
+
+def all_clean(asked):
+    """No password was anywhere but in its header."""
+    return all(a["clean"] for a in asked)
 
 
 def clock(time, day="13"):
@@ -134,6 +145,17 @@ class T:
         """What the menu that is open offers."""
         w = self.d.window("Datebook")
         return [n["name"] for t in self.d.ask(w["pid"], {"tree": True}) if t["title"] != w["title"] for n in t["nodes"] if n["role"] == "MenuItem"]
+
+    def offers(self, command):
+        """Whether a menu of the main window has this command, or one that
+        begins like it, and it can be done."""
+        w = self.d.window("Datebook")
+        return any((e.get("command") or "").startswith(command) and e.get("enabled", True) for e in self.d.ask(w["pid"], {"menus_in": w["surface"]})["entries"])
+
+    def tip(self, title="Datebook"):
+        """What stands in a tip over this window, if one shows."""
+        w = self.d.window(title)
+        return " ".join(n["name"] for t in self.d.ask(w["pid"], {"tree": True}) if t["title"] != w["title"] for n in t["nodes"] if n.get("name"))
 
     def node(self, role, name, title=""):
         return next((n for n in self.nodes(title) if n["role"] == role and name in (n.get("name") or "")), None)
@@ -249,6 +271,63 @@ class T:
     def tell(self, **what):
         url = self.env()["OLO_GOOGLE_API"] + "/standin"
         return json.load(urllib.request.urlopen(url, json.dumps(what).encode(), timeout=10))
+
+    def dav(self, **what):
+        """The same, of the CalDAV servers."""
+        url = self.env()["OLO_CALENDAR_SERVER"] + "standin"
+        said = json.load(urllib.request.urlopen(url, json.dumps(what).encode(), timeout=10))
+        assert not isinstance(said, dict) or "error" not in said, (said, what)
+        return said
+
+    def dav_asked(self, account):
+        """What one of those was asked for an account, and what it was asked
+        with a password that it doesn't take."""
+        return [a for a in self.dav(asked=True) if a["account"] in (account, "")]
+
+    def dav_mail(self, *wanted):
+        """Waits until those servers mailed this since it was asked last: to
+        whom, about what, and what an answer says."""
+        old = self.__dict__.setdefault("mailed", 0)
+        def new():
+            all = [" ".join([m["to"].partition("@")[0], m["about"], m.get("says", "")]).strip() for m in self.dav(mail=True)]
+            return (all[old:],) if len(all) - old >= len(wanted) else None
+        said, = self.wait(f"the mail {wanted}", new, 30)
+        self.mailed = old + len(said)
+        assert sorted(said) == sorted(wanted), (said, wanted)
+
+    def asks(self, *buttons):
+        """A question with just these buttons."""
+        def look():
+            title = next((w["title"] for w in self.d.windows() if w["title"] not in ("Datebook", "New Event")), None)
+            return title and [n["name"] for n in self.nodes(title) if n["role"] == "Button"]
+        said = self.wait("a question", look)
+        assert sorted(said) == sorted(buttons), (said, buttons)
+
+    def dav_texts(self, account=FASTMAIL, calendar=PERSONAL):
+        """Every file of a calendar there, with its lines whole."""
+        where, all = {"account": account, "calendar": calendar}, {}
+        for f in self.dav(files=where):
+            # (One can go in between.)
+            with contextlib.suppress(AssertionError):
+                all[f] = self.dav(text={**where, "file": f}).replace("\r\n ", "")
+        return all
+
+    def at_dav(self, title, true, account=FASTMAIL, calendar=PERSONAL):
+        """Waits until a file there has this title and is like this."""
+        return self.wait(f"“{title}” at {account}", lambda: next((x for x in self.dav_texts(account, calendar).values() if f"\nSUMMARY:{title}\r\n" in x and true(x)), None), 30)
+
+    def dav_changes(self):
+        """What was asked there that isn't reading."""
+        all = [a for a in self.dav(asked=True) if a["method"] not in ("GET", "PROPFIND", "REPORT", "OPTIONS")]
+        assert all_clean(all), all
+        return [(a["method"], a["path"].rpartition("/")[2]) for a in all]
+
+    def listed(self, name, change):
+        """Changes one of Olo's lists of accounts, as Preferences would."""
+        f = self.d.dir / "google" / f"{name}-accounts.json"
+        new = f.with_suffix(".new")
+        new.write_text(json.dumps(change(json.loads(f.read_text()))))
+        new.rename(f)
 
     def put(self, account, calendar, **event):
         """An event that somebody makes or changes on the web."""
@@ -2349,7 +2428,7 @@ def offline_changes_go_when_it_is_back():
     t.wait("the window", lambda: t.d.window("New Event"))
     t.press("Button", "Add Event", "New Event")
     t.wait("it in the week", lambda: t.slab("Call the bank"))
-    t.sees("1 change goes to Google when you’re back.")
+    t.sees("1 change goes out when you’re back.")
     t.tell(clear=True)
     t.do("sync")
     t.at_google("Call the bank", starts("09:00", "15"))
@@ -2521,6 +2600,76 @@ def new_event_alone_and_from_the_command_line():
     assert "nobody was invited" in said, said
     t.at_google("Choir", starts("20:30", "14"))
     assert not t.google("Choir")[0].get("attendees") and not t.mail()
+
+
+@test
+def guests_have_their_day_in_a_new_event():
+    """Each guest's day is under the person's own, with a word behind the
+    name. Only guests are asked about, and each once for the days around the
+    event. Where nothing is known it says why, and never that they are free."""
+    t = yield T("new-guests")
+    t.app()
+    # (Who is asked about, one time after the other. An account that can't see
+    # someone is followed by the next.)
+    questions = lambda: [[i["id"].split("@")[0] for i in a["body"]["items"]] for a in t.asked() if a["path"].endswith("/freeBusy")]
+    says = lambda who, what: t.wait(f"{who}: {what}", lambda: any(n["role"] == "Button" and who in (n.get("name") or "") and n.get("value") == what for n in t.nodes("New Event")))
+    # An offer isn't a guest yet.
+    t.do("new-event:Lunch with Mona thu 11:30")
+    t.sees("Invite Mona Visser", "You’re free", title="New Event")
+    assert not questions(), questions()
+    t.press("Button", "Invite Mona Visser", "New Event")
+    says("Mona Visser", "busy")
+    t.sees("Mona Visser: 09:30 to 09:45, 11:00 to 12:00, 12:30 to 13:30, 15:00 to 17:00", title="New Event")
+    n, c = t.still("the row", lambda: t.node("Button", "Mona Visser", "New Event")), t.d.window("New Event")["content"]
+    x, y = c["x"] + n["x"] + n["width"] / 2, c["y"] + n["y"] + n["height"] / 2
+    t.ts("move", x, y - 40)
+    t.ts("move", x, y)
+    t.wait("the reason", lambda: "Mona has “Printer, on site”" in t.tip("New Event"))
+    # Another time and another day are known already.
+    for typed, what in (("14:00", "free"), ("fri 9:45", "busy")):
+        t.do("when", "New Event")
+        t.type(typed)
+        t.key(ENTER)
+        says("Mona Visser", what)
+    asked = questions()
+    assert asked and all(q == ["mona"] for q in asked[:2]) and len(asked) <= 2, asked
+    # A second one: only that one is asked about.
+    t.do("invite:eva@elsewhere.example", "New Event")
+    says("eva@elsewhere.example", "not shared")
+    t.sees("eva@elsewhere.example: doesn’t share busy times", title="New Event")
+    assert all(q == ["eva"] for q in questions()[len(asked):]) and len(questions()) > len(asked), questions()
+    # A server that doesn't answer, and one that is slow. Mona's day stays.
+    t.tell(fault={"kind": "status", "status": 503, "always": True, "path": "/freeBusy"})
+    t.do("invite:joost@harbour.example", "New Event")
+    t.sees("Joost Bakker: Google can’t be reached.", "Mona Visser: 09:30", title="New Event")
+    assert not (t.node("Button", "Joost Bakker", "New Event").get("value") or ""), "a word about someone who isn't known"
+    n = len(questions())
+    t.do("when", "New Event")
+    t.type("fri 10:45")
+    t.key(ENTER)
+    says("Mona Visser", "free")
+    assert len(questions()) == n, "asked again for nothing"
+    t.tell(clear=True)
+    t.tell(fault={"kind": "hang", "path": "/freeBusy"})
+    t.do("invite:karim@harbour.example", "New Event")
+    t.sees("Karim Aziz: Asking Google…", title="New Event")
+    t.tell(clear=True)
+    # Whole days: their day shows, without a word about a time.
+    t.do("leave-out:karim@harbour.example", "New Event")
+    says("Joost Bakker", "busy")
+    t.do("when", "New Event")
+    t.type("fri to sat")
+    t.key(ENTER)
+    t.wait("no word", lambda: not (t.node("Button", "Mona Visser", "New Event").get("value") or ""))
+    t.sees("Mona Visser: 09:30", title="New Event")
+    # With more of them than there is room for, whoever shares nothing has no
+    # part of the strip.
+    for n in range(8):
+        t.do(f"invite:p{n}@elsewhere.example", "New Event")
+    t.do("invite:karim@harbour.example", "New Event")
+    t.sees("Karim Aziz: ", "Joost Bakker: ", "Mona Visser: ", "p3@elsewhere.example: doesn’t share busy times", title="New Event")
+    t.misses("p4@elsewhere.example: ", "New Event")
+    assert not t.changes() and not t.mail()
 
 
 def opened(name, **parts):
@@ -2708,6 +2857,7 @@ def calendar_files_are_offered():
         return next(e for e in t.d.ask(w["pid"], {"menus_in": w["surface"]})["entries"] if e.get("command") == "calendar-files")
     t.app()
     t.sees(offer)
+    assert foot(t) == ["Don’t Ask Again", "Not Now", "Use Datebook"], foot(t)
     t.press("Button", "Not Now")
     t.misses(offer)
     # Not now is until the next time.
@@ -2739,6 +2889,14 @@ def looks(t):
     return sum("/releases?" in a["path"] for a in said)
 
 
+def foot(t):
+    """The buttons of the line at the foot, from left to right."""
+    # (In one look: the window can change between two.)
+    all = sorted((n for n in t.nodes("Datebook") if n["role"] == "Button"), key=lambda n: n["x"])
+    low = max(n["y"] for n in all)
+    return [n["name"] for n in all if abs(n["y"] - low) < 4]
+
+
 @test
 def a_new_version_is_installed():
     """It says that there is one. A click puts it in the place of this one,
@@ -2760,6 +2918,7 @@ def a_new_version_is_installed():
     t.press("Button", "Install")
     t.sees("Datebook 2026.12.25-10 couldn’t be installed: the download was damaged. Nothing was changed.")
     assert own.stat() == was and not left(), left()
+    assert foot(t) == ["Later", "Try Again"], foot(t)
     archive.write_bytes(sound)
     (github / "holds").touch()
     t.press("Button", "Try Again")
@@ -2767,6 +2926,7 @@ def a_new_version_is_installed():
     # (At once, though GitHub doesn't say another word.)
     t.press("Button", "Stop")
     t.sees(offer)
+    assert foot(t) == ["Later", "What’s New", "Install"], foot(t)
     (github / "holds").unlink()
     t.wait("nothing left of it", lambda: not left())
     t.press("Button", "Later")
@@ -3248,9 +3408,9 @@ def an_answer_from_the_mail_program_is_kept():
     for words, says in ((("perhaps", uid), "isn’t an answer"), (("yes",), "needs"), (("yes", uid, "--at", "friday"), "isn’t a start"), (("yes", uid, "--mail", "x"), "doesn’t know")):
         said = t.cli("--answer", *words, code=1)
         assert said.startswith("datebook: ") and says in said and said.count("\n") == 1, said
-    # Without Google it can't know whether that has it.
+    # Without Google it can't know whether that has it, and says so.
     t.tell(fault={"kind": "status", "status": 503, "always": True})
-    assert "Google didn’t say" in t.cli("--answer", "yes", "other@elsewhere.example", code=3)
+    assert "whether it is elsewhere isn’t known" in t.cli("--answer", "yes", "other@elsewhere.example", code=3)
     t.tell(clear=True)
     assert len(t.changes()) == n, t.changes()
     # An open window shows it, and a "no" takes the block along.
@@ -3368,6 +3528,666 @@ def the_header_has_the_set_while_the_sidebar_is_hidden():
     t.wait("every calendar", lambda: t.slab("Rowing") and "Everything" in shown()["name"])
     t.do("sidebar")
     t.wait("it to go", lambda: not shown())
+
+
+# Accounts at Fastmail and at other CalDAV servers.
+
+
+def ics(uid, title, start, end, *lines):
+    return "\r\n".join(["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Somebody//Else//EN", "BEGIN:VEVENT", f"UID:{uid}", "DTSTAMP:20270101T000000Z", f"DTSTART:{start}", f"DTEND:{end}", f"SUMMARY:{title}", *lines, "END:VEVENT", "END:VCALENDAR", ""])
+
+
+@test
+def other_accounts_stand_beside_those_at_google():
+    """Their events are in the week, the search, the card and what other
+    programs get. What changes there comes over, and looking at it changes
+    nothing."""
+    t = yield T("others", "--accounts", "ordinary+both")
+    t.app()
+    t.wait("the week", lambda: t.slab("Dentist") and t.slab("Physio") and t.slab("Rehearsal") and t.slab("Compost delivery"))
+    # A day of a series that was moved is where it was moved to, once.
+    t.wait("the book club", lambda: t.slab("Book club, at Tom’s"))
+    assert not t.slab("Book club"), "the day it was moved from"
+    t.dav(put={"account": FASTMAIL, "calendar": PERSONAL, "file": "choir.ics", "text": ics("choir-1", "Choir trip", "20270115T140000Z", "20270115T150000Z")})
+    t.dav(remove={"account": CLOUD, "calendar": GARDEN, "file": "compost.ics"})
+    t.do("sync")
+    t.wait("what changed there", lambda: t.slab("Choir trip") and not t.slab("Compost delivery"))
+    assert t.slab("Dentist") and t.slab("Water the beds")
+    t.do("event:" + t.key_of("Dinner with the neighbours", "14"))
+    t.sees("Personal, sam@example.org", "Lena Smit", "3 guests")
+    t.sees("Going?", "Yes", "Maybe", "No")
+    told = json.loads(t.cli("--print", "2027-01-15"))
+    trip = next(e for e in told if e["title"] == "Choir trip")
+    assert (trip["account"], trip["calendar"], trip["start"][:16]) == (FASTMAIL, "Personal", "2027-01-15T15:00"), trip
+    said = t.cli("--sync")
+    assert "sam@example.org, Fastmail: 3 calendars" in said and "sam, cloud.example.org: 1 calendars" in said, said
+    ways = {a["method"] for a in t.dav(asked=True)}
+    assert ways <= {"PROPFIND", "REPORT", "GET", "OPTIONS"}, ways
+
+
+LATER = ("DTSTAMP", "LAST-MODIFIED", "SEQUENCE", "X-KEPT-BY")
+
+
+def lasting(text):
+    """The lines that a change of something else leaves as they were."""
+    return [l for l in text.split("\r\n") if not l.startswith(LATER)]
+
+
+@test
+def an_event_elsewhere_is_changed_and_taken_back():
+    """Dragged, named anew and deleted, each with Undo. What another program
+    wrote in it, and Datebook doesn't know, stays."""
+    t = yield T("others-changed", "--accounts", "ordinary+both")
+    t.dav(put={"account": FASTMAIL, "calendar": PERSONAL, "file": "trip.ics", "text": ics("trip-1", "Choir trip", "20270115T140000Z", "20270115T150000Z", "X-SEATS;X-BY=bus:12", "CATEGORIES:Choir,Away")})
+    first = t.dav_texts()["trip.ics"]
+    t.app()
+    n = t.wait("the trip", lambda: t.slab("Choir trip", "15:00 to 16:00"))
+    t.pull((n["x"] + 40, n["y"] + n["height"] / 2), t.spot(16, "14:30"))
+    t.wait("it there", lambda: t.slab("Choir trip", "14:00 to 15:00"))
+    moved = t.at_dav("Choir trip", lambda x: "20270116T1" in x)
+    assert "X-SEATS;X-BY=bus:12\r\nCATEGORIES:Choir,Away\r\n" in moved and "UID:trip-1\r\n" in moved, moved
+    t.do("event:" + t.key_of("Choir trip", "16"))
+    t.do("edit:title")
+    t.type(" to Ghent")
+    t.key(ENTER)
+    t.at_dav("Choir trip to Ghent", lambda x: "20270116T1" in x)
+    t.do("undo")
+    t.at_dav("Choir trip", lambda x: "20270116T1" in x)
+    t.do("undo")
+    back = t.at_dav("Choir trip", lambda x: "20270116T1" not in x)
+    assert sorted(l for l in lasting(back) if not l.startswith("DT")) == sorted(l for l in lasting(first) if not l.startswith("DT")), (back, first)
+    t.wait("it back", lambda: t.slab("Choir trip", "15:00 to 16:00"))
+    t.key(ESC)
+    t.closed()
+    # A deletion that is taken back in time is never sent, and one that isn't
+    # comes back whole.
+    t.do("event:" + t.key_of("Choir trip", "15"))
+    t.do("delete")
+    t.wait("it gone", lambda: not t.slab("Choir trip"))
+    t.do("undo")
+    t.wait("it back", lambda: t.slab("Choir trip"))
+    t.do("redo")
+    t.wait("it gone there", lambda: "trip.ics" not in t.dav_texts(), 30)
+    assert [m for m, _ in t.dav_changes()].count("DELETE") == 1, t.dav_changes()
+    t.do("undo")
+    again = t.at_dav("Choir trip", lambda x: "X-SEATS;X-BY=bus:12" in x)
+    assert lasting(again) == lasting(back), (again, back)
+    assert not t.dav(mail=True) and not t.changes(), (t.dav(mail=True), t.changes())
+
+
+@test
+def a_series_elsewhere_changes_by_day_and_as_a_whole():
+    t = yield T("others-series", "--accounts", "ordinary+cloud")
+    t.app()
+    beds = lambda day: [(e["title"], e["start"][11:16]) for e in json.loads(t.cli("--print", f"2027-01-{day}")) if "beds" in e["title"]]
+    t.wait("the series", lambda: t.slab("Water the beds"))
+    t.do("event:" + t.key_of("Water the beds", "14"))
+    t.do("edit:when")
+    t.type("9:00")
+    t.key(ENTER)
+    t.answer_alert("This Event")
+    one = t.at_dav("Water the beds", lambda x: "RECURRENCE-ID" in x, CLOUD, GARDEN)
+    assert one.count("BEGIN:VEVENT") == 2 and "RRULE:FREQ=WEEKLY;BYDAY=MO,TH" in one and len(t.dav_texts(CLOUD, GARDEN)) == 3, one
+    assert [beds(d) for d in ("11", "14", "18")] == [[("Water the beds", h)] for h in ("07:30", "09:00", "07:30")]
+    # From a day on it is a series of its own, and one again with Undo.
+    t.do("event:" + t.key_of("Water the beds", "18"))
+    t.do("edit:title")
+    t.type(" and pots")
+    t.key(ENTER)
+    t.answer_alert("This and Following")
+    t.at_dav("Water the beds and pots", lambda x: "RRULE" in x, CLOUD, GARDEN)
+    t.at_dav("Water the beds", lambda x: "UNTIL=" in x, CLOUD, GARDEN)
+    assert [beds(d)[0][0] for d in ("14", "18", "21")] == ["Water the beds", "Water the beds and pots", "Water the beds and pots"]
+    t.do("undo")
+    t.wait("one file", lambda: len(t.dav_texts(CLOUD, GARDEN)) == 3, 30)
+    t.at_dav("Water the beds", lambda x: "UNTIL=" not in x and "RECURRENCE-ID" in x, CLOUD, GARDEN)
+    # A day that goes is left out of the rest.
+    t.key(ESC)
+    t.closed()
+    t.do("event:" + t.key_of("Water the beds", "11"))
+    t.do("delete")
+    t.answer_alert("This Event")
+    t.at_dav("Water the beds", lambda x: "EXDATE" in x, CLOUD, GARDEN)
+    assert [beds(d) for d in ("11", "14")] == [[], [("Water the beds", "09:00")]]
+    t.do("undo")
+    t.at_dav("Water the beds", lambda x: "EXDATE" not in x and "RECURRENCE-ID" in x, CLOUD, GARDEN)
+
+
+@test
+def an_event_goes_from_google_to_another_account():
+    """And back. It is never in neither of them, and its block at work goes
+    along."""
+    t = yield T("others-moved", "--accounts", "ordinary+both")
+    t.app()
+    t.wait("the week", lambda: t.slab("Dentist") and t.slab("Compost delivery"))
+    # The other accounts can show that the person is busy, and what for isn't
+    # said there.
+    t.do("event:" + t.key_of("Dentist"))
+    t.wait("the card", lambda: t.node("Dialog", "Dentist"))
+    t.do(f"busy:{PERSONAL_KEY}")
+    busy = t.at_dav("Busy", lambda x: "20270113T1430" in x)
+    assert "Dentist" not in busy and "LOCATION" not in busy and "CLASS:PRIVATE" in busy, busy
+    t.sees(f"Shown as busy in {FASTMAIL}")
+    t.do("nudge:0+15")
+    t.at_dav("Busy", lambda x: "20270113T1445" in x)
+    t.at_google("Dentist", starts("14:45"))
+    t.do(f"into:{GARDEN_KEY}")
+    t.at_dav("Dentist", lambda x: "20270113T1445" in x, CLOUD, GARDEN)
+    t.wait("it gone at Google", lambda: not t.google("Dentist"), 30)
+    t.sees("Garden, sam", f"Shown as busy in {FASTMAIL}")
+    t.do("undo")
+    t.at_google("Dentist", starts("14:45"))
+    t.wait("it gone there", lambda: not any("Dentist" in x for x in t.dav_texts(CLOUD, GARDEN).values()), 30)
+    t.key(ESC)
+    t.closed()
+    # The other way, with what only Google has: its colour is there to choose.
+    t.do("event:" + t.key_of("Compost delivery", "16"))
+    t.wait("the card", lambda: t.node("Dialog", "Compost delivery"))
+    assert t.offers("into:") and not t.offers("colour:") and not t.offers("google") and not t.offers("copy-link")
+    t.do(f"into:{PRIVATE}/{PRIVATE}")
+    e = t.at_google("Compost delivery", starts("12:00", "16"))
+    assert e["location"] == "Gate", e
+    t.wait("it gone there", lambda: "compost.ics" not in t.dav_texts(CLOUD, GARDEN), 30)
+    t.wait("the menu", lambda: t.offers("colour:") and t.offers("google"))
+    assert not t.dav(mail=True) and not t.mail()
+
+
+@test
+def new_events_go_to_another_account():
+    """From New Event, a command and a file, with the reminder that its
+    calendar has as a standard."""
+    t = yield T("others-new", "--accounts", "ordinary+both")
+    t.app()
+    t.wait("the week", lambda: t.slab("Dentist") and t.slab("Compost delivery"))
+    t.start("--new", "--title", "Swim", "--at", "2027-01-14T17:00:00+01:00", "--account", FASTMAIL)
+    t.sees("Tomorrow, 17:00 to 18:00", "Calendar: Personal", title="New Event")
+    t.press("Button", "Add Event", "New Event")
+    swim = t.at_dav("Swim", lambda x: "20270114T170000" in x)
+    assert "BEGIN:VALARM" in swim and "TRIGGER:-PT10M" in swim and "BEGIN:VTIMEZONE" in swim, swim
+    # What a calendar is called here, its colour and its reminder are nobody
+    # else's: the server isn't asked for them.
+    n = len(t.dav_changes())
+    t.do(f"standard-reminder:30:{GARDEN_KEY}")
+    t.do(f"calendar-colour:3:{GARDEN_KEY}")
+    t.do(f"rename-calendar:{GARDEN_KEY}")
+    t.sees("Datebook shows this name on this computer alone.", title="Rename Calendar")
+    t.type("Allotment")
+    t.key(ENTER)
+    t.do("tab:calendars", "Datebook")
+    t.wait("the name", lambda: "Allotment" in t.text("Datebook"))
+    t.do("sync")
+    time.sleep(1)
+    assert "Allotment" in t.text("Datebook") and len(t.dav_changes()) == n, t.dav_changes()
+    (t.d.dir / "fair.ics").write_text(opened("fair"))
+    t.start(str(t.d.dir / "fair.ics"))
+    t.sees("Tuesday, 19 January, 10:00 to 17:00", title="New Event")
+    t.do(f"into:{GARDEN_KEY}", "New Event")
+    t.sees("Allotment", "Eva Bos and Mona Visser not invited", title="New Event")
+    t.press("Button", "Add Event", "New Event")
+    fair = t.at_dav("Harbour fair", lambda x: "20270119T" in x, CLOUD, GARDEN)
+    assert "ATTENDEE" not in fair and "ORGANIZER" not in fair and "TRIGGER:-PT30M" in fair, fair
+    assert not t.dav(mail=True) and not t.mail() and not t.changes()
+
+
+@test
+def guests_elsewhere_are_invited_by_their_server():
+    """It mails whenever something with guests is saved. So there is no way to
+    do that quietly, and each step says so first."""
+    t = yield T("others-invite", "--accounts", "ordinary+both")
+    t.app()
+    t.wait("the week", lambda: t.slab("Physio"))
+    # A server that sends nothing can't be chosen for it.
+    t.start("--new", "Drinks thu 17:00 with lena@example.net")
+    t.wait("both ways", lambda: t.node("Button", "Save Without Mail", "New Event"))
+    t.do(f"into:{GARDEN_KEY}", "New Event")
+    t.sees("cloud.example.org doesn’t send invitations.", title="New Event")
+    assert not t.node("Button", "Invite 1 Person", "New Event")["enabled"]
+    t.do(f"into:{PERSONAL_KEY}", "New Event")
+    t.wait("the button", lambda: t.node("Button", "Invite 1 Person", "New Event")["enabled"])
+    assert not t.node("Button", "Save Without Mail", "New Event")
+    t.do("add-quietly", "New Event", ok=False)
+    t.do("add", "New Event")
+    text = t.at_dav("Drinks", lambda x: "ATTENDEE" in x)
+    assert "ORGANIZER;CN=Sam Vos:mailto:sam@example.org\r\n" in text and "SCHEDULE-STATUS=1.1" in text, text
+    t.dav_mail("lena REQUEST")
+    # In the card: one's own reminder is nobody's business, and the rest
+    # waits for Send Changes.
+    t.do("event:" + t.key_of("Drinks", "2027-01-14"))
+    t.sees("Drinks", "not answered")
+    t.do("remind:5")
+    t.at_dav("Drinks", lambda x: "TRIGGER:-PT5M" in x)
+    t.do("invite:tom@nowhere.example")
+    t.do("nudge:0+30")
+    t.wait("the foot", lambda: t.node("Button", "Send Changes") and t.node("Button", "Revert"))
+    assert not t.node("Button", "Save Without Mail")
+    t.do("send:quiet")
+    # The question on the way out has two ways too.
+    t.do("close-card")
+    t.asks("Keep Editing", "Revert", "Send Changes")
+    t.answer_alert("Keep Editing")
+    t.sync()
+    assert "T170000" in t.at_dav("Drinks", lambda x: True)
+    t.press("Button", "Send Changes")
+    t.at_dav("Drinks", lambda x: "T173000" in x and "nowhere.example" in x)
+    t.dav_mail("lena REQUEST")
+    t.wait("that Tom wasn't reached", lambda: (t.node("ListItem", "tom") or {}).get("value") == "not answered, not reached")
+    # The pointer on those words finds the reason, not the words again.
+    # (They end where the sign of the answer begins.)
+    n, c = t.still("the guest", lambda: t.node("ListItem", "tom")), t.d.window("Datebook")["content"]
+    x, y = c["x"] + n["x"] + n["width"] - 60, c["y"] + n["y"] + n["height"] / 2
+    t.ts("move", x, y - 60)
+    t.ts("move", x, y)
+    t.wait("a tip", t.tip)
+    assert t.tip() == "The server couldn’t deliver mail to this address.", t.tip()
+    t.ts("move", 5, 5)
+    # Deleted, and back: both are mailed, and both are asked about.
+    t.do("delete")
+    t.asks("Cancel", "Delete and Tell")
+    t.answer_alert("Delete and Tell")
+    t.wait("it gone there", lambda: "SUMMARY:Drinks" not in "".join(t.dav_texts().values()), 30)
+    t.dav_mail("lena CANCEL")
+    t.do("undo")
+    t.sees("“Drinks” comes back, and Fastmail invites its guests again.", title="Undo")
+    t.answer_alert("Cancel")
+    t.do("undo")
+    t.answer_alert("Undo")
+    t.at_dav("Drinks", lambda x: "T173000" in x)
+    t.dav_mail("lena REQUEST")
+    assert not t.changes() and not t.mail()
+
+
+@test
+def an_invitation_elsewhere_is_answered_and_removed():
+    t = yield T("others-answer", "--accounts", "ordinary+fastmail")
+    title = "Dinner with the neighbours"
+    gone = lambda: t.wait("it gone there", lambda: title not in "".join(t.dav_texts().values()), 30)
+    t.app()
+    t.wait("the week", lambda: t.slab(title))
+    t.do("event:" + t.key_of(title, "14"))
+    t.wait("the card", lambda: t.node("Dialog", title) and t.node("Button", "Maybe"))
+    # (There is no place for a few words with an answer.)
+    assert not t.node("Button", "Add a note")
+    for command in ("edit:note", "edit:title", "edit:guests", "nudge:0+15", f"into:{PRIVATE}/{PRIVATE}"):
+        t.do(command, ok=False)
+    t.do("reply:yes")
+    t.at_dav(title, lambda x: re.search(r"ATTENDEE[^\r]*PARTSTAT=ACCEPTED[^\r]*sam@example", x))
+    t.dav_mail("lena REPLY ACCEPTED")
+    # Away without a word, and back with one.
+    t.do("delete")
+    t.asks("Cancel", "Remove Without Mail", "Remove and Tell")
+    t.answer_alert("Remove Without Mail")
+    gone()
+    t.do("undo")
+    t.sees(f"“{title}” comes back, and Fastmail tells the organiser your answer again.", title="Undo")
+    t.answer_alert("Undo")
+    t.at_dav(title, lambda x: "PARTSTAT=ACCEPTED" in x)
+    # (So that is all that was mailed.)
+    t.dav_mail("lena REPLY ACCEPTED")
+    # Once more is as quiet as it was the first time.
+    t.do("redo")
+    gone()
+    t.do("undo")
+    t.answer_alert("Undo")
+    t.at_dav(title, lambda x: "PARTSTAT=ACCEPTED" in x)
+    t.dav_mail("lena REPLY ACCEPTED")
+    t.wait("it back", lambda: t.slab(title))
+    t.do("event:" + t.key_of(title, "14"))
+    t.do("delete")
+    t.answer_alert("Remove and Tell")
+    gone()
+    t.dav_mail("lena REPLY DECLINED")
+    assert [m for m, _ in t.dav_changes()] == ["PUT", "DELETE", "PUT", "DELETE", "PUT", "DELETE"], t.dav_changes()
+    # One without an answer yet comes back without a question.
+    t.dav(put={"account": FASTMAIL, "calendar": PERSONAL, "file": "tea.ics", "text": ics("tea", "Tea at Lena’s", "20270115T140000Z", "20270115T150000Z", "ORGANIZER;CN=Lena Smit:mailto:lena@example.net", "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:sam@example.org")})
+    t.sync()
+    t.wait("it", lambda: t.slab("Tea at Lena’s"))
+    t.do("event:" + t.key_of("Tea at Lena’s", "15"))
+    t.do("delete")
+    t.answer_alert("Remove Without Mail")
+    t.wait("it gone there", lambda: "tea.ics" not in t.dav_texts(), 30)
+    t.do("undo")
+    t.at_dav("Tea at Lena’s", lambda x: True)
+    t.wait("it back", lambda: t.slab("Tea at Lena’s"))
+    t.misses("May they hear")
+    t.dav_mail()
+
+
+@test
+def a_server_that_mails_nobody_keeps_its_meetings():
+    """There a meeting rings and goes, and nothing else: its guests would
+    never hear of it."""
+    t = yield T("others-quiet", "--accounts", "ordinary+cloud")
+    t.dav(put={"account": CLOUD, "calendar": GARDEN, "file": "talk.ics", "text": ics("talk", "Seed swap", "20270115T140000Z", "20270115T150000Z", "ORGANIZER:mailto:lena@example.net", "ATTENDEE;PARTSTAT=ACCEPTED:mailto:lena@example.net", "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:sam@example.org")})
+    t.app()
+    t.wait("it", lambda: t.slab("Seed swap"))
+    t.do("event:" + t.key_of("Seed swap", "15"))
+    t.wait("the card", lambda: t.node("Dialog", "Seed swap"))
+    for command in ("edit:title", "edit:guests", "nudge:0+15", "reply:yes"):
+        t.do(command, ok=False)
+    assert not t.dav_changes()
+    t.do("remind:5")
+    t.at_dav("Seed swap", lambda x: "TRIGGER:-PT5M" in x, CLOUD, GARDEN)
+    t.do("delete")
+    t.wait("it gone there", lambda: "talk.ics" not in t.dav_texts(CLOUD, GARDEN), 30)
+    t.do("undo")
+    t.at_dav("Seed swap", lambda x: "ATTENDEE" in x, CLOUD, GARDEN)
+    assert not t.dav(mail=True)
+    # Nor is anyone added to what is one's own there.
+    t.do("event:" + t.key_of("Compost delivery", "16"))
+    t.do("invite:lena@example.net", ok=False)
+    t.sync()
+    assert "ATTENDEE" not in t.at_dav("Compost delivery", lambda x: True, CLOUD, GARDEN)
+
+
+@test
+def an_invitation_elsewhere_rings_and_is_answered():
+    t = yield T("others-rings", "--accounts", "ordinary+both", *RINGS)
+    t.notifications()
+    t.app()
+    t.wait("the first round", lambda: "SUMMARY:Physio" in "".join(t.dav_texts().values()) and t.kept("SELECT 1 FROM rang WHERE key LIKE 'invite %'"))
+    guest = "ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:sam@example.org"
+    for account, calendar, file, title in ((FASTMAIL, PERSONAL, "tea.ics", "Tea at Lena’s"), (CLOUD, GARDEN, "swap.ics", "Seed swap")):
+        t.dav(put={"account": account, "calendar": calendar, "file": file, "text": ics(file, title, "20270115T140000Z", "20270115T150000Z", "ORGANIZER;CN=Lena Smit:mailto:lena@example.net", guest)})
+    t.sync()
+    said = lambda title: next((n for n in t.noted()["notifications"] if title in json.dumps(n, ensure_ascii=False)), None)
+    t.wait("the invitation", lambda: said("Tea at Lena’s"))
+    assert [w for _, w in said("Tea at Lena’s")["actions"]][:2] == ["Yes", "No"], said("Tea at Lena’s")
+    t.answer("Yes")
+    t.at_dav("Tea at Lena’s", lambda x: "PARTSTAT=ACCEPTED" in x)
+    t.dav_mail("lena REPLY ACCEPTED")
+    # (A server that sends nothing takes no answer.)
+    swap = said("Seed swap")
+    assert swap is None or "Yes" not in [w for _, w in swap["actions"]], swap
+    # And a mail program that already answered isn't followed by a second mail.
+    assert "would mail this answer once more" in t.cli("--answer", "no", "tea.ics", code=4)
+
+
+@test
+def a_time_is_found_with_guests_elsewhere():
+    """Their server says when they are busy, without what with."""
+    t = yield T("others-plan", "--accounts", "ordinary+both")
+    t.app()
+    t.wait("the week", lambda: t.slab("Physio"))
+    said = json.loads(t.cli("--free", "1h", "lena@example.net", "stranger@elsewhere.example"))
+    assert said["not_shared"] == ["stranger@elsewhere.example"], said
+    assert not any("2027-01-13T13:30" < x["from"] < "2027-01-13T16:00" for x in said["times"]), said["times"][:4]
+    t.do("new-at:2027-01-14T09:00+60")
+    t.type("Plan the garden")
+    t.do(f"into:{PERSONAL_KEY}")
+    t.do("invite:lena@example.net")
+    t.press("Button", "Find a Time")
+    t.sees("Everyone is free", "shares busy times")
+    t.misses("Google can’t be reached")
+    row = t.wait("a time", lambda: next((n for n in t.nodes() if n["role"] == "ListItem" and n["name"].startswith("Tomorrow, 16:00")), None))
+    t.press("ListItem", row["name"])
+    t.press("Button", "Invite 1 Person")
+    t.at_dav("Plan the garden", lambda x: "T160000" in x and "lena@example.net" in x)
+    t.dav_mail("lena REQUEST")
+    # One that is there already doesn't stand in its own way.
+    t.do("event:" + t.key_of("Plan the garden", "2027-01-14"))
+    t.press("Button", "Find a Time")
+    t.wait("its own time", lambda: next((n for n in t.nodes() if n["role"] == "ListItem" and n["name"].startswith("Tomorrow, 16:00")), None))
+    t.press("Button", "Cancel")
+    # The guests' server away: that is said by its name.
+    assert not t.changes() and not t.mail()
+    assert not any("example.net" in json.dumps(a) for a in t.asked() if not a["path"].endswith("freeBusy"))
+
+
+@test
+def what_changed_there_meanwhile_is_asked_about():
+    """Nothing is written over what the person hasn't seen."""
+    t = yield T("others-clash", "--accounts", "ordinary+fastmail")
+    t.app()
+    t.wait("the week", lambda: t.slab("Physio", "8:30"))
+    key = t.key_of("Physio", "12")
+    there = t.dav_texts()["physio2.ics"]
+    t.dav(put={"account": FASTMAIL, "calendar": PERSONAL, "file": "physio2.ics", "text": there.replace("SUMMARY:Physio", "SUMMARY:Physio with Lena")})
+    t.do("event:" + key)
+    t.do("edit:title")
+    t.type(" again")
+    t.key(ENTER)
+    t.sees("This was changed elsewhere too. At Fastmail it says now:", "Physio with Lena")
+    assert "Physio with Lena" in t.dav_texts()["physio2.ics"]
+    t.press("Button", "Keep Mine")
+    kept = t.at_dav("Physio again", lambda x: "LOCATION:Dijk 3" in x)
+    assert "TRIGGER:-PT15M" in kept, kept
+
+
+@test
+def what_changes_while_someone_types_is_asked_about():
+    """The other text is in the window before they are done, under the field.
+    They began with the old one, and nobody's words are lost."""
+    t = yield T("overtaken")
+    t.app()
+    t.wait("the week", lambda: t.slab("Dentist"))
+    dentist = t.google("Dentist")[0]
+    t.do("event:" + t.key_of("Dentist"))
+    t.do("edit:title")
+    t.type(" again")
+    t.put(PRIVATE, PRIVATE, id=dentist["id"], summary="Dentist, with Noor")
+    t.sync()
+    t.wait("it under the field", lambda: t.slab("Dentist, with Noor"))
+    t.key(ENTER)
+    t.sees("This was changed elsewhere too. At Google it says now:", "Dentist, with Noor")
+    assert t.google("Dentist, with Noor") and not t.google("Dentist again")
+    t.press("Button", "Keep Mine")
+    t.at_google("Dentist again", starts("14:30"))
+    # The next change begins with what is there now.
+    t.do("edit:title")
+    t.type(" today")
+    t.key(ENTER)
+    t.at_google("Dentist again today", starts("14:30"))
+    t.key(ESC)
+    t.closed()
+    # A change of a meeting waits for its button, and the other one comes then.
+    budget = t.google("Budget with Mona", STUDIO)[0]
+    t.do("event:" + t.key_of("Budget with Mona", "2027-01-11"))
+    t.do("edit:title")
+    t.type(" and Joost")
+    t.key(ENTER)
+    t.sees("Send Changes")
+    t.put(STUDIO, STUDIO, id=budget["id"], summary="Budget, short")
+    t.sync()
+    t.wait("it in the copy", lambda: any("Budget, short" in body for body, in t.kept("SELECT json FROM events")))
+    t.do("send:quiet")
+    t.sees("This was changed elsewhere too. At Google it says now:", "Budget, short")
+    assert t.google("Budget, short", STUDIO) and not t.mail()
+    t.press("Button", "Keep Theirs")
+    t.wait("theirs", lambda: t.slab("Budget, short"))
+    assert t.google("Budget, short", STUDIO) and not t.mail()
+
+
+@test
+def a_meeting_that_moves_while_its_change_waits_keeps_the_change():
+    """Someone else moves it before Send Changes. Another part goes along
+    with their time, and for a time of the person's own they are asked."""
+    t = yield T("moved-waits")
+    t.app()
+    t.wait("the week", lambda: t.slab("Budget with Mona"))
+    budget = t.google("Budget with Mona", STUDIO)[0]
+    t.do("event:" + t.key_of("Budget with Mona", "2027-01-11"))
+    t.do("edit:place")
+    t.key(CTRL, 30)
+    t.type("Room 9")
+    t.key(ENTER)
+    t.sees("Send Changes")
+    t.put(STUDIO, STUDIO, id=budget["id"], start=at("13:00", "11"), end=at("14:00", "11"))
+    t.sync()
+    t.wait("their time in the card", lambda: "13:00 to 14:00" in t.text("Datebook"))
+    t.sees("Room 9", "Send Changes")
+    t.do("send:quiet")
+    t.at_google("Budget with Mona", lambda e: e.get("location") == "Room 9" and starts("13:00", "11")(e), STUDIO)
+    # A time of one's own.
+    t.do("edit:when")
+    t.type("16:00")
+    t.key(ENTER)
+    t.sees("Send Changes", "16:00 to 17:00")
+    t.put(STUDIO, STUDIO, id=budget["id"], start=at("15:00", "11"), end=at("15:30", "11"))
+    t.sync()
+    t.wait("it in the copy", lambda: any("T15:00" in body and "Budget with Mona" in body for body, in t.kept("SELECT json FROM events")))
+    t.sees("Send Changes", "16:00 to 17:00")
+    t.do("send:quiet")
+    t.sees("This was changed elsewhere too. At Google it says now:", "15:00 to 15:30")
+    assert starts("15:00", "11")(t.google("Budget with Mona", STUDIO)[0])
+    t.press("Button", "Keep Mine")
+    t.at_google("Budget with Mona", starts("16:00", "11"), STUDIO)
+    # What is being typed goes along too, for an event without guests as well.
+    t.key(ESC)
+    t.closed()
+    brand = t.google("Brand book", STUDIO)[0]
+    t.do("event:" + t.key_of("Brand book", "2027-01-11"))
+    t.do("edit:title")
+    t.type(" cover")
+    t.put(STUDIO, STUDIO, id=brand["id"], start=at("09:45", "12"), end=at("10:30", "12"))
+    t.sync()
+    t.wait("it there", lambda: t.slab("Brand book", "9:45"))
+    t.key(ENTER)
+    t.at_google("Brand book cover", starts("09:45", "12"), STUDIO)
+    t.wait("the card", lambda: t.node("Dialog", "Brand book cover"))
+    t.key(ESC)
+    t.closed()
+    # One that is deleted takes its unsent change with it, and doesn't stay
+    # in the week as if it were there.
+    t.do("event:" + t.key_of("Budget with Mona", "2027-01-11"))
+    t.do("edit:place")
+    t.type(" or 10")
+    t.key(ENTER)
+    t.sees("Send Changes")
+    t.put(STUDIO, STUDIO, id=budget["id"], status="cancelled")
+    t.sync()
+    t.closed()
+    assert not t.slab("Budget with Mona") and not t.mail()
+
+
+@test
+def an_answer_given_by_mail_is_not_sent_again_by_a_server():
+    """A mail program mailed the answer. A server that mails by itself would
+    do it once more, so nothing goes there, and the caller hears that."""
+    t = yield T("twice", "--accounts", "ordinary+fastmail")
+    t.cli("--sync")
+    before = len(t.dav(asked=True))
+    said = t.cli("--answer", "yes", "3F2504E0-4F89-11D3-9A0C-0305E82C3301", "--account", FASTMAIL, code=4)
+    assert "Fastmail" in said, said
+    assert t.dav(asked=True)[before:] == []
+    assert not t.kept("SELECT 1 FROM changes")
+
+
+@test
+def a_refused_password_is_asked_for_once():
+    """A server can lock an account after some wrong tries. What was read
+    stays, and a new password under Integrations is tried by itself."""
+    t = yield T("password", "--accounts", "ordinary+fastmail")
+    t.app()
+    t.wait("the week", lambda: t.slab("Physio") and t.slab("Dentist"))
+    t.dav(password={"account": FASTMAIL, "password": "another one"})
+    t.do("sync")
+    t.sees("sam@example.org: Fastmail doesn’t accept this password.", "Open Integrations")
+    wrong = lambda: [a for a in t.dav(asked=True) if a["account"] == ""]
+    n = len(wrong())
+    assert n >= 1
+    # Another program asks for a round of every account. Google's are asked.
+    for _ in range(3):
+        rounds = len(t.asked())
+        t.cli("--answer", "yes", "nothing-here", code=3)
+        assert len(t.asked()) > rounds
+    assert len(wrong()) == n, wrong()[n:]
+    assert t.slab("Physio") and t.slab("Dentist")
+    (t.d.dir / "google/fastmail-secrets" / FASTMAIL).write_text("another one")
+    t.listed("fastmail", lambda all: all)
+    t.dav(put={"account": FASTMAIL, "calendar": PERSONAL, "file": "again.ics", "text": ics("again-1", "Back again", "20270115T190000Z", "20270115T200000Z")})
+    t.wait("the account again", lambda: "accept this password" not in t.text())
+    t.do("sync")
+    t.wait("what is new there", lambda: t.slab("Back again"))
+
+
+@test
+def the_app_password_stays_where_it_is():
+    """In no file of ours, no log, no command line and no variable, also when
+    a server refuses it."""
+    t = yield T("secret", "--accounts", "ordinary+both")
+    t.app()
+    t.wait("the week", lambda: t.slab("Physio") and t.slab("Water the beds"))
+    t.dav(password={"account": FASTMAIL, "password": "another one"})
+    t.do("sync")
+    t.sees("Fastmail doesn’t accept this password.")
+    secret = [APP_PASSWORD.encode()] + [base64.b64encode(f"{who}:{APP_PASSWORD}".encode()) for who in (FASTMAIL, CLOUD)]
+    has = lambda b: any(s in b for s in secret)
+    own = t.d.own()
+    for root in (own["XDG_DATA_HOME"], own["XDG_CONFIG_HOME"], own.get("XDG_CACHE_HOME", own["XDG_DATA_HOME"])):
+        for f in Path(root).rglob("*"):
+            assert not f.is_file() or not has(f.read_bytes()), f
+    assert not has((t.d.dir / "datebook.log").read_bytes())
+    for p in t.procs:
+        assert not has(Path(f"/proc/{p.pid}/cmdline").read_bytes() + Path(f"/proc/{p.pid}/environ").read_bytes())
+    assert all(a["clean"] for a in t.dav(asked=True)), "it was in an address or a body"
+
+
+@test
+def the_page_says_what_an_account_needs():
+    """What is wrong with each, in words that say what to do. An address
+    without https gets no request at all."""
+    t = yield T("needs", "--accounts", "none+both", "--fresh")
+    t.dav(fault={"kind": "status", "status": 403, "account": FASTMAIL, "always": True})
+    t.listed("calendar", lambda all: [a | {"server": a["server"].replace("https://", "http://")} for a in all])
+    t.start()
+    t.sees("Your accounts", "This app password gives no access to calendars.", "The address of cloud.example.org has no https.", "Without https others could read your password")
+    assert not [a for a in t.dav(asked=True) if a["account"] == CLOUD], "the password went over http"
+    # What is too long for its line goes on under it, as in Russian.
+    high = lambda: t.node("ListItem", FASTMAIL)["height"]
+    english = high()
+    s = json.loads(t.ts("ipc", '{"type":"get_settings"}'))["settings"]
+    speak = lambda code: t.ts("ipc", json.dumps({"type": "set_settings", "settings": s | {"language": code}}))
+    speak("ru")
+    t.sees("Этот пароль приложения не даёт доступа к календарям.")
+    t.wait("a second line", lambda: high() > english + 10)
+    speak("en")
+    t.wait("one line again", lambda: high() == english)
+    # Both are put right under Integrations.
+    t.dav(clear=True)
+    t.listed("calendar", lambda all: [a | {"server": a["server"].replace("http://", "https://")} for a in all])
+    t.listed("fastmail", lambda all: all)
+    t.sees("3 calendars, 8 events", "1 calendar, 3 events")
+    t.misses("https")
+    # Nothing here is Google's, so its page for a new calendar isn't
+    # offered. When colleagues are busy Fastmail can say too.
+    t.do("welcomed")
+    t.wait("the week", lambda: t.slab("Rehearsal"))
+    t.do("new-calendar", ok=False)
+    t.do("tab:calendars")
+    t.sees("sam@example.org", "Choir", "Garden")
+    t.sees("Colleagues")
+
+
+@test
+def olo_and_datebook_ring_once_together():
+    """Olo's own Calendar reminds of these accounts too. What it rings, by
+    what it wrote down today, Datebook leaves to it, and rings the rest."""
+    t = yield T("once", *RINGS, "--accounts", "ordinary+fastmail", now=clock("16:44:56"))
+    alarm = ["BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT15M", "END:VALARM"]
+    for name in ("theirs", "ours"):
+        t.dav(put={"account": FASTMAIL, "calendar": PERSONAL, "file": f"{name}-event.ics", "text": ics(name, f"One of {name}", "20270113T160000Z", "20270113T163000Z", *alarm)})
+    # (17:00.)
+    start = 1799856000
+    f = Path(t.d.own().get("XDG_CACHE_HOME") or Path(t.d.own()["HOME"]) / ".cache") / "olo/calendar-coming.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    theirs = {"href": f"https://caldav.example.org{PERSONAL}theirs-event.ics", "starts": "2027-01-13T17:00:00", "title": "One of theirs", "start": start, "end": start + 1800, "reminds": [start - 900]}
+    # (The end of two weeks: 27 January, 0:00.)
+    f.write_text(json.dumps({"set_up": True, "until": 1801004400, "events": [theirs]}))
+    t.cli("--sync")
+    t.notifications()
+    p = t.start("--service")
+    t.wait("our reminder", lambda: t.rang("One of ours"))
+    assert not t.rang("One of theirs"), t.noted()
+    p.kill()
+    p.wait(10)
+    # A day later the file is still yesterday's: nobody else rings.
+    for name in ("theirs", "ours"):
+        t.dav(put={"account": FASTMAIL, "calendar": PERSONAL, "file": f"{name}-event.ics", "text": ics(name, f"One of {name}", "20270114T160000Z", "20270114T163000Z", *alarm)})
+    f.write_text(json.dumps({"set_up": True, "until": 1801004400, "events": [theirs | {"start": start + 86400, "end": start + 88200, "reminds": [start + 85500]}]}))
+    t.now = clock("16:44:56", "14")
+    t.cli("--sync")
+    t.start("--service")
+    t.wait("the reminder of theirs", lambda: t.rang("One of theirs"), 30)
 
 
 class NotHere(Exception):

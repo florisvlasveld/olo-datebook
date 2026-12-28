@@ -9,10 +9,11 @@ use rusqlite::{OptionalExtension as _, Transaction, params};
 use serde_json::{Value, json};
 
 use crate::{
-    change::{Act, Change, Do, Mail, day_of, found_again, lay, lost as change_lost},
+    change::{Act, Change, Do, Mail, day_of, found_again, is_done, is_google, lay, lost as change_lost, reminders, stays_here},
     files,
-    model::{CalId, text},
-    store::{EventRow, Standing, Store, Trouble, Words, keep_calendar, keep_event},
+    model::{CalId, Calendar, text, yes},
+    server::{Part, Seen},
+    store::{EventRow, Standing, Store, Trouble, Words, drop_event, keep_calendar, keep_event, keep_taken, keep_texts},
 };
 
 type Result<T> = std::result::Result<T, Trouble>;
@@ -52,6 +53,14 @@ pub struct Waiting {
 pub struct Done {
     pub act: Act,
     ns: Vec<i64>,
+}
+
+impl Done {
+    /// The changes of it that went out: what takes them back goes out too.
+    pub fn went<'a>(&'a self, waiting: &'a [Waiting]) -> impl Iterator<Item = &'a Change> {
+        let waits = |n: i64| waiting.iter().any(|w| w.n == n && (w.tries == 0 || w.held != Held::Waits));
+        self.act.iter().zip(&self.ns).filter(move |(_, n)| !waits(**n)).map(|(c, _)| c)
+    }
 }
 
 fn all(t: &Transaction) -> Result<Vec<Waiting>> {
@@ -181,6 +190,62 @@ pub(crate) fn news(t: &Transaction, since: i64) -> Result<(Vec<EventRow>, Vec<Wa
     Ok((out, waiting))
 }
 
+/// Datebook's own settings of a calendar, and what its server says of it.
+fn calendar_of(t: &Transaction, id: &CalId) -> Result<Option<(Value, Value)>> {
+    let found: Option<(String, String)> = t.query_row("SELECT json, own FROM calendars WHERE account=?1 AND id=?2", [&*id.account, &*id.id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    let read = |s: &str| serde_json::from_str(s).unwrap_or_else(|_| json!({}));
+    Ok(found.map(|(j, o)| (read(&j), read(&o))))
+}
+
+/// A change as it is for a calendar at another server than Google's. Such a
+/// server has no standard reminder, so an event gets the one that Datebook
+/// has for its calendar when it is made. As at Google that isn't for whole
+/// days, and it comes and goes when an event becomes one.
+fn settle(t: &Transaction, c: &mut Change) -> Result<()> {
+    let whole = |v: &Value| v.pointer("/start/date").is_some_and(Value::is_string);
+    let Some(standard) = calendar_of(t, &c.calendar)?.and_then(|(json, own)| Calendar::read(&c.calendar.account, &json, &own, false)).map(|c| c.reminders) else { return Ok(()) };
+    let usual = |all_day: bool| reminders(Some(if all_day { &[] } else { &standard }));
+    let open = |r: &Value| r.is_null() || yes(r, "useDefault");
+    match &mut c.what {
+        Do::Make { event } if open(&event["reminders"]) => event["reminders"] = usual(whole(event)),
+        Do::Edit { to, was, .. } => {
+            let (old, new) = (was.get("when").map(whole), to.get("when").map(whole));
+            if let Some(r) = to.get_mut("reminders") {
+                if open(r) {
+                    let all_day = match new {
+                        Some(w) => w,
+                        None => compose(t, &all(t)?, &c.calendar, &c.event)?.is_some_and(|(v, _)| whole(&v)),
+                    };
+                    *r = usual(all_day);
+                }
+            } else if let (Some(old), Some(new)) = (old, new)
+                && old != new
+                && let Some((v, _)) = compose(t, &all(t)?, &c.calendar, &c.event)?
+                && is_done(&v, "reminders", &usual(old))
+            {
+                was.insert("reminders".into(), usual(old));
+                to.insert("reminders".into(), usual(new));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// A calendar's name or colour is changed here alone, at a server where it
+/// would change for everyone who has that calendar.
+fn change_own(t: &Transaction, change: i64, c: &Change) -> Result<()> {
+    let (Do::List { to, .. }, Some((_, mut own))) = (&c.what, calendar_of(t, &c.calendar)?) else { return Ok(()) };
+    if !own["list"].is_object() {
+        own["list"] = json!({});
+    }
+    for (k, v) in to {
+        lay(&mut own["list"], k, v);
+    }
+    t.execute("UPDATE calendars SET own=?3, change=?4 WHERE account=?1 AND id=?2", params![&*c.calendar.account, &*c.calendar.id, own.to_string(), change])?;
+    Ok(())
+}
+
 impl Store {
     /// An event as the person sees it.
     pub fn event(&self, calendar: &CalId, id: &str) -> Result<Option<Value>> {
@@ -231,8 +296,13 @@ impl Store {
         })
     }
 
+    /// A calendar as its server has it, or, at another than Google's, what
+    /// was changed about it here.
     pub fn calendar_json(&self, id: &CalId) -> Result<Option<Value>> {
         self.read(|t| {
+            if !is_google(id) {
+                return Ok(calendar_of(t, id)?.map(|(_, own)| own.get("list").cloned().unwrap_or_else(|| json!({}))));
+            }
             let json: Option<String> = t.query_row("SELECT json FROM calendars WHERE account=?1 AND id=?2", [&*id.account, &*id.id], |r| r.get(0)).optional()?;
             let mut v = json.and_then(|j| serde_json::from_str(&j).ok());
             if let Some(v) = &mut v {
@@ -248,10 +318,20 @@ impl Store {
 
     /// Puts an act in the queue, on the disk before anything shows it.
     pub fn put(&self, act: &Act) -> Result<Done> {
-        let act = act.clone();
+        let mut act = act.clone();
         self.write(|t, change| {
             let mut ns: Vec<i64> = Vec::new();
-            for c in &act {
+            for c in &mut act {
+                if !is_google(&c.calendar) {
+                    settle(t, c)?;
+                    if stays_here(c) {
+                        // (Nothing goes out for it. It has no place in the
+                        // queue, and is done at once.)
+                        change_own(t, change, c)?;
+                        ns.push(0);
+                        continue;
+                    }
+                }
                 t.prepare_cached("INSERT INTO changes(account, json, needs) VALUES(?1, ?2, ?3)")?.execute(params![
                     &*c.calendar.account,
                     serde_json::to_string(c).unwrap_or_default(),
@@ -307,6 +387,11 @@ impl Store {
         // of what was sent.
         let mut act = done.act.clone();
         for (i, b) in &kept {
+            // (Only Google keeps what was deleted and says that it is
+            // cancelled. Elsewhere it is deleted once more.)
+            if matches!(act[*i].what, Do::Delete { .. }) && !is_google(&act[*i].calendar) {
+                continue;
+            }
             let mut again = back[*b].inverse();
             // (It takes the same days along once more.)
             if let (Do::Edit { lost, .. } | Do::Delete { lost, .. }, of) = (&mut again.what, change_lost(&act[*i])) {
@@ -367,9 +452,10 @@ impl Store {
         })
     }
 
-    /// Google has these changes, and this is its event now (None: it is
-    /// gone). Both in one write, so that nothing shows in between.
-    pub(crate) fn sent(&self, waiting: &[Waiting], answer: Option<&Value>) -> Result<()> {
+    /// The server has these changes, and this is its event now. Both in one
+    /// write, so that nothing shows in between.
+    pub(crate) fn sent(&self, waiting: &[Waiting], said: &Part) -> Result<()> {
+        let answer = said.events.first();
         self.write(|t, change| {
             for w in waiting {
                 let c = &w.change;
@@ -379,7 +465,12 @@ impl Store {
                 }
                 let gone = |t: &Transaction| t.execute("UPDATE events SET standing=3 WHERE account=?1 AND calendar=?2 AND id=?3", params![&*c.calendar.account, &*c.calendar.id, c.event]);
                 match (&c.what, answer) {
-                    (Do::Delete { .. }, _) => _ = gone(t)?,
+                    (Do::Delete { .. }, _) if said.texts.is_empty() => {
+                        gone(t)?;
+                        if !is_google(&c.calendar) {
+                            drop_event(t, change, &c.calendar, &c.event)?;
+                        }
+                    }
                     (Do::Move { to, .. }, Some(v)) => {
                         gone(t)?;
                         keep_event(t, change, &CalId::new(&c.calendar.account, to), v, None)?;
@@ -394,7 +485,7 @@ impl Store {
                 }
                 // The days Google drops with this change, as it is about to
                 // say so itself. (It is asked, should the sync not have it.)
-                for v in change_lost(c) {
+                for v in change_lost(c).iter().filter(|_| is_google(&c.calendar)) {
                     let gone = json!({ "id": v["id"], "status": "cancelled", "recurringEventId": v["recurringEventId"], "originalStartTime": v["originalStartTime"] });
                     t.execute(
                         "UPDATE events SET json=?4, standing=1, change=?5 WHERE account=?1 AND calendar=?2 AND id=?3",
@@ -402,13 +493,22 @@ impl Store {
                     )?;
                 }
             }
+            if let Some(w) = waiting.first() {
+                keep_texts(t, change, &w.change.calendar, &said.texts, None)?;
+                keep_taken(t, &w.change.calendar, &said.taken)?;
+            }
             Ok(((), true))
         })
     }
 
-    /// Google's version of an event, read on the way to changing it.
-    pub(crate) fn saw(&self, calendar: &CalId, v: &Value) -> Result<()> {
-        self.write(|t, change| Ok(((), keep_event(t, change, calendar, v, None)?)))
+    /// The server's version of an event, read on the way to changing it.
+    pub(crate) fn saw(&self, calendar: &CalId, seen: &Seen) -> Result<()> {
+        self.write(|t, change| {
+            Ok(((), match &seen.text {
+                Some(text) => keep_texts(t, change, calendar, std::slice::from_ref(text), None)?,
+                None => keep_event(t, change, calendar, &seen.event, None)?,
+            }))
+        })
     }
 
     pub(crate) fn hold(&self, ns: &[i64], held: Held, why: &str) -> Result<()> {
@@ -444,11 +544,17 @@ impl Store {
             let Some(w) = all(t)?.into_iter().find(|w| w.n == n) else { return Ok(((), false)) };
             let mut c = w.change;
             c.mail = mail.or(c.mail);
-            if let Do::Edit { was, .. } = &mut c.what
-                && let Some((said, _)) = row(t, &c.calendar, &c.event)?
-            {
-                for (name, v) in was.iter_mut() {
-                    *v = crate::change::part(&said, name);
+            if let Do::Edit { was, day, .. } = &mut c.what {
+                // (A day that is as its series has it is nowhere by itself.)
+                let said = match (row(t, &c.calendar, &c.event)?, day) {
+                    (Some((v, s)), d) if s.shows() || d.is_none() => Some(v),
+                    (_, Some(d)) => row(t, &c.calendar, &d.series)?.map(|(s, _)| day_of(&s, &d.original)),
+                    _ => None,
+                };
+                if let Some(said) = said {
+                    for (name, v) in was.iter_mut() {
+                        *v = crate::change::part(&said, name);
+                    }
                 }
             }
             t.execute("UPDATE changes SET held=0, why='', json=?2 WHERE n=?1", params![n, serde_json::to_string(&c).unwrap_or_default()])?;

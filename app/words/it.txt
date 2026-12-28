@@ -148,6 +148,9 @@ Nuovo gruppo…
 Remove This Set
 Rimuovi questo gruppo
 
+free
+libero
+
 busy
 occupato
 
@@ -175,18 +178,18 @@ Apri Integrazioni
 sign in again and allow Calendar.
 accedi di nuovo e consenti l’accesso al calendario.
 
-Google can’t be reached. Trying again in {n} minutes.
-one: Google non è raggiungibile. Nuovo tentativo tra {n} minuto.
-other: Google non è raggiungibile. Nuovo tentativo tra {n} minuti.
+{} can’t be reached. Trying again in {n} minutes.
+one: {} non è raggiungibile. Nuovo tentativo tra {n} minuto.
+other: {} non è raggiungibile. Nuovo tentativo tra {n} minuti.
 
 Try Now
 Prova ora
 
-Google can’t be reached.
-Google non è raggiungibile.
+{} can’t be reached.
+{} non è raggiungibile.
 
-Google asked Datebook to wait.
-Google ha chiesto a Datebook di attendere.
+{} asked Datebook to wait.
+{} ha chiesto a Datebook di attendere.
 
 sign in again.
 accedi di nuovo.
@@ -197,15 +200,15 @@ Attiva…
 the Google Calendar API is off.
 l’API Google Calendar è disattivata.
 
-Google refused: {}
-Google ha rifiutato: {}
+{} refused: {}
+{} ha rifiutato: {}
 
 Offline.
 Offline.
 
-{n} changes go to Google when you’re back.
-one: {n} modifica andrà a Google quando torni online.
-other: {n} modifiche andranno a Google quando torni online.
+{n} changes go out when you’re back.
+one: {n} modifica verrà inviata quando torni online.
+other: {n} modifiche verranno inviate quando torni online.
 
 Last synced at {}.
 Ultima sincronizzazione: {}.
@@ -219,9 +222,9 @@ Ultima sincronizzazione: {}.
 “{}” has guests now. May they hear of your change?
 «{}» ora ha degli invitati. Vuoi avvisarli della tua modifica?
 
-Google refused {n} changes.
-one: Google ha rifiutato {n} modifica.
-other: Google ha rifiutato {n} modifiche.
+{n} changes were refused.
+one: {n} modifica è stata rifiutata.
+other: {n} modifiche sono state rifiutate.
 
 Discard…
 Scarta…
@@ -233,8 +236,8 @@ other: {n} modifiche attendono un account che non è più in Olo.
 Reminders aren’t running.
 I promemoria non sono attivi.
 
-Getting your events from Google…
-Recupero dei tuoi eventi da Google…
+Getting your events…
+Recupero dei tuoi eventi…
 
 Read-only. Changes are off.
 Sola lettura. Le modifiche sono disattivate.
@@ -254,8 +257,8 @@ Apri {}
 A newer Datebook made this copy
 Questa copia è stata creata da una versione più recente di Datebook
 
-Install the newest release to open it again. Your calendars are safe at Google.
-Installa la versione più recente per riaprirla. I tuoi calendari sono al sicuro su Google.
+Install the newest release to open it again. Your calendars are safe in your accounts.
+Installa la versione più recente per riaprirla. I tuoi calendari sono al sicuro nei tuoi account.
 
 Datebook needs some room for its copy of your calendars.
 Datebook ha bisogno di spazio per la sua copia dei tuoi calendari.
@@ -383,8 +386,8 @@ Questi tasti funzionano quando non stai scrivendo.
 Single Keys
 Tasti singoli
 
-A calendar on top of Google Calendar. Neither Google nor the makers of Olo made it.
-Un calendario basato su Google Calendar. Non è stato creato né da Google né dagli autori di Olo.
+A calendar for Google, Fastmail and other CalDAV accounts. None of them, nor the makers of Olo, made it.
+Un calendario per account Google, Fastmail e altri server CalDAV. Non è stato creato da nessuno di loro né dagli autori di Olo.
 
 Its calendars aren’t here yet
 Calendari non ancora disponibili
@@ -523,11 +526,11 @@ Salva senza avvisare
 Discard Change
 Scarta la modifica
 
-Google refused your change: {}
-Google ha rifiutato la tua modifica: {}
+{} refused your change: {}
+{} ha rifiutato la tua modifica: {}
 
-This was changed elsewhere too. At Google it says now:
-È stato modificato anche altrove. Ora la versione di Google dice:
+This was changed elsewhere too. At {} it says now:
+È stato modificato anche altrove. Ora la versione di {} dice:
 
 no place
 nessun luogo
@@ -538,8 +541,8 @@ altre note
 no repeat
 nessuna ripetizione
 
-Keep Google’s
-Usa quella di Google
+Keep Theirs
+Usa l’altra
 
 Keep Mine
 Usa la mia
@@ -698,6 +701,21 @@ Lo riceve chi ti invita quando il suo invito viene rifiutato.
 As the Calendar Has Them
 Come da calendario
 
+This event has guests, or one of its days does, so it can’t go to another account.
+Questo evento, o uno dei suoi giorni, ha invitati, quindi non può passare a un altro account.
+
+Standard Reminder
+Promemoria standard
+
+For new events
+Per i nuovi eventi
+
+On this computer alone
+Solo su questo computer
+
+Datebook shows this name on this computer alone.
+Datebook mostra questo nome solo su questo computer.
+
 No Reminder
 Nessun promemoria
 
@@ -810,9 +828,6 @@ Tutti gli altri disponibili
 
 Everyone is free
 Tutti disponibili
-
-Asking Google…
-Richiesta a Google…
 
 No time in these two weeks.
 Nessun orario in queste due settimane.
@@ -972,24 +987,24 @@ Elimina e avvisa
 “{}” repeats. Which of them do you answer?
 «{}» si ripete. A quali eventi vuoi rispondere?
 
-Turn changes on? What you change here then changes at Google too.
-Attivare le modifiche? Ciò che modifichi qui cambierà anche su Google.
+Turn changes on? What you change here then changes in your accounts too.
+Attivare le modifiche? Ciò che modifichi qui cambierà anche nei tuoi account.
 
-Google says: {}
-Google dice: {}
+{} says: {}
+{} dice: {}
 
 It was changed elsewhere too.
 È stato modificato anche altrove.
 
-“{}” isn’t changed at Google
-«{}» non è stato modificato su Google
+“{}” isn’t changed at {}
+«{}» non è stato modificato su {}
 
 Discard {n} changes?
 one: Scartare {n} modifica?
 other: Scartare {n} modifiche?
 
-They were made for an account that left Olo, and never reached Google. Sign in to that account again under Integrations to send them.
-Riguardano un account che non è più in Olo e non sono mai arrivate a Google. Per inviarle, accedi di nuovo a quell’account in Integrazioni.
+They were made for an account that left Olo, and were never sent. Sign in to that account again under Integrations to send them.
+Riguardano un account che non è più in Olo e non sono mai state inviate. Per inviarle, accedi di nuovo a quell’account in Integrazioni.
 
 “{}” isn’t made yet.
 «{}» non è ancora stato creato.
@@ -1185,14 +1200,14 @@ other: {n} calendari
 The Google Calendar API is off for this account.
 L’API Google Calendar è disattivata per questo account.
 
-Your Google calendars, side by side
-I tuoi calendari Google, affiancati
+Your calendars, side by side
+I tuoi calendari, affiancati
 
-Datebook uses the Google accounts you sign in to under Integrations. Sign in there and allow Calendar.
-Datebook usa gli account Google con cui accedi in Integrazioni. Accedi lì e consenti l’accesso al calendario.
+Olo has no accounts with calendars yet. Add one under Integrations: Google, Fastmail or another CalDAV server.
+Olo non ha ancora account con calendari. Aggiungine uno in Integrazioni: Google, Fastmail o un altro server CalDAV.
 
-Your Google accounts
-I tuoi account Google
+Your accounts
+I tuoi account
 
 Datebook uses the accounts you signed in to under Integrations. You don’t need to sign in again.
 Datebook usa gli account con cui hai effettuato l’accesso in Integrazioni. Non serve accedere di nuovo.
@@ -1200,8 +1215,8 @@ Datebook usa gli account con cui hai effettuato l’accesso in Integrazioni. Non
 Turn On… opens Google’s page for that account in your browser. Click Enable there. If Google asks for a project, choose “Olo Desktop”. Datebook checks again when you come back.
 «Attiva…» apre nel browser la pagina di Google per quell’account. Lì fai clic su «Abilita». Se Google chiede un progetto, scegli «Olo Desktop». Datebook controlla di nuovo quando torni.
 
-Olo’s Calendar reminds you of these accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
-Anche il Calendario di Olo ti ricorda gli eventi di questi account, quindi ogni promemoria arriverebbe due volte. Deseleziona «Calendario» per questi account in Integrazioni e ci penserà solo Datebook.
+Olo’s Calendar reminds you of what is in your Google accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
+Anche il Calendario di Olo ti ricorda gli eventi dei tuoi account Google, quindi ogni promemoria arriverebbe due volte. Deseleziona «Calendario» per questi account in Integrazioni e ci penserà solo Datebook.
 
 Changes are off. Datebook shows your calendars and changes nothing in them. You can turn this off in the Calendar menu.
 Le modifiche sono disattivate. Datebook mostra i tuoi calendari senza modificarli. Puoi disattivare «Sola lettura» nel menu Calendario.
@@ -1334,8 +1349,8 @@ Non ci sono eventi in «{}».
 “{}” says that its event is cancelled. Nothing was changed in your calendars.
 Secondo «{}» l’evento è annullato. Nei tuoi calendari non è cambiato nulla.
 
-There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
-Ci sono {} eventi in «{}», troppi per aggiungerli uno a uno. Sul Web, Google Calendar può importarli in un calendario a parte.
+There are {} events in “{}”, too many to add one by one.
+Ci sono {} eventi in «{}», troppi per aggiungerli uno a uno.
 
 Calendar Files
 File di calendario
@@ -1426,3 +1441,84 @@ il disco è pieno
 
 it couldn’t write to {}
 impossibile scrivere in {}
+
+On the web, Google Calendar can import them into a calendar of their own.
+Sul Web, Google Calendar può importarli in un calendario a parte.
+
+{} refused 1 change.
+{} ha rifiutato 1 modifica.
+
+None of your accounts can be reached.
+Nessuno dei tuoi account è raggiungibile.
+
+{} doesn’t accept this password.
+{} non accetta questa password.
+
+This app password gives no access to calendars.
+Questa password per l’app non dà accesso ai calendari.
+
+{} gives no access to calendars with this password.
+{} non dà accesso ai calendari con questa password.
+
+{} has no calendars for this account.
+{} non ha calendari per questo account.
+
+The address of {} has no https.
+L’indirizzo di {} è senza https.
+
+Without https others could read your password on its way there, so Datebook doesn’t use such an address. You can change it under Integrations.
+Senza https altri potrebbero leggere la tua password lungo il percorso, quindi Datebook non usa un indirizzo così. Puoi cambiarlo in Integrazioni.
+
+Olo’s Calendar reminds you of what is at Fastmail, and Datebook stays quiet then. To have Datebook do it, untick Calendar for Fastmail under Integrations.
+Il Calendario di Olo ti ricorda ciò che è su Fastmail, e in quel caso Datebook non lo ripete. Se vuoi che ci pensi Datebook, deseleziona «Calendario» per Fastmail in Integrazioni.
+
+Olo’s Calendar reminds you of what is at {}, and Datebook stays quiet then. To have Datebook do it, hide those calendars in Olo’s Calendar.
+Il Calendario di Olo ti ricorda ciò che è su {}, e in quel caso Datebook non lo ripete. Se vuoi che ci pensi Datebook, nascondi quei calendari nel Calendario di Olo.
+
+{} doesn’t send invitations.
+{} non invia inviti.
+
+{} only sends invitations from your own calendars.
+{} invia inviti solo dai tuoi calendari.
+
+Datebook doesn’t know yet whether {} sends invitations.
+Datebook non sa ancora se {} invia inviti.
+
+{} doesn’t tell guests about a change.
+{} non avvisa gli invitati delle modifiche.
+
+{} only tells guests about a change in your own calendars.
+{} avvisa gli invitati solo delle modifiche nei tuoi calendari.
+
+{} mails your guests when this is saved.
+{} invia un’e-mail ai tuoi invitati al salvataggio.
+
+Remove “{}” from your calendar and tell {} that you aren’t coming?
+Rimuovere «{}» dal tuo calendario e avvisare {} che non partecipi?
+
+Remove Without Mail
+Rimuovi senza avvisare
+
+Remove and Tell
+Rimuovi e avvisa
+
+“{}” comes back, and {} invites its guests again.
+«{}» torna, e {} invita di nuovo gli invitati.
+
+“{}” comes back, and {} tells the organiser your answer again.
+«{}» torna, e {} comunica di nuovo la tua risposta all’organizzatore.
+
+not reached
+non raggiunto
+
+The server says that this address isn’t right.
+Il server dice che questo indirizzo non è corretto.
+
+The server doesn’t let you invite this address.
+Il server non ti permette di invitare questo indirizzo.
+
+The server couldn’t deliver mail to this address.
+Il server non ha potuto consegnare l’e-mail a questo indirizzo.
+
+Asking {}…
+Richiesta a {}…

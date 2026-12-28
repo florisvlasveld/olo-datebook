@@ -1,19 +1,23 @@
 [package]
 name = "datebook-core"
-description = "Datebook's engine: Google Calendar's objects, the local copy, the sync, the days, search and reminders, and a stand-in server"
+description = "Datebook's engine: Google Calendar and CalDAV servers, the local copy, the sync, the days, search and reminders, and a stand-in server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 # Every crate here is in Olo's lock file already: nothing new is fetched.
 [dependencies]
+base64 = "0.22"
 jiff = "0.2"
 olo-calendar.workspace = true
+olo-fastmail.workspace = true
 olo-google.workspace = true
 olo-net.workspace = true
+olo-protocol.workspace = true
 olo-pqc = { workspace = true, features = ["tls"] }
 olo-sync.workspace = true
 olo-xdg.workspace = true
+roxmltree = "0.20"
 rusqlite = { version = "0.39", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 serde.workspace = true

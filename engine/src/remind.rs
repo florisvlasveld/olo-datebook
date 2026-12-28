@@ -4,11 +4,14 @@
 use std::collections::HashMap;
 
 use jiff::{ToSpan as _, Zoned};
+use olo_calendar::dav::same_href;
+use olo_protocol::calendar::{Coming, DAYS};
 
 use crate::{
+    account::{Keeper, keeper},
     book::Book,
     days::{Happening, Pick, between},
-    model::Kind,
+    model::{Event, Kind},
 };
 
 /// The longest time before an event that Google allows.
@@ -77,6 +80,23 @@ pub fn due(book: &Book, rang: &HashMap<String, Option<i64>>, since: i64, now: &Z
     // Two reminders of one event at once are one.
     due.ring.sort_by_key(|r| (r.of.start.timestamp(), r.of.event.uid.clone(), -r.at));
     due
+}
+
+/// Whether Olo's own Calendar reminds of the same event in the same minute.
+/// It can't be told to leave every account that isn't Google's to Datebook,
+/// so Datebook stays quiet then. `coming` is what it wrote down last, and
+/// `address` says where an event is at its server.
+///
+/// It looks two weeks ahead from the day it wrote that. When that isn't
+/// today, it doesn't run, and whether it will ring isn't known.
+pub fn elsewhere(coming: &Coming, r: &Ring, address: impl Fn(&Event) -> Option<String>, now: &Zoned) -> bool {
+    let until = now.start_of_day().and_then(|d| d.checked_add(i64::from(DAYS).days())).map_or(i64::MAX, |d| d.timestamp().as_second());
+    if coming.until < until {
+        return false;
+    }
+    let start = r.of.start.timestamp().as_second();
+    let theirs: Vec<_> = coming.events.iter().filter(|e| e.start == start && e.reminds.iter().any(|t| (t - r.at).abs() < 60)).collect();
+    !theirs.is_empty() && r.of.copies().filter(|e| keeper(&e.calendar.account) != Keeper::Google).filter_map(|e| address(e)).any(|a| theirs.iter().any(|e| same_href(&e.href, &a)))
 }
 
 /// A key's event and start, whichever of its reminders it is.

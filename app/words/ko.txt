@@ -147,6 +147,9 @@ New Set…
 Remove This Set
 이 세트 제거
 
+free
+비어 있음
+
 busy
 바쁨
 
@@ -174,17 +177,17 @@ Open Integrations
 sign in again and allow Calendar.
 다시 로그인하고 캘린더 접근을 허용하세요.
 
-Google can’t be reached. Trying again in {n} minutes.
-other: Google에 연결할 수 없습니다. {n}분 후 다시 시도합니다.
+{} can’t be reached. Trying again in {n} minutes.
+other: {}에 연결할 수 없습니다. {n}분 후 다시 시도합니다.
 
 Try Now
 지금 시도
 
-Google can’t be reached.
-Google에 연결할 수 없습니다.
+{} can’t be reached.
+{}에 연결할 수 없습니다.
 
-Google asked Datebook to wait.
-Google이 잠시 기다려 달라고 요청했습니다.
+{} asked Datebook to wait.
+{}에서 잠시 기다려 달라고 요청했습니다.
 
 sign in again.
 다시 로그인하세요.
@@ -195,14 +198,14 @@ Turn On…
 the Google Calendar API is off.
 Google Calendar API가 꺼져 있습니다.
 
-Google refused: {}
-Google이 거부했습니다: {}
+{} refused: {}
+{}에서 거부했습니다: {}
 
 Offline.
 오프라인입니다.
 
-{n} changes go to Google when you’re back.
-other: 다시 연결되면 변경 사항 {n}개를 Google로 보냅니다.
+{n} changes go out when you’re back.
+other: 다시 연결되면 변경 사항 {n}개를 보냅니다.
 
 Last synced at {}.
 마지막 동기화: {}.
@@ -216,8 +219,8 @@ Last synced at {}.
 “{}” has guests now. May they hear of your change?
 이제 ‘{}’에 참석자가 있습니다. 변경 사항을 알릴까요?
 
-Google refused {n} changes.
-other: Google이 변경 사항 {n}개를 거부했습니다.
+{n} changes were refused.
+other: 변경 사항 {n}개가 거부되었습니다.
 
 Discard…
 버리기…
@@ -228,8 +231,8 @@ other: Olo에서 제거된 계정의 변경 사항 {n}개가 남아 있습니다
 Reminders aren’t running.
 미리 알림이 실행 중이 아닙니다.
 
-Getting your events from Google…
-Google에서 일정을 가져오는 중…
+Getting your events…
+일정을 가져오는 중…
 
 Read-only. Changes are off.
 읽기 전용입니다. 변경할 수 없습니다.
@@ -249,8 +252,8 @@ Open {}
 A newer Datebook made this copy
 더 최신 버전의 Datebook에서 만든 사본입니다
 
-Install the newest release to open it again. Your calendars are safe at Google.
-다시 열려면 최신 버전을 설치하세요. 캘린더는 Google에 안전하게 있습니다.
+Install the newest release to open it again. Your calendars are safe in your accounts.
+다시 열려면 최신 버전을 설치하세요. 캘린더는 계정에 안전하게 있습니다.
 
 Datebook needs some room for its copy of your calendars.
 캘린더 사본을 저장하려면 여유 공간이 필요합니다.
@@ -375,8 +378,8 @@ These keys work while you aren’t typing.
 Single Keys
 단일 키
 
-A calendar on top of Google Calendar. Neither Google nor the makers of Olo made it.
-Google Calendar를 사용하는 캘린더입니다. Google이나 Olo 개발자가 만든 앱이 아닙니다.
+A calendar for Google, Fastmail and other CalDAV accounts. None of them, nor the makers of Olo, made it.
+Google, Fastmail 및 기타 CalDAV 계정을 위한 캘린더입니다. 이 서비스들이나 Olo 개발자가 만든 앱이 아닙니다.
 
 Its calendars aren’t here yet
 캘린더를 아직 가져오지 않았습니다
@@ -513,11 +516,11 @@ Save Without Mail
 Discard Change
 변경 사항 버리기
 
-Google refused your change: {}
-Google이 변경 사항을 거부했습니다: {}
+{} refused your change: {}
+{}에서 변경 사항을 거부했습니다: {}
 
-This was changed elsewhere too. At Google it says now:
-이 일정은 다른 곳에서도 변경되었습니다. 현재 Google의 내용:
+This was changed elsewhere too. At {} it says now:
+이 일정은 다른 곳에서도 변경되었습니다. 현재 {}의 내용:
 
 no place
 장소 없음
@@ -528,8 +531,8 @@ other notes
 no repeat
 반복 없음
 
-Keep Google’s
-Google 내용 유지
+Keep Theirs
+다른 쪽 내용 유지
 
 Keep Mine
 내 변경 사항 유지
@@ -687,6 +690,21 @@ People get this when their invitation is declined.
 As the Calendar Has Them
 캘린더 설정대로
 
+This event has guests, or one of its days does, so it can’t go to another account.
+이 일정 또는 그중 하루에 참석자가 있어 다른 계정으로 옮길 수 없습니다.
+
+Standard Reminder
+기본 미리 알림
+
+For new events
+새 일정에 적용
+
+On this computer alone
+이 컴퓨터에서만
+
+Datebook shows this name on this computer alone.
+Datebook은 이 이름을 이 컴퓨터에서만 표시합니다.
+
 No Reminder
 미리 알림 없음
 
@@ -797,9 +815,6 @@ Everyone else is free
 
 Everyone is free
 모두 비어 있는 시간
-
-Asking Google…
-Google에 확인하는 중…
 
 No time in these two weeks.
 이 2주 안에는 맞는 시간이 없습니다.
@@ -954,23 +969,23 @@ Delete and Tell
 “{}” repeats. Which of them do you answer?
 ‘{}’ 일정이 반복됩니다. 어느 일정에 응답할까요?
 
-Turn changes on? What you change here then changes at Google too.
-변경할 수 있게 할까요? 여기서 변경하면 Google에서도 변경됩니다.
+Turn changes on? What you change here then changes in your accounts too.
+변경할 수 있게 할까요? 여기서 변경하면 계정에서도 변경됩니다.
 
-Google says: {}
-Google의 응답: {}
+{} says: {}
+{}의 응답: {}
 
 It was changed elsewhere too.
 다른 곳에서도 변경되었습니다.
 
-“{}” isn’t changed at Google
-‘{}’의 변경 사항이 Google에 반영되지 않았습니다
+“{}” isn’t changed at {}
+‘{}’의 변경 사항이 {}에 반영되지 않았습니다
 
 Discard {n} changes?
 other: 변경 사항 {n}개를 버릴까요?
 
-They were made for an account that left Olo, and never reached Google. Sign in to that account again under Integrations to send them.
-Olo에서 제거된 계정의 변경 사항이며 Google에 전달되지 않았습니다. 보내려면 ‘연동’에서 그 계정에 다시 로그인하세요.
+They were made for an account that left Olo, and were never sent. Sign in to that account again under Integrations to send them.
+Olo에서 제거된 계정의 변경 사항이며 전송된 적이 없습니다. 보내려면 ‘연동’에서 그 계정에 다시 로그인하세요.
 
 “{}” isn’t made yet.
 ‘{}’ 일정을 아직 만들지 않았습니다.
@@ -1152,14 +1167,14 @@ other: 캘린더 {n}개
 The Google Calendar API is off for this account.
 이 계정의 Google Calendar API가 꺼져 있습니다.
 
-Your Google calendars, side by side
-내 Google 캘린더를 나란히
+Your calendars, side by side
+내 캘린더를 나란히
 
-Datebook uses the Google accounts you sign in to under Integrations. Sign in there and allow Calendar.
-Datebook은 ‘연동’에서 로그인한 Google 계정을 사용합니다. ‘연동’에서 로그인하고 캘린더 접근을 허용하세요.
+Olo has no accounts with calendars yet. Add one under Integrations: Google, Fastmail or another CalDAV server.
+Olo에 아직 캘린더가 있는 계정이 없습니다. ‘연동’에서 Google, Fastmail 또는 다른 CalDAV 서버를 추가하세요.
 
-Your Google accounts
-내 Google 계정
+Your accounts
+내 계정
 
 Datebook uses the accounts you signed in to under Integrations. You don’t need to sign in again.
 Datebook은 ‘연동’에서 로그인한 계정을 사용합니다. 다시 로그인하지 않아도 됩니다.
@@ -1167,8 +1182,8 @@ Datebook은 ‘연동’에서 로그인한 계정을 사용합니다. 다시 �
 Turn On… opens Google’s page for that account in your browser. Click Enable there. If Google asks for a project, choose “Olo Desktop”. Datebook checks again when you come back.
 ‘켜기…’를 선택하면 브라우저에서 해당 계정의 Google 페이지가 열립니다. 거기서 ‘사용’을 클릭하세요. Google이 프로젝트를 물으면 ‘Olo Desktop’을 선택하세요. 돌아오면 Datebook이 다시 확인합니다.
 
-Olo’s Calendar reminds you of these accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
-Olo의 캘린더도 이 계정들의 일정을 알려 주기 때문에 미리 알림이 두 번씩 옵니다. ‘연동’에서 이 계정들의 ‘캘린더’ 선택을 해제하면 Datebook만 알려 줍니다.
+Olo’s Calendar reminds you of what is in your Google accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
+Olo의 캘린더도 Google 계정의 일정을 알려 주기 때문에 미리 알림이 두 번씩 옵니다. ‘연동’에서 이 계정들의 ‘캘린더’ 선택을 해제하면 Datebook만 알려 줍니다.
 
 Changes are off. Datebook shows your calendars and changes nothing in them. You can turn this off in the Calendar menu.
 변경할 수 없습니다. Datebook은 캘린더를 보여 주기만 하고 아무것도 변경하지 않습니다. ‘캘린더’ 메뉴에서 이 설정을 끌 수 있습니다.
@@ -1287,8 +1302,8 @@ There are no events in “{}”.
 “{}” says that its event is cancelled. Nothing was changed in your calendars.
 “{}”에 따르면 이 일정은 취소되었습니다. 캘린더에서 바뀐 것은 없습니다.
 
-There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
-“{1}”에 일정이 {0}개 있어 하나씩 추가하기에는 너무 많습니다. 웹의 Google Calendar에서 별도의 캘린더로 가져올 수 있습니다.
+There are {} events in “{}”, too many to add one by one.
+“{1}”에 일정이 {0}개 있어 하나씩 추가하기에는 너무 많습니다.
 
 Calendar Files
 캘린더 파일
@@ -1379,3 +1394,84 @@ the disk is full
 
 it couldn’t write to {}
 {}에 쓸 수 없습니다
+
+On the web, Google Calendar can import them into a calendar of their own.
+웹의 Google Calendar에서 별도의 캘린더로 가져올 수 있습니다.
+
+{} refused 1 change.
+{}에서 변경 사항 1개를 거부했습니다.
+
+None of your accounts can be reached.
+연결할 수 있는 계정이 없습니다.
+
+{} doesn’t accept this password.
+{}에서 이 암호를 받아들이지 않습니다.
+
+This app password gives no access to calendars.
+이 앱 암호로는 캘린더에 접근할 수 없습니다.
+
+{} gives no access to calendars with this password.
+{}에서는 이 암호로 캘린더에 접근할 수 없습니다.
+
+{} has no calendars for this account.
+{}에 이 계정의 캘린더가 없습니다.
+
+The address of {} has no https.
+{}의 주소가 https가 아닙니다.
+
+Without https others could read your password on its way there, so Datebook doesn’t use such an address. You can change it under Integrations.
+https가 아니면 전송 중에 다른 사람이 암호를 읽을 수 있으므로 Datebook은 이런 주소를 사용하지 않습니다. 주소는 ‘연동’에서 바꿀 수 있습니다.
+
+Olo’s Calendar reminds you of what is at Fastmail, and Datebook stays quiet then. To have Datebook do it, untick Calendar for Fastmail under Integrations.
+Fastmail의 일정은 Olo의 캘린더가 알려 주며, 그때 Datebook은 알리지 않습니다. Datebook이 알리게 하려면 ‘연동’에서 Fastmail의 ‘캘린더’ 선택을 해제하세요.
+
+Olo’s Calendar reminds you of what is at {}, and Datebook stays quiet then. To have Datebook do it, hide those calendars in Olo’s Calendar.
+{}의 일정은 Olo의 캘린더가 알려 주며, 그때 Datebook은 알리지 않습니다. Datebook이 알리게 하려면 Olo의 캘린더에서 해당 캘린더를 숨기세요.
+
+{} doesn’t send invitations.
+{}에서는 초대장을 보내지 않습니다.
+
+{} only sends invitations from your own calendars.
+{}에서는 본인의 캘린더에서만 초대장을 보냅니다.
+
+Datebook doesn’t know yet whether {} sends invitations.
+{}에서 초대장을 보내는지 Datebook이 아직 알지 못합니다.
+
+{} doesn’t tell guests about a change.
+{}에서는 변경 사항을 참석자에게 알리지 않습니다.
+
+{} only tells guests about a change in your own calendars.
+{}에서는 본인의 캘린더에서 변경한 내용만 참석자에게 알립니다.
+
+{} mails your guests when this is saved.
+저장하면 {}에서 참석자에게 메일을 보냅니다.
+
+Remove “{}” from your calendar and tell {} that you aren’t coming?
+‘{}’ 일정을 캘린더에서 제거하고 주최자({})에게 불참한다고 알릴까요?
+
+Remove Without Mail
+메일 없이 제거
+
+Remove and Tell
+제거하고 알리기
+
+“{}” comes back, and {} invites its guests again.
+‘{}’ 일정이 돌아오고, {}에서 참석자를 다시 초대합니다.
+
+“{}” comes back, and {} tells the organiser your answer again.
+‘{}’ 일정이 돌아오고, {}에서 주최자에게 응답을 다시 알립니다.
+
+not reached
+전달 안 됨
+
+The server says that this address isn’t right.
+서버에 따르면 이 주소는 올바르지 않습니다.
+
+The server doesn’t let you invite this address.
+서버에서 이 주소를 초대하도록 허용하지 않습니다.
+
+The server couldn’t deliver mail to this address.
+서버가 이 주소로 메일을 전달하지 못했습니다.
+
+Asking {}…
+{}에 확인하는 중…

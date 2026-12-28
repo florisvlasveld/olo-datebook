@@ -24,7 +24,8 @@ use std::{
 };
 
 use datebook_core::{
-    Book, CalId, account,
+    Book, CalId,
+    account::{self, Keeper, keeper},
     change::{self, Act, Do, Draft, Mail, Parts, Spot, Which},
     clock::{now, seconds},
     days::{self, Happening, Pick},
@@ -198,15 +199,15 @@ impl Trial {
             }
         }
         for (asks, about) in [(&self.host, &self.guest), (&self.guest, &self.host)] {
-            let said = people::ask(std::slice::from_ref(&asks.api), &[about.calendar.id.to_string()], span, None);
+            let said = people::ask(&[&asks.api], &[about.calendar.id.to_string()], span, None);
             match said.map(|mut p| p.remove(0)) {
                 Ok(p) => println!("      the {} asks about the {}: {}, {} times, hours {}", asks.name, about.name, match p.sees { Sees::Nothing => "sees nothing", Sees::Busy => "sees busy times", Sees::Details => "sees what it is" }, p.busy.len(), p.hours.is_some()),
-                Err(e) => self.say("when the other is busy", false, &e.to_string()),
+                Err(e) => self.say("when the other is busy", false, &e.1.to_string()),
             }
         }
         // (Of oneself everything is seen.)
-        let own = people::ask(std::slice::from_ref(&self.guest.api), &[self.guest.calendar.id.to_string()], span, None).map(|mut p| p.remove(0));
-        self.say("when the guest is busy, by itself", own.as_ref().is_ok_and(|p| p.sees != Sees::Nothing), &own.map_or_else(|e| e.to_string(), |p| format!("{} times, hours {}", p.busy.len(), p.hours.is_some())));
+        let own = people::ask(&[&self.guest.api], &[self.guest.calendar.id.to_string()], span, None).map(|mut p| p.remove(0));
+        self.say("when the guest is busy, by itself", own.as_ref().is_ok_and(|p| p.sees != Sees::Nothing), &own.map_or_else(|e| e.1.to_string(), |p| format!("{} times, hours {}", p.busy.len(), p.hours.is_some())));
     }
 
     fn an_invitation(&self) {
@@ -330,7 +331,7 @@ impl Trial {
             assert!(self.ours.borrow().contains(root(id)));
             for _ in 0..3 {
                 std::thread::sleep(Duration::from_secs(1));
-                match side.api.write(&mode, &Write { to, mail: Mail::Nobody, etag: None, body: body.clone() }) {
+                match side.api.write(&mode, &Write { to, mail: Mail::Nobody, etag: None, body: body.clone(), on: None }) {
                     Err(Fault::Wait(_)) => std::thread::sleep(Duration::from_secs(5)),
                     other => return other.map_or_else(|e| e.to_string(), |v| format!("answers {}", text(&v, "status"))),
                 }
@@ -399,7 +400,7 @@ impl Trial {
             for (side, all) in [(&self.host, self.google(&self.host)), (&self.guest, self.google(&self.guest))] {
                 let roots: BTreeSet<String> = all.iter().map(|e| root(text(e, "id")).to_owned()).collect();
                 for id in roots {
-                    let w = Write { to: To::Delete { calendar: &side.calendar.id, event: &id }, mail: Mail::Nobody, etag: None, body: None };
+                    let w = Write { to: To::Delete { calendar: &side.calendar.id, event: &id }, mail: Mail::Nobody, etag: None, body: None, on: None };
                     match side.api.write(&mode, &w) {
                         Ok(_) | Err(Fault::Expired | Fault::Unknown) => {}
                         Err(e) => println!("      cleaning, the {}: {e}", side.name),
@@ -437,7 +438,7 @@ fn main() -> std::process::ExitCode {
     let store = Store::open(folder.as_ref()).expect("the folder can be used");
     assert_eq!(Mode::of(&store).expect("mode"), Mode::Between(vec![host.to_owned(), guest.to_owned()]));
     let side = |name, id: &str| {
-        let a = account::all().into_iter().find(|a| a.address == id && a.allowed)?;
+        let a = account::all().into_iter().find(|a| a.address == id && a.allowed && keeper(&a.address) == Keeper::Google)?;
         Some(Side { name, api: Api::new(&a.address), calendar: CalId::new(&a.address, id) })
     };
     let (Some(host), Some(guest)) = (side("host", host), side("guest", guest)) else {

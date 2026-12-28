@@ -4,11 +4,12 @@
 use std::{cell::Cell, ops::Range, rc::Rc};
 
 use datebook_core::{
+    account::keeper_name,
     busy::{self, Block, Stands},
     CalId,
-    change::{Parts, Which, has_guests},
+    change::{self, Parts, Which, has_guests},
     days::Happening,
-    model::{Decline, Event, Guest, Kind, Reply},
+    model::{Decline, Guest, Kind, Reply},
     notes,
     queue::{Held, Waiting},
     remind,
@@ -26,7 +27,7 @@ use serde_json::Value;
 
 pub use crate::fields::{Edit, What, commit, edit, type_in};
 use crate::{
-    acts::Touch,
+    acts::{self, Touch},
     draw::{self, Sure},
     fields,
     filled::{Size, filled},
@@ -34,7 +35,7 @@ use crate::{
     motion::{self, Drift},
     plan, say,
     sizes::sized,
-    view::{does, does_that, tool},
+    view::{does, does_that, tool, tool_of},
     win::{Item, Main, SEVEN},
     words::{self, count, plus, w},
 };
@@ -90,6 +91,8 @@ pub struct Card {
     /// What was changed and not sent: others are invited, and the person
     /// says whether they hear of it.
     pub parts: Parts,
+    /// What the parts that are being changed were before that.
+    pub first: Parts,
     /// Which times of its series these changes are for, once asked.
     pub which: Option<Which>,
     pub fresh: Option<Fresh>,
@@ -113,7 +116,7 @@ pub struct Card {
 
 impl Card {
     pub fn new(item: Item) -> Card {
-        Card { item, parts: Parts::new(), which: None, fresh: None, edit: None, note: String::new(), crosses: Vec::new(), around: (false, false), all: false, scroll: ScrollHandle::new(), at: Cell::new(None), came: motion::moves().then(|| Drift::from(0.0)), from: Cell::new(0.0) }
+        Card { item, parts: Parts::new(), first: Parts::new(), which: None, fresh: None, edit: None, note: String::new(), crosses: Vec::new(), around: (false, false), all: false, scroll: ScrollHandle::new(), at: Cell::new(None), came: motion::moves().then(|| Drift::from(0.0)), from: Cell::new(0.0) }
     }
 
     pub fn fresh(item: Item, f: Fresh) -> Card {
@@ -143,6 +146,11 @@ impl Card {
         self.item.key = key;
         self.fresh = None;
         self.which = None;
+    }
+
+    /// Someone moved its event. The changes stay: they go with it.
+    pub fn goes_to(&mut self, key: String) {
+        self.item.key = key;
     }
 
     /// Whether closing it asks something first.
@@ -341,15 +349,16 @@ pub fn is_address(s: &str) -> bool {
     s.starts_with("https://") || s.starts_with("http://")
 }
 
-/// What Google holds up, in words.
+/// What a server holds up, in words.
 fn held(v: &Main, w_: &Waiting, h: &Happening) -> Option<(String, Vec<(SharedString, &'static str)>)> {
+    let who = keeper_name(&w_.change.calendar.account);
     Some(match w_.held {
         Held::Waits => return None,
-        Held::Refused => (say!("Google refused your change: {}", w_.why), vec![(w("Discard Change"), "held:discard"), (w("Retry"), "held:retry")]),
+        Held::Refused => (say!("{} refused your change: {}", who, w_.why), vec![(w("Discard Change"), "held:discard"), (w("Retry"), "held:retry")]),
         Held::Clash => {
             let theirs: Parts = serde_json::from_str(&w_.why).unwrap_or_default();
             let there = h.with(&theirs, [0; 3]);
-            let mut said = vec![w("This was changed elsewhere too. At Google it says now:").to_string()];
+            let mut said = vec![say!("This was changed elsewhere too. At {} it says now:", who)];
             for name in theirs.keys() {
                 said.push(match name.as_str() {
                     "summary" => words::title(&there.event),
@@ -361,9 +370,12 @@ fn held(v: &Main, w_: &Waiting, h: &Happening) -> Option<(String, Vec<(SharedStr
                     _ => continue,
                 });
             }
-            (said.join("\n"), vec![(w("Keep Google’s"), "held:discard"), (w("Keep Mine"), "held:retry")])
+            (said.join("\n"), vec![(w("Keep Theirs"), "held:discard"), (w("Keep Mine"), "held:retry")])
         }
-        Held::Asks => (w("This event got guests meanwhile. May they hear of your change?").into(), vec![(w("Send Without Mail"), "held:quiet"), (w("Send and Tell"), "held:tell")]),
+        Held::Asks => {
+            let quietly = if acts::mailer(&w_.change.calendar).is_some() { (w("Discard Change"), "held:discard") } else { (w("Send Without Mail"), "held:quiet") };
+            (w("This event got guests meanwhile. May they hear of your change?").into(), vec![quietly, (w("Send and Tell"), "held:tell")])
+        }
     })
 }
 
@@ -626,10 +638,21 @@ fn block(id: String, words: Words, mark: Option<(Mark, olo_kit::Hsla)>, command:
         .into_element()
 }
 
+/// Why the mail to someone couldn't go, by the number that the server says
+/// it with (RFC 6638, section 3.2.9).
+fn unreached(n: &str) -> SharedString {
+    match n {
+        "3.7" => w("The server says that this address isn’t right."),
+        "3.8" => w("The server doesn’t let you invite this address."),
+        _ => w("The server couldn’t deliver mail to this address."),
+    }
+}
+
 /// A guest: letter, name, what they said and how they answered. One that
 /// can be taken off the list has a cross under the pointer.
 fn guest(g: Guest, organiser: bool, may: bool, new: bool, (wide, high): (f32, f32), cx: &mut Cx<Main>) -> Element {
-    let key = style::key((&g.address, &g.name, format!("{:?}", g.reply), &g.note, organiser, g.me, g.optional, may, new, sized().text()));
+    let key = style::key((&g.address, &g.name, format!("{:?}", g.reply), &g.note, (organiser, g.me, g.optional), &g.unreached, may, new, sized().text()));
+    let lost = g.unreached.as_deref().map(unreached);
     let address = g.address.clone();
     let name: SharedString = g.called().to_owned().into();
     let answer = match g.reply {
@@ -639,6 +662,7 @@ fn guest(g: Guest, organiser: bool, may: bool, new: bool, (wide, high): (f32, f3
         Reply::No => w("no"),
     };
     let note: String = match () {
+        () if lost.is_some() => w("not reached").into(),
         () if !g.note.is_empty() => format!("“{}”", g.note),
         () if organiser => w("organiser").into(),
         () if g.me => w("you").into(),
@@ -670,10 +694,15 @@ fn guest(g: Guest, organiser: bool, may: bool, new: bool, (wide, high): (f32, f3
         let full = style::text_width_app(&name, z.plain(), &marks::plain());
         // (The name goes first: what is left is for the note.)
         let left = (room - full - 12.0).max(room * 0.35);
-        let wide = style::text_width_app(&note, z.event(), &marks::plain()).min(left);
+        let whole = style::text_width_app(&note, z.event(), &marks::plain());
+        let wide = whole.min(left);
         if !note.is_empty() {
-            let at = style::label_fit(gr, end - px(wide), cy, style::Align::Left, note.clone(), z.event(), marks::plain(), quiet, px(wide + 1.0));
-            olo_kit::cut::note(gr, note.clone().into(), at);
+            let ink = if g.unreached.is_some() { style::c(p.hue_text(Hue::Yellow)) } else { quiet };
+            let at = style::label_fit(gr, end - px(wide), cy, style::Align::Left, note.clone(), z.event(), marks::plain(), ink, px(wide + 1.0));
+            // (A mail that didn't arrive has its reason in the tip of the row.)
+            if whole > left && g.unreached.is_none() {
+                olo_kit::cut::note(gr, note.clone().into(), at);
+            }
         }
         let ink = if g.reply == Reply::No { quiet } else { style::c(p.document_text) };
         style::label_fit(gr, x, cy, style::Align::Left, name.clone(), z.plain(), marks::plain(), ink, px(room - if note.is_empty() { 0.0 } else { wide + 12.0 }));
@@ -691,6 +720,10 @@ fn guest(g: Guest, organiser: bool, may: bool, new: bool, (wide, high): (f32, f3
         }))
     } else {
         row
+    };
+    let row = match lost {
+        Some(why) => olo_kit::tip::on_row(row.into_element(), format!("lost-{address}"), why),
+        None => row.into_element(),
     };
     div()
         .w_full()
@@ -735,17 +768,12 @@ pub fn fills(wide: f32) -> bool {
     wide < SEVEN
 }
 
-/// How many people hear of an event that isn't made yet.
-fn invited(e: &Event) -> usize {
-    e.others().count()
-}
-
 /// What is left to do with the event in the card or in Find a Time: the words
 /// of the filled button there, its command, and whether it can be done now.
 /// ⌘Return does it.
 pub fn last(v: &Main) -> Option<(SharedString, &'static str, bool)> {
     let (c, plans) = (v.card.as_ref(), v.plan.is_some());
-    let n = if plans { invited(&v.about()?.h.event) } else { invited(&c?.item.h.event) };
+    let n = v.book.told(&if plans { v.about()?.h } else { c?.item.h.clone() }.event);
     let changed = c.is_some_and(|c| !c.parts.is_empty());
     Some(match c.and_then(|c| c.fresh.as_ref()) {
         Some(f) if n > 0 && (plans || has_guests(&f.event)) => (count(n, "Invite 1 Person", "Invite {n} People").into(), "send:mail", true),
@@ -765,9 +793,14 @@ fn foot(v: &Main, c: &Card, cx: &mut Cx<Main>) -> Option<Element> {
     let e = &c.item.h.event;
     if let Some((said, command, _)) = last(v) {
         let mails = command == "send:mail";
-        let main = filled(if mails { "card-send" } else { "card-add-event" }, said, Size::Beside, 0.0, does(cx, command));
+        let main = filled(if mails { "card-send" } else { "card-add-event" }, said, Size::Beside, 0.0, does(cx, command)).into_element();
+        let itself = v.mails_itself().filter(|_| mails);
+        let main = match &itself {
+            Some(who) => olo_kit::tip::on(main, "mails-itself", say!("{} mails your guests when this is saved.", who)),
+            None => main,
+        };
         let row = if c.fresh.is_some() { row.child(space()).child(small(w("Cancel"), "card-cancel", "discard", cx)) } else { row.child(small(w("Revert"), "card-revert", "revert", cx)).child(space()) };
-        return Some(if mails { row.child(quietly(cx)) } else { row }.child(main).into_element());
+        return Some(if mails && itself.is_none() { row.child(quietly(cx)) } else { row }.child(main).into_element());
     }
     let now = c.item.h.copies().find_map(|e| e.reply)?;
     let may = c.item.h.copies().any(|e| e.reply.is_some() && v.why_not(e, Touch::Answer).is_none());
@@ -779,21 +812,32 @@ fn foot(v: &Main, c: &Card, cx: &mut Cx<Main>) -> Option<Element> {
     for (r, said, id, command) in [(Reply::Yes, "Yes", "card-yes", "reply:yes"), (Reply::Maybe, "Maybe", "card-maybe", "reply:maybe"), (Reply::No, "No", "card-no", "reply:no")] {
         row = row.child(small(w(said), id, command, cx).pushed(now == r));
     }
+    // (Only Google has a place for a few words with it.)
+    if !c.item.h.copies().find(|e| e.reply.is_some()).is_some_and(|e| change::is_google(&e.calendar)) {
+        return Some(row.into_element());
+    }
     let mine = e.guests.iter().find(|g| g.me).map(|g| g.note.as_str()).unwrap_or_default();
     let has = !mine.is_empty() || !c.note.is_empty();
     let said = if has { w("Change note") } else { w("Add a note") };
     let wide = style::text_width_app(&said, style::PLAIN_SIZE, &marks::plain()).ceil() + 2.0;
-    Some(row.child(space()).child(link("card-note", said, wide, style::PLAIN_SIZE, "edit:note", cx)).into_element())
+    Some(row.child(space()).child(link("card-note", said, (wide, 20.0), style::PLAIN_SIZE, "edit:note", cx)).into_element())
 }
 
 fn find_wide() -> f32 {
     style::text_width_app(&w("Find a Time"), sized().plain(), &marks::plain()).ceil() + 2.0
 }
 
+/// How high a button is that stays within one line of words, so that a click
+/// on the line over or under it isn't its own, and how far under the top.
+fn within(points: f32) -> (f32, f32) {
+    let line = points * style::LINE_HEIGHT;
+    (line.floor().min(24.0), (line - line.floor().min(24.0)) / 2.0)
+}
+
 /// Words that do something, in the colour of a link.
-fn link(id: &'static str, said: SharedString, wide: f32, points: f32, command: &'static str, cx: &mut Cx<Main>) -> Element {
+fn link(id: &'static str, said: SharedString, (wide, high): (f32, f32), points: f32, command: &'static str, cx: &mut Cx<Main>) -> Element {
     let shown = said.clone();
-    control(id, wide, 20.0, move |g, b, s| {
+    control(id, wide, high, move |g, b, s| {
         let p = theme::palette();
         let ink = style::c(olo_theme::readable(p.control_highlight, p.panel_background, 4.5));
         let at = style::label(g, b.left(), b.center().y, style::Align::Left, shown.clone(), points, marks::plain(), ink);
@@ -937,8 +981,9 @@ pub fn view(v: &mut Main, wide: f32, high: f32, cx: &mut Cx<Main>) -> Element {
                     }
                     End::Time => {
                         let wide = find_wide();
-                        let link = link("card-find", w("Find a Time"), wide, sized().plain(), "find-time", cx);
-                        div().relative().w_full().child(div().w_full().pr(px(LEFT + wide)).child(line)).child(div().absolute().right(px(LEFT)).top(px((sized().plain() * style::LINE_HEIGHT - 20.0) / 2.0)).child(link)).into_element()
+                        let (high, top) = within(sized().plain());
+                        let link = link("card-find", w("Find a Time"), (wide, high), sized().plain(), "find-time", cx);
+                        div().relative().w_full().child(div().w_full().pr(px(LEFT + wide)).child(line)).child(div().absolute().right(px(LEFT)).top(px(top)).child(link)).into_element()
                     }
                 }
             }
@@ -947,9 +992,10 @@ pub fn view(v: &mut Main, wide: f32, high: f32, cx: &mut Cx<Main>) -> Element {
                 if around == (false, false) {
                     line
                 } else {
-                    let back = tool("card-before", w("Previous Occurrence"), Mark::Left, does(cx, "occurrence:back")).enabled(around.0);
-                    let next = tool("card-after", w("Next Occurrence"), Mark::Right, does(cx, "occurrence:next")).enabled(around.1);
-                    let steps = div().absolute().right(px(LEFT - 8.0)).top(px((sized().plain() * style::LINE_HEIGHT - 24.0) / 2.0)).flex().flex_row().gap(px(olo_kit::metrics::TIGHT)).child(back).child(next);
+                    let (high, top) = within(sized().plain());
+                    let back = tool_of(high, "card-before", w("Previous Occurrence"), Mark::Left, does(cx, "occurrence:back")).enabled(around.0);
+                    let next = tool_of(high, "card-after", w("Next Occurrence"), Mark::Right, does(cx, "occurrence:next")).enabled(around.1);
+                    let steps = div().absolute().right(px(LEFT - 8.0)).top(px(top)).flex().flex_row().gap(px(olo_kit::metrics::TIGHT)).child(back).child(next);
                     div().relative().w_full().child(div().w_full().pr(px(LEFT + STEPS)).child(line)).child(steps).into_element()
                 }
             }

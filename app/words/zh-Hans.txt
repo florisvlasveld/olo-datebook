@@ -147,6 +147,9 @@ New Set…
 Remove This Set
 移除此日历组
 
+free
+有空
+
 busy
 没空
 
@@ -174,17 +177,17 @@ Open Integrations
 sign in again and allow Calendar.
 请重新登录并允许访问日历。
 
-Google can’t be reached. Trying again in {n} minutes.
-other: 无法连接 Google。{n} 分钟后重试。
+{} can’t be reached. Trying again in {n} minutes.
+other: 无法连接 {}。{n} 分钟后重试。
 
 Try Now
 立即重试
 
-Google can’t be reached.
-无法连接 Google。
+{} can’t be reached.
+无法连接 {}。
 
-Google asked Datebook to wait.
-Google 要求 Datebook 稍候。
+{} asked Datebook to wait.
+{} 要求 Datebook 稍候。
 
 sign in again.
 请重新登录。
@@ -195,14 +198,14 @@ Turn On…
 the Google Calendar API is off.
 Google Calendar API 未启用。
 
-Google refused: {}
-Google 拒绝了：{}
+{} refused: {}
+{} 拒绝了：{}
 
 Offline.
 离线。
 
-{n} changes go to Google when you’re back.
-other: 恢复连接后会将 {n} 处更改发送到 Google。
+{n} changes go out when you’re back.
+other: 恢复连接后会发送 {n} 处更改。
 
 Last synced at {}.
 上次同步：{}。
@@ -216,8 +219,8 @@ Last synced at {}.
 “{}” has guests now. May they hear of your change?
 “{}”现在有受邀者了。要将您的更改通知他们吗？
 
-Google refused {n} changes.
-other: Google 拒绝了 {n} 处更改。
+{n} changes were refused.
+other: {n} 处更改被拒绝。
 
 Discard…
 丢弃…
@@ -228,8 +231,8 @@ other: 有 {n} 处更改属于已从 Olo 移除的账户，正在等待。
 Reminders aren’t running.
 提醒未在运行。
 
-Getting your events from Google…
-正在从 Google 获取您的日程…
+Getting your events…
+正在获取您的日程…
 
 Read-only. Changes are off.
 只读。更改已关闭。
@@ -249,8 +252,8 @@ Open {}
 A newer Datebook made this copy
 此副本由更新版本的 Datebook 创建
 
-Install the newest release to open it again. Your calendars are safe at Google.
-请安装最新版本以重新打开。您的日历仍安全地保存在 Google。
+Install the newest release to open it again. Your calendars are safe in your accounts.
+请安装最新版本以重新打开。您的日历仍安全地保存在您的账户中。
 
 Datebook needs some room for its copy of your calendars.
 Datebook 需要一些空间来保存您的日历副本。
@@ -375,8 +378,8 @@ These keys work while you aren’t typing.
 Single Keys
 单个按键
 
-A calendar on top of Google Calendar. Neither Google nor the makers of Olo made it.
-基于 Google 日历的日历应用。它并非由 Google 或 Olo 的开发者制作。
+A calendar for Google, Fastmail and other CalDAV accounts. None of them, nor the makers of Olo, made it.
+适用于 Google、Fastmail 和其他 CalDAV 账户的日历应用。它并非由这些服务或 Olo 的开发者制作。
 
 Its calendars aren’t here yet
 日历尚未载入
@@ -513,11 +516,11 @@ Save Without Mail
 Discard Change
 丢弃更改
 
-Google refused your change: {}
-Google 拒绝了您的更改：{}
+{} refused your change: {}
+{} 拒绝了您的更改：{}
 
-This was changed elsewhere too. At Google it says now:
-此日程也在别处更改过。Google 上现在的内容是：
+This was changed elsewhere too. At {} it says now:
+此日程也在别处更改过。{} 上现在的内容是：
 
 no place
 无地点
@@ -528,8 +531,8 @@ other notes
 no repeat
 不重复
 
-Keep Google’s
-保留 Google 版本
+Keep Theirs
+保留另一版本
 
 Keep Mine
 保留我的版本
@@ -687,6 +690,21 @@ People get this when their invitation is declined.
 As the Calendar Has Them
 与日历设置相同
 
+This event has guests, or one of its days does, so it can’t go to another account.
+此日程或其中某一天有受邀者，因此无法移到其他账户。
+
+Standard Reminder
+默认提醒
+
+For new events
+用于新日程
+
+On this computer alone
+仅限这台电脑
+
+Datebook shows this name on this computer alone.
+Datebook 仅在这台电脑上显示此名称。
+
 No Reminder
 无提醒
 
@@ -797,9 +815,6 @@ Everyone else is free
 
 Everyone is free
 所有人都有空
-
-Asking Google…
-正在询问 Google…
 
 No time in these two weeks.
 这两周内没有合适的时间。
@@ -954,23 +969,23 @@ Delete and Tell
 “{}” repeats. Which of them do you answer?
 “{}”是重复日程。您要回复哪些？
 
-Turn changes on? What you change here then changes at Google too.
-要打开更改功能吗？之后您在这里所做的更改也会在 Google 中生效。
+Turn changes on? What you change here then changes in your accounts too.
+要打开更改功能吗？之后您在这里所做的更改也会在您的账户中生效。
 
-Google says: {}
-Google 的答复：{}
+{} says: {}
+{} 的答复：{}
 
 It was changed elsewhere too.
 它也在别处更改过。
 
-“{}” isn’t changed at Google
-“{}”在 Google 中未更改
+“{}” isn’t changed at {}
+“{}”在 {} 中未更改
 
 Discard {n} changes?
 other: 要丢弃 {n} 处更改吗？
 
-They were made for an account that left Olo, and never reached Google. Sign in to that account again under Integrations to send them.
-这些更改属于已从 Olo 移除的账户，从未到达 Google。要发送它们，请在“服务集成”中重新登录该账户。
+They were made for an account that left Olo, and were never sent. Sign in to that account again under Integrations to send them.
+这些更改属于已从 Olo 移除的账户，从未发送。要发送它们，请在“服务集成”中重新登录该账户。
 
 “{}” isn’t made yet.
 “{}”尚未创建。
@@ -1152,14 +1167,14 @@ other: {n} 个日历
 The Google Calendar API is off for this account.
 此账户的 Google Calendar API 未启用。
 
-Your Google calendars, side by side
-您的 Google 日历，并排显示
+Your calendars, side by side
+您的日历，并排显示
 
-Datebook uses the Google accounts you sign in to under Integrations. Sign in there and allow Calendar.
-Datebook 使用您在“服务集成”中登录的 Google 账户。请在那里登录并允许访问日历。
+Olo has no accounts with calendars yet. Add one under Integrations: Google, Fastmail or another CalDAV server.
+Olo 还没有带日历的账户。请在“服务集成”中添加：Google、Fastmail 或其他 CalDAV 服务器。
 
-Your Google accounts
-您的 Google 账户
+Your accounts
+您的账户
 
 Datebook uses the accounts you signed in to under Integrations. You don’t need to sign in again.
 Datebook 使用您在“服务集成”中登录的账户，无需再次登录。
@@ -1167,8 +1182,8 @@ Datebook 使用您在“服务集成”中登录的账户，无需再次登录�
 Turn On… opens Google’s page for that account in your browser. Click Enable there. If Google asks for a project, choose “Olo Desktop”. Datebook checks again when you come back.
 “启用…”会在浏览器中打开该账户的 Google 页面。请在那里点击“启用”。如果 Google 要求选择项目，请选择“Olo Desktop”。您回来后，Datebook 会重新检查。
 
-Olo’s Calendar reminds you of these accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
-Olo 的日历也会为这些账户发出提醒，因此每个提醒都会出现两次。请在“服务集成”中为它们取消勾选“日历”，之后只由 Datebook 提醒。
+Olo’s Calendar reminds you of what is in your Google accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
+Olo 的日历也会为您的 Google 账户发出提醒，因此每个提醒都会出现两次。请在“服务集成”中为它们取消勾选“日历”，之后只由 Datebook 提醒。
 
 Changes are off. Datebook shows your calendars and changes nothing in them. You can turn this off in the Calendar menu.
 更改已关闭。Datebook 会显示您的日历，但不会更改其中的任何内容。您可以在“日历”菜单中关闭“只读”。
@@ -1287,8 +1302,8 @@ There are no events in “{}”.
 “{}” says that its event is cancelled. Nothing was changed in your calendars.
 “{}”表示其日程已取消。您的日历没有任何更改。
 
-There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
-“{1}”中有 {0} 个日程，数量太多，无法逐个添加。您可以在网页版 Google 日历中将其导入单独的日历。
+There are {} events in “{}”, too many to add one by one.
+“{1}”中有 {0} 个日程，数量太多，无法逐个添加。
 
 Calendar Files
 日历文件
@@ -1379,3 +1394,84 @@ the disk is full
 
 it couldn’t write to {}
 无法写入 {}
+
+On the web, Google Calendar can import them into a calendar of their own.
+您可以在网页版 Google 日历中将其导入单独的日历。
+
+{} refused 1 change.
+{} 拒绝了 1 处更改。
+
+None of your accounts can be reached.
+您的账户都无法连接。
+
+{} doesn’t accept this password.
+{} 不接受此密码。
+
+This app password gives no access to calendars.
+此应用密码没有日历访问权限。
+
+{} gives no access to calendars with this password.
+{} 不允许用此密码访问日历。
+
+{} has no calendars for this account.
+{} 上没有此账户的日历。
+
+The address of {} has no https.
+{} 的地址没有使用 https。
+
+Without https others could read your password on its way there, so Datebook doesn’t use such an address. You can change it under Integrations.
+没有 https，他人可能在传输途中读到您的密码，因此 Datebook 不使用这样的地址。您可以在“服务集成”中更改它。
+
+Olo’s Calendar reminds you of what is at Fastmail, and Datebook stays quiet then. To have Datebook do it, untick Calendar for Fastmail under Integrations.
+Fastmail 的日程由 Olo 的日历提醒，此时 Datebook 不再提醒。要改由 Datebook 提醒，请在“服务集成”中为 Fastmail 取消勾选“日历”。
+
+Olo’s Calendar reminds you of what is at {}, and Datebook stays quiet then. To have Datebook do it, hide those calendars in Olo’s Calendar.
+{} 的日程由 Olo 的日历提醒，此时 Datebook 不再提醒。要改由 Datebook 提醒，请在 Olo 的日历中隐藏这些日历。
+
+{} doesn’t send invitations.
+{} 不会发送邀请。
+
+{} only sends invitations from your own calendars.
+{} 只会从您自己的日历发送邀请。
+
+Datebook doesn’t know yet whether {} sends invitations.
+Datebook 还不知道 {} 是否会发送邀请。
+
+{} doesn’t tell guests about a change.
+{} 不会将更改通知受邀者。
+
+{} only tells guests about a change in your own calendars.
+{} 只会将您自己日历中的更改通知受邀者。
+
+{} mails your guests when this is saved.
+存储后，{} 会向受邀者发送邮件。
+
+Remove “{}” from your calendar and tell {} that you aren’t coming?
+要从您的日历中移除“{}”，并告知 {} 您不参加吗？
+
+Remove Without Mail
+移除但不通知
+
+Remove and Tell
+移除并通知
+
+“{}” comes back, and {} invites its guests again.
+“{}”将恢复，{} 会再次邀请受邀者。
+
+“{}” comes back, and {} tells the organiser your answer again.
+“{}”将恢复，{} 会再次将您的回复告知组织者。
+
+not reached
+未送达
+
+The server says that this address isn’t right.
+服务器表示此地址不正确。
+
+The server doesn’t let you invite this address.
+服务器不允许您邀请此地址。
+
+The server couldn’t deliver mail to this address.
+服务器无法将邮件送达此地址。
+
+Asking {}…
+正在询问 {}…

@@ -1,6 +1,6 @@
 [package]
 name = "datebook"
-description = "Datebook for Google Calendar: a calendar for Olo"
+description = "Datebook: a calendar for Olo, for Google, Fastmail and other CalDAV accounts"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -17,6 +17,7 @@ olo-calendar.workspace = true
 olo-crash.workspace = true
 olo-kit.workspace = true
 olo-net.workspace = true
+olo-protocol.workspace = true
 olo-sync.workspace = true
 olo-theme.workspace = true
 olo-xdg.workspace = true

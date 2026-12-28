@@ -11,6 +11,7 @@ use olo_calendar::{
 use serde_json::{Value, json};
 
 use crate::{
+    account::{Keeper, keeper},
     book::Book,
     change::{Parts, lay, new_id, written},
     model::{Access, CalId, Decline, Event, Guard, Kind, Work, text, when},
@@ -66,6 +67,10 @@ pub fn is_long(start: &When, end: &When) -> bool {
 /// The calendar of an account that takes these events. An address of
 /// Google Mail is a person's own, and those have none of them.
 pub fn home(book: &Book, address: &str) -> Option<CalId> {
+    // (No other server has them.)
+    if keeper(address) != Keeper::Google {
+        return None;
+    }
     let host = address.rsplit_once('@').map(|(_, h)| h.to_lowercase())?;
     if matches!(&*host, "gmail.com" | "googlemail.com") {
         return None;

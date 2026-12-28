@@ -5,6 +5,7 @@ use std::cell::Cell;
 
 use datebook_core::{
     CalId,
+    account::{login, title},
     days::Happening,
     model::{Access, Kind, Rgb},
 };
@@ -770,8 +771,9 @@ fn paint_list(v: &Main, g: &mut Painter, b: Bounds<Pixels>, k: Which, ground: Rg
                 let said = words::day_heading(*d, v.today());
                 caps(g, r, said.to_uppercase(), said);
             }
-            // (An address in capitals reads as another address.)
-            Row::Heading(name, _) => caps(g, r, if name.contains('@') { name.clone() } else { name.to_uppercase() }, name.clone()),
+            // (An address in capitals reads as another address, and so does
+            // the name that someone signs in with.)
+            Row::Heading(name, of) => caps(g, r, if name.contains('@') || of.as_ref().is_some_and(|k| *name == login(k) || *name == title(k)) { name.clone() } else { name.to_uppercase() }, name.clone()),
             Row::Event(i, day) => paint_event(v, g, r, &l.items[*i], *day, (hover, k == Which::Found), ground),
             Row::Labels(all, day) => {
                 for (n, of) in all.iter().enumerate() {

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Datebook's own pictures, from the program itself on headless desktops with
-# the stand-in Google: docs/pictures/*.png. Seven desktops at once.
+# the stand-in Google: docs/pictures/*.png. Eight desktops at once.
 #
 #   tools/pictures [FOLDER]
 #
@@ -57,6 +57,10 @@ changes() {
     shot p6 new-event "new-event:Lunch with Mona thu 12:30 at De Kas /main"
     $desk theme p6 dark > /dev/null
     shot p6 new-event-dark
+    $desk theme p6 light > /dev/null
+    $desk do p6 cancel "New Event" > /dev/null
+    sleep 0.6
+    shot p6 new-event-guests "new-event:Cover meeting thu 11:30 mona@harbour.example joost@harbour.example"
     $desk stop p6 > /dev/null
 }
 
@@ -108,8 +112,18 @@ others() {
     $desk stop p5 > /dev/null
 }
 
+# Calendars at Fastmail and at another server beside Google's.
+elsewhere() {
+    begin p9 --light --accounts ordinary+both
+    local key
+    key=$($desk app p9 --print 2027-01-13 2027-01-14 | /usr/bin/python3 -c 'import json, sys; print(next(e["key"] for e in json.load(sys.stdin) if e["title"] == "Dinner with the neighbours"))')
+    shot p9 elsewhere "event:$key"
+    shot p9 elsewhere-calendars discard tab:calendars
+    $desk stop p9 > /dev/null
+}
+
 parts=()
-for part in light changes dark sizes together beside others; do
+for part in light changes dark sizes together beside others elsewhere; do
     $part &
     parts+=($!)
 done

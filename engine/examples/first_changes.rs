@@ -16,7 +16,9 @@
 use std::{cell::RefCell, collections::BTreeSet, panic::AssertUnwindSafe};
 
 use datebook_core::{
-    Book, CalId, account, busy::{self, Block},
+    Book, CalId,
+    account::{self, Keeper, keeper},
+    busy::{self, Block},
     change::{self, Act, Do, Draft, Mail, Parts, Spot, Which},
     clock::seconds,
     days::{self, Happening, Pick},
@@ -292,7 +294,7 @@ impl Trial {
         let id = self.make("clash", |_| {}, hour(2028, 3, 13, 10), hour(2028, 3, 13, 11));
         self.go("an event for a clash");
         self.alter("clash", 0, to("location", json!("Mine")), Which::This);
-        let elsewhere = Write { to: To::Patch { calendar: &self.calendar.id, event: &id }, mail: Mail::Nobody, etag: None, body: Some(json!({ "location": "Theirs" })) };
+        let elsewhere = Write { to: To::Patch { calendar: &self.calendar.id, event: &id }, mail: Mail::Nobody, etag: None, body: Some(json!({ "location": "Theirs" })), on: None };
         let mode = Mode::of(&self.store).expect("mode");
         self.api.write(&mode, &elsewhere).expect("the other change");
         let old = Write { etag: Some("\"1\"".into()), ..elsewhere.clone() };
@@ -306,7 +308,7 @@ impl Trial {
         }
         self.go("the person's version");
         self.say("the person's version wins", text(&self.there(&id), "location") == "Mine", "");
-        let again = Write { to: To::Make { calendar: &self.calendar.id }, mail: Mail::Nobody, etag: None, body: Some(json!({ "id": id, "summary": TITLE, "start": change::written(&hour(2028, 3, 13, 10)), "end": change::written(&hour(2028, 3, 13, 11)) })) };
+        let again = Write { to: To::Make { calendar: &self.calendar.id }, mail: Mail::Nobody, etag: None, body: Some(json!({ "id": id, "summary": TITLE, "start": change::written(&hour(2028, 3, 13, 10)), "end": change::written(&hour(2028, 3, 13, 11)) })), on: None };
         let said = self.api.write(&mode, &again);
         self.say("the same ID twice is refused", said == Err(Fault::Exists), &format!("{:?}", said.err()));
     }
@@ -651,7 +653,7 @@ impl Trial {
         let mode = Mode::of(&self.store).expect("mode");
         let write = |what: &str, to: To, body: Value| {
             assert!(!declines(&body), "it would decline invitations");
-            let said = self.api.write(&mode, &Write { to, mail: Mail::Nobody, etag: None, body: Some(body) });
+            let said = self.api.write(&mode, &Write { to, mail: Mail::Nobody, etag: None, body: Some(body), on: None });
             println!("      {what}: {}", said.map_or_else(|e| e.to_string(), |_| "taken".into()));
         };
         let span = |a: &When, b: &When| change::span(a, b);
@@ -699,7 +701,7 @@ impl Trial {
         let mode = Mode::of(&self.store).expect("mode");
         let write = |what: &str, to: To, body: Value| {
             assert!(!declines(&body), "it would decline invitations");
-            let said = self.api.write(&mode, &Write { to, mail: Mail::Nobody, etag: None, body: Some(body) });
+            let said = self.api.write(&mode, &Write { to, mail: Mail::Nobody, etag: None, body: Some(body), on: None });
             println!("      {what}: {}", said.map_or_else(|e| e.to_string(), |_| "taken".into()));
         };
         let zone = TimeZone::get("Europe/Amsterdam").unwrap();
@@ -740,7 +742,7 @@ impl Trial {
     fn one_day(&self) {
         let mode = Mode::of(&self.store).expect("mode");
         let write = |what: &str, to: To, body: Option<Value>| {
-            let said = self.api.write(&mode, &Write { to, mail: Mail::Nobody, etag: None, body });
+            let said = self.api.write(&mode, &Write { to, mail: Mail::Nobody, etag: None, body, on: None });
             println!("      {what}: {}", said.as_ref().map_or_else(|e| e.to_string(), |v| format!("taken, {}", text(v, "status"))));
         };
         let day = |d| When::Date(date(2028, 11, d));
@@ -869,7 +871,7 @@ impl Trial {
             // (First the series: their days go with them.)
             let roots: BTreeSet<&str> = all.iter().map(|e| if round > 0 || text(e, "recurringEventId").is_empty() { text(e, "id") } else { text(e, "recurringEventId") }).collect();
             for id in roots {
-                let w = Write { to: To::Delete { calendar: &self.calendar.id, event: id }, mail: Mail::Nobody, etag: None, body: None };
+                let w = Write { to: To::Delete { calendar: &self.calendar.id, event: id }, mail: Mail::Nobody, etag: None, body: None, on: None };
                 match self.api.write(&mode, &w) {
                     Ok(_) | Err(Fault::Expired | Fault::Unknown) => {}
                     Err(e) => println!("      cleaning, round {round}: {e}"),
@@ -878,7 +880,7 @@ impl Trial {
         }
         let there: Vec<String> = self.ours.borrow().iter().filter(|id| !matches!(text(&self.there(id), "status"), "" | "cancelled")).cloned().collect();
         for id in &there {
-            let w = Write { to: To::Delete { calendar: &self.calendar.id, event: id }, mail: Mail::Nobody, etag: None, body: None };
+            let w = Write { to: To::Delete { calendar: &self.calendar.id, event: id }, mail: Mail::Nobody, etag: None, body: None, on: None };
             println!("      {id} had no mark: {}", self.api.write(&mode, &w).map_or_else(|e| e.to_string(), |_| "deleted".into()));
         }
         let left = self.google("").len() + there.iter().filter(|id| !matches!(text(&self.there(id), "status"), "" | "cancelled")).count();
@@ -904,7 +906,7 @@ fn main() -> std::process::ExitCode {
     }
     let store = Store::open(folder.as_ref()).expect("the folder can be used");
     assert_eq!(Mode::of(&store).expect("mode"), Mode::Only(only.to_owned()));
-    let Some(a) = account::all().into_iter().find(|a| a.address == only && a.allowed) else {
+    let Some(a) = account::all().into_iter().find(|a| a.address == only && a.allowed && keeper(&a.address) == Keeper::Google) else {
         eprintln!("first_changes: no account has this calendar as its own");
         return 2.into();
     };

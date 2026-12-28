@@ -3,9 +3,11 @@
 
 use datebook_core::{
     Book, CalId, Store,
+    account::keeper_name,
+    book::Invites,
     busy::{self, Block},
     change::{self, Act, Do, Mail, No, Parts, Spot, Which},
-    days::{Happening, Pick, between},
+    days::{self, Happening, Pick, between},
     model::{self, Access, Calendar, Event, Guest, Kind, Reply, Rgb, Status},
     net::{Mode, READ_ONLY},
     queue::{Done, Held},
@@ -26,7 +28,7 @@ use std::{sync::Arc, time::Duration};
 
 use crate::{
     card::{self, Card, Fresh},
-    drag,
+    drag, fields,
     hub::hub,
     month, say, side, week,
     win::{Item, Main, Msg, Settings, Shape},
@@ -88,6 +90,34 @@ pub fn takes(mode: &Mode, c: &Calendar) -> bool {
     c.access >= Access::Write && !c.closed && mode.takes(&c.id)
 }
 
+/// Why nobody can be invited to an event in a calendar. None: they can.
+pub fn no_guests(book: &Book, c: &CalId) -> Option<String> {
+    let who = keeper_name(&c.account);
+    match book.invites(c) {
+        Invites::Yes => None,
+        Invites::Never => Some(say!("{} doesn’t send invitations.", who)),
+        Invites::NotOwn => Some(say!("{} only sends invitations from your own calendars.", who)),
+        Invites::Unknown => Some(say!("Datebook doesn’t know yet whether {} sends invitations.", who)),
+    }
+}
+
+/// Why an event with guests can't be changed in a calendar, where nobody
+/// can be invited.
+fn no_meetings(book: &Book, c: &CalId) -> Option<String> {
+    let who = keeper_name(&c.account);
+    match book.invites(c) {
+        Invites::Never => Some(say!("{} doesn’t tell guests about a change.", who)),
+        Invites::NotOwn => Some(say!("{} only tells guests about a change in your own calendars.", who)),
+        _ => no_guests(book, c),
+    }
+}
+
+/// Whoever mails the guests by itself once an event in this calendar is
+/// saved. None: Google, which does as it is told.
+pub fn mailer(c: &CalId) -> Option<&str> {
+    (!change::is_google(c)).then(|| keeper_name(&c.account))
+}
+
 /// The calendar a new event goes in: the one used last with the calendars
 /// that show now, or in this account.
 pub fn calendar_for(book: &Book, sets: &Sets, settings: &Settings, account: Option<&str>) -> Option<CalId> {
@@ -112,6 +142,7 @@ pub fn why(no: &No) -> String {
         No::Gone => w("This event isn’t there any more.").into(),
         No::Rule => w("This event repeats in a way that can’t follow to that day.").into(),
         No::Guests => w("Google didn’t send all guests of this event, so they can’t be changed here.").into(),
+        No::Meeting => w("This event has guests, or one of its days does, so it can’t go to another account.").into(),
         No::Off => w("Changes are off.").into(),
         No::Store(Trouble::DiskFull) => w("The disk is full. Nothing was changed.").into(),
         No::Store(e) => say!("Nothing was changed: {}", e),
@@ -194,6 +225,14 @@ enum Often {
     OneOrAll,
 }
 
+/// The person's change, of an event that was like `first` when they began and
+/// is at the time `now` since.
+fn altered(s: &Store, spot: &Spot, parts: &Parts, which: Which, mail: Option<Mail>, (first, now): &(Parts, Value)) -> Result<Act, No> {
+    let mut act = change::alter(s, spot, parts.clone(), which, mail)?;
+    change::began_with(&mut act, first, now);
+    Ok(act)
+}
+
 /// Whether an event begins at another time with these parts.
 fn moves(h: &Happening, parts: &Parts) -> bool {
     let new = h.with(parts, [0; 3]);
@@ -208,7 +247,7 @@ pub fn in_order(all: &mut [Item]) {
 impl Main {
     // What may be changed.
 
-    fn mode(&self) -> Mode {
+    pub fn mode(&self) -> Mode {
         Mode::read(self.book.meta.get(READ_ONLY).map(String::as_str))
     }
 
@@ -237,6 +276,17 @@ impl Main {
         }
         if e.kind == Kind::Birthday {
             return Some(w("Birthdays come from your contacts.").into());
+        }
+        // (One's own reminders are nobody's business. And where nobody ever
+        // hears of anything, a meeting can go: docs/DESIGN.md, section 14e.)
+        let alone = t == Touch::Own || t == Touch::Away && self.book.invites(&e.calendar) == Invites::Never;
+        if !alone && let Some(no) = no_guests(&self.book, &e.calendar) {
+            if self.book.meets(e) {
+                return no_meetings(&self.book, &e.calendar);
+            }
+            if t == Touch::Guests {
+                return Some(no);
+            }
         }
         if matches!(t, Touch::Own | Touch::Answer | Touch::Away) {
             return None;
@@ -675,11 +725,50 @@ impl Main {
         self.going = None;
         let step = if redo { self.acts.history.take_redo() } else { self.acts.history.take_undo() };
         let Some(step) = step else { return false };
-        let purpose = if redo { Purpose::Redo } else { Purpose::Undo };
-        let (to, name, old) = (cx.messenger(), step.name, step.change.clone());
-        let then = move |done| _ = to.send(Msg::Acted(Box::new(Acted { name, key: String::new(), start: None, purpose, back: Back::Step(old), done })));
-        if redo { hub().redo(step.change, then) } else { hub().undo(step.change, then) }
+        let (name, done) = (step.name, step.change);
+        if let Some(said) = self.mails_again(&done).filter(|_| !redo) {
+            self.ask(&w("Undo"), &said, &[w("Cancel"), w("Undo")], cx, move |v, n, cx| {
+                if n != 1 {
+                    return v.acts.history.put_back(Purpose::Undo, name, done);
+                }
+                v.take_back(name, done, false, cx);
+            });
+            return true;
+        }
+        self.take_back(name, done, redo, cx);
         true
+    }
+
+    fn take_back(&mut self, name: String, mut done: Done, redo: bool, cx: &mut Cx<Self>) {
+        let (to, old) = (cx.messenger(), done.clone());
+        let purpose = if redo { Purpose::Redo } else { Purpose::Undo };
+        // (What a server deleted without a word only comes back with one. To
+        // do it again is as quiet as it was.)
+        let was: Vec<Option<Mail>> = done.act.iter().map(|c| c.mail).collect();
+        if !redo {
+            done.act.iter_mut().filter(|c| matches!(c.what, Do::Delete { .. }) && mailer(&c.calendar).is_some() && c.mail.is_some()).for_each(|c| c.mail = Some(Mail::All));
+        }
+        let as_it_was = move |mut d: Done| {
+            d.act.iter_mut().zip(&was).for_each(|(c, m)| c.mail = *m);
+            d
+        };
+        let then = move |done: Result<Option<Done>, No>| _ = to.send(Msg::Acted(Box::new(Acted { name, key: String::new(), start: None, purpose, back: Back::Step(old), done: done.map(|d| d.map(as_it_was)) })));
+        if redo { hub().redo(done, then) } else { hub().undo(done, then) }
+    }
+
+    /// What others get in the mail when a deletion is undone that a server
+    /// already told them of. (Google is told whether to mail with each step.)
+    fn mails_again(&self, done: &Done) -> Option<String> {
+        done.went(&self.book.waiting).find_map(|c| {
+            let (who, Do::Delete { title, reply, .. }) = (mailer(&c.calendar)?, &c.what) else { return None };
+            c.mail?;
+            let title = if title.trim().is_empty() { w("(No title)") } else { title.clone().into() };
+            match reply {
+                None => Some(say!("“{}” comes back, and {} invites its guests again.", title, who)),
+                Some(r) if r["responseStatus"] == "needsAction" => None,
+                Some(_) => Some(say!("“{}” comes back, and {} tells the organiser your answer again.", title, who)),
+            }
+        })
     }
 
     /// Changes parts of an event: at once, after a question about its
@@ -715,7 +804,7 @@ impl Main {
             return true;
         }
         // (While a time is found, a change waits for its foot.)
-        if t != Touch::Own && (self.plan.is_some() || on.event.others().next().is_some() || new.event.others().next().is_some()) {
+        if t != Touch::Own && (self.plan.is_some() || self.book.told(&on.event) > 0 || new.event.others().next().is_some()) {
             self.gather(key, parts.clone(), cx);
             self.go_along(key, &parts, cx);
             return true;
@@ -726,14 +815,14 @@ impl Main {
         self.go_along(key, &parts, cx);
         let often = if parts.contains_key("recurrence") { Often::NotOne } else { Often::Any };
         let (was, all) = (real.h.clone(), moves(&real.h, &parts));
-        let k = key.to_owned();
+        let (k, first) = (key.to_owned(), self.overtaken(key, &on));
         self.which(key, &on.clone(), often, move |v| v.which_to_change(&was, all), cx, move |v, which, cx| {
             let Some(which) = which else {
                 v.put_out(&k);
                 return v.rework_here(cx);
             };
             let (spot, blocks) = (Spot::of(&on), v.blocks(&on.event));
-            v.perform(name, &k, Some(start), Back::Nothing, move |s| busy::follow(s, change::alter(s, &spot, parts.clone(), which, None)?, &spot, &blocks, &parts, which), cx);
+            v.perform(name, &k, Some(start), Back::Nothing, move |s| busy::follow(s, altered(s, &spot, &parts, which, None, &first)?, &spot, &blocks, &parts, which), cx);
         });
         true
     }
@@ -757,6 +846,9 @@ impl Main {
         let real = self.real(key);
         let Some(c) = &mut self.card else { return };
         for (name, to) in parts {
+            if let Some(was) = real.as_ref().and_then(|r| fields::begins(&r.h, &name)) {
+                c.first.entry(name.clone()).or_insert(was);
+            }
             let to = match c.parts.get("guests").filter(|_| name == "guests") {
                 Some(old) => change::joined(old, &to),
                 None => to,
@@ -803,6 +895,7 @@ impl Main {
     pub fn revert(&mut self, cx: &mut Cx<Self>) {
         let Some(c) = &mut self.card else { return };
         c.parts.clear();
+        c.first.clear();
         c.edit = None;
         let key = c.key().to_owned();
         self.put_out(&key);
@@ -813,12 +906,59 @@ impl Main {
     /// Sends the card's changes, and tells the guests or doesn't.
     pub fn send_changes(&mut self, mail: Mail, cx: &mut Cx<Self>) {
         card::commit(self, cx);
+        // (It mails, whatever it is told. So quietly isn't one of the ways.)
+        if mail == Mail::Nobody && self.mails_itself().is_some() && self.about().is_some_and(|i| self.book.told(&i.h.event) > 0) {
+            return;
+        }
         let Some(c) = &self.card else { return };
         let (key, parts) = (c.key().to_owned(), c.parts.clone());
         if c.fresh.is_some() {
             return self.make(Some(mail), cx);
         }
         self.send_parts(&key, parts, mail, cx);
+    }
+
+    /// Whoever mails the guests by itself once what is in the card is saved.
+    pub fn mails_itself(&self) -> Option<String> {
+        let c = self.card.as_ref()?;
+        let to = match &c.fresh {
+            Some(f) => f.calendar.clone(),
+            None => self.copy_for(&self.real(c.key())?.h, touch(&c.parts)).ok()?.event.calendar.clone(),
+        };
+        mailer(&to).map(str::to_owned)
+    }
+
+    /// What the person's change began with, where that isn't there any more,
+    /// and when the event is now.
+    fn overtaken(&self, key: &str, now: &Happening) -> (Parts, Value) {
+        let first = self.card.as_ref().filter(|c| c.key() == key).map(|c| fields::overtaken(&c.first, now)).unwrap_or_default();
+        (first, fields::when_of(now))
+    }
+
+    /// Someone else moved the event of the card. The card goes along, with
+    /// what the person was typing or hadn't sent.
+    pub fn go_after(&mut self) {
+        let Some(c) = self.card.as_ref().filter(|c| c.fresh.is_none()) else { return };
+        let key = c.key().to_owned();
+        // (One whose change is on its way is found by that.)
+        if self.real(&key).is_some() || c.parts.is_empty() && self.ghost(&key).is_some() {
+            return;
+        }
+        let Some((id, _, start)) = days::parse_key(&key).filter(|k| self.whole() && self.book.calendar(&k.0).is_some()) else { return };
+        let Ok(start) = jiff::Timestamp::from_second(start) else { return };
+        let start = start.to_zoned(self.now.time_zone().clone());
+        let of = c.happening().copies().find(|e| e.calendar == id).cloned();
+        let to = of.and_then(|e| days::moved(&self.book, &e, &start)).map(|h| h.key());
+        // (Gone, or moved: what was laid over it has no place any more.)
+        self.put_out(&key);
+        let Some(to) = to else { return };
+        if self.on.as_ref() == Some(&key) {
+            self.on = Some(to.clone());
+        }
+        self.same.push((key, to.clone()));
+        if let Some(c) = &mut self.card {
+            c.goes_to(to);
+        }
     }
 
     fn send_parts(&mut self, key: &str, parts: Parts, mail: Mail, cx: &mut Cx<Self>) {
@@ -830,14 +970,15 @@ impl Main {
         let start = on.with(&parts, [0; 3]).start.timestamp().as_second();
         let often = if parts.contains_key("recurrence") { Often::NotOne } else { Often::Any };
         let (was, all) = (real.h.clone(), moves(&real.h, &parts));
-        let k = key.to_owned();
+        let (k, first) = (key.to_owned(), self.overtaken(key, &on));
         self.which(key, &on.clone(), often, move |v| v.which_to_change(&was, all), cx, move |v, which, cx| {
             let Some(which) = which else { return };
             if let Some(c) = v.card.as_mut().filter(|c| c.key() == k) {
                 c.parts.clear();
+                c.first.clear();
             }
             let (spot, blocks, back) = (Spot::of(&on), v.blocks(&on.event), Back::Parts(parts.clone()));
-            v.perform("Change", &k, Some(start), back, move |s| busy::follow(s, change::alter(s, &spot, parts.clone(), which, Some(mail))?, &spot, &blocks, &parts, which), cx);
+            v.perform("Change", &k, Some(start), back, move |s| busy::follow(s, altered(s, &spot, &parts, which, Some(mail), &first)?, &spot, &blocks, &parts, which), cx);
         });
     }
 
@@ -868,13 +1009,17 @@ impl Main {
     pub fn use_template(&mut self, name: &str, cx: &mut Cx<Self>) -> bool {
         let Some(t) = self.templates().get(name).cloned() else { return false };
         self.close_card(cx);
-        let own = CalId::parse(&t.calendar).filter(|c| self.book.calendar(c).is_some_and(|c| self.takes(c)));
+        let event = t.event(self.at(), self.now.time_zone());
+        // (One with guests goes where they can be invited.)
+        let guests = change::has_guests(&event);
+        let fits = |c: &CalId| (!guests || self.book.invites(c) == Invites::Yes) && self.book.calendar(c).is_some_and(|c| self.takes(c));
+        let own = CalId::parse(&t.calendar).filter(fits);
         let calendar = match t.kind() {
-            Kind::Ordinary => own.or_else(|| self.new_calendar(None)),
+            Kind::Ordinary => own.or_else(|| self.new_calendar(None).filter(fits)).or_else(|| self.book.calendars().map(|c| c.id.clone()).find(fits)),
             _ => own.or_else(|| self.new_status()),
         };
         let Some(calendar) = calendar else { return false };
-        let f = Fresh { calendar, event: t.event(self.at(), self.now.time_zone()), touched: true, sent: false };
+        let f = Fresh { calendar, event, touched: true, sent: false };
         let Some(h) = self.fresh(&f) else { return false };
         let item = Item { key: NEW.into(), h };
         self.card = Some(Card::fresh(item.clone(), f));
@@ -956,7 +1101,7 @@ impl Main {
     /// Whether an event can go to that calendar: not to another account
     /// when it has guests, who would get a cancellation.
     pub fn can_move(&self, h: &Happening, to: &Calendar) -> bool {
-        self.takes(to) && self.copy_for(h, Touch::Rest).is_ok_and(|on| on.event.kind == Kind::Ordinary && (on.event.calendar.account == to.id.account || on.event.others().next().is_none()))
+        self.takes(to) && self.copy_for(h, Touch::Rest).is_ok_and(|on| on.event.kind == Kind::Ordinary && (change::is_one_move(&on.event.calendar, &to.id) || on.event.others().next().is_none() && self.book.told(&on.event) == 0))
     }
 
     /// The same event again: beside it, or at another time.
@@ -996,9 +1141,16 @@ impl Main {
         let k = key.to_owned();
         self.which(key, &on.clone(), Often::Any, |_| message, cx, move |v, which, cx| {
             let Some(which) = which else { return };
-            let n = on.event.others().count();
+            let n = v.book.told(&on.event);
             let kept = on.event.kept_by().map(|o| first_name(o).to_owned());
+            let itself = mailer(&on.event.calendar).is_some();
             let (spot, blocks) = (Spot::of(&on), v.blocks(&on.event));
+            // (The server says No for them, or is asked not to. That is only
+            // for what goes as a whole.)
+            let theirs = kept.as_ref().filter(|_| itself).map(|_| {
+                let whole = which == Which::All || !on.event.repeats();
+                (whole && on.event.reply.is_some(), on.event.reply.is_some_and(|r| r != Reply::No))
+            });
             let go = move |v: &mut Main, mail: Option<Mail>, cx: &mut Cx<Main>| {
                 if v.card.as_ref().is_some_and(|c| c.key() == k) {
                     v.card = None;
@@ -1012,7 +1164,19 @@ impl Main {
                 v.rework_here(cx);
             };
             match kept {
+                // (Nobody hears of it there.)
+                _ if itself && n == 0 => go(v, None, cx),
+                Some(who) if theirs == Some((true, true)) => {
+                    let said = say!("Remove “{}” from your calendar and tell {} that you aren’t coming?", title, who);
+                    v.ask(&w("Remove"), &said, &[w("Cancel"), w("Remove Without Mail"), w("Remove and Tell")], cx, move |v, n, cx| match n {
+                        1 => go(v, Some(Mail::Nobody), cx),
+                        2 => go(v, Some(Mail::All), cx),
+                        _ => {}
+                    });
+                }
                 Some(who) => {
+                    // (Who said No before says nothing new.)
+                    let mail = if theirs == Some((true, false)) { Mail::Nobody } else { Mail::All };
                     let said = if on.event.reply.is_some_and(|r| r != Reply::No) {
                         say!("Remove “{}” from your calendar? {} hears that you aren’t coming.", title, who)
                     } else {
@@ -1020,12 +1184,19 @@ impl Main {
                     };
                     v.ask(&w("Remove"), &said, &[w("Cancel"), w("Remove")], cx, move |v, n, cx| {
                         if n == 1 {
-                            go(v, Some(Mail::All), cx);
+                            go(v, Some(mail), cx);
                         }
                     });
                 }
                 None if n > 0 => {
                     let said = count(n, "Delete “{}” and tell 1 guest?", "Delete “{}” and tell {n} guests?").replace("{}", &title);
+                    if itself {
+                        return v.ask(&w("Delete"), &said, &[w("Cancel"), w("Delete and Tell")], cx, move |v, n, cx| {
+                            if n == 1 {
+                                go(v, Some(Mail::All), cx);
+                            }
+                        });
+                    }
                     v.ask(&w("Delete"), &said, &[w("Cancel"), w("Delete Without Mail"), w("Delete and Tell")], cx, move |v, n, cx| match n {
                         1 => go(v, Some(Mail::Nobody), cx),
                         2 => go(v, Some(Mail::All), cx),
@@ -1077,7 +1248,7 @@ impl Main {
         if on {
             return write();
         }
-        self.ask(&w("Read-only"), &w("Turn changes on? What you change here then changes at Google too."), &[w("Cancel"), w("Turn On")], cx, move |_, n, _| {
+        self.ask(&w("Read-only"), &w("Turn changes on? What you change here then changes in your accounts too."), &[w("Cancel"), w("Turn On")], cx, move |_, n, _| {
             if n == 1 {
                 write();
             }
@@ -1109,9 +1280,10 @@ impl Main {
             self.open_lit(&key, cx);
             return;
         }
-        let said = if w_.held == Held::Refused { say!("Google says: {}", w_.why) } else { w("It was changed elsewhere too.").into() };
+        let who = keeper_name(&c.calendar.account);
+        let said = if w_.held == Held::Refused { say!("{} says: {}", who, w_.why) } else { w("It was changed elsewhere too.").into() };
         let n = w_.n;
-        self.ask(&say!("“{}” isn’t changed at Google", self.about_change(&w_.change)), &said, &[w("Cancel"), w("Discard Change"), w("Retry")], cx, move |_, answer, _| match answer {
+        self.ask(&say!("“{}” isn’t changed at {}", self.about_change(&w_.change), who), &said, &[w("Cancel"), w("Discard Change"), w("Retry")], cx, move |_, answer, _| match answer {
             1 => hub().write(move |s| s.discard(n)),
             2 => hub().write(move |s| s.retry(n, None)),
             _ => {}
@@ -1129,7 +1301,7 @@ impl Main {
             return;
         }
         let title = words::count(gone.len(), "Discard 1 change?", "Discard {n} changes?");
-        self.ask(&title, &w("They were made for an account that left Olo, and never reached Google. Sign in to that account again under Integrations to send them."), &[w("Cancel"), w("Discard")], cx, move |_, answer, _| {
+        self.ask(&title, &w("They were made for an account that left Olo, and were never sent. Sign in to that account again under Integrations to send them."), &[w("Cancel"), w("Discard")], cx, move |_, answer, _| {
             if answer == 1 {
                 for n in gone {
                     hub().write(move |s| s.discard(n));
@@ -1162,6 +1334,7 @@ impl Main {
             self.refresh_width();
         }
         card::commit(self, cx);
+        let itself = self.mails_itself().is_some();
         let Some(c) = self.card.take() else { return true };
         self.focus.focus(cx);
         cx.invalidate();
@@ -1194,10 +1367,14 @@ impl Main {
         };
         self.acts.unsent = Some(c);
         let go = if new { w("Discard") } else { w("Revert") };
-        self.ask(&title, &said, &[w("Keep Editing"), go, w("Save Without Mail"), send], cx, |v, n, cx| {
+        let mut buttons = vec![w("Keep Editing"), go, w("Save Without Mail"), send];
+        if itself {
+            buttons.remove(2);
+        }
+        self.ask(&title, &said, &buttons, cx, move |v, n, cx| {
             let Some(c) = v.acts.unsent.take() else { return };
             let key = c.key().to_owned();
-            let mail = if n == 2 { Mail::Nobody } else { Mail::All };
+            let mail = if n == 2 && !itself { Mail::Nobody } else { Mail::All };
             match (n, &c.fresh) {
                 (0, _) => {
                     // (Another card may be open by now.)

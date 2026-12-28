@@ -9,6 +9,7 @@
   desk menus NAME                   the menu commands and whether they can be chosen
   desk shot NAME OUT.png [X Y W H]  a picture
   desk tell NAME JSON               tells the stand-in something (engine/src/standin/mod.rs)
+  desk dav NAME JSON                the same for the one of CalDAV servers (engine/src/standin/dav.rs)
   desk shell NAME                   starts Olo's notifications and Deskbar there (build them in
                                     the checkout first: cargo build -p olo-notifications -p olo-deskbar)
   desk quit NAME                    closes the app; the desktop stays
@@ -19,6 +20,9 @@
 is a clock with AM and PM. --tickbox puts a made-up copy of Tickbox's tasks there. --set
 puts more in the settings file: '{"text_size": 13, "spacing": "roomy"}'.
 DATEBOOK_NOW is what time it is there: 13 January 2027, 13:52 unless set.
+
+--accounts names the invented accounts (engine/examples/standin.rs): ordinary at first, and
+ordinary+both has one at Fastmail and one at another CalDAV server too.
 
 Nothing of it reaches the person's session, files, keyring or Google: the
 desktop has a home, a bus and a runtime folder of its own, and the app
@@ -286,8 +290,8 @@ def main():
         w = d.window() or sys.exit("desk: no window")
         for m in d.ask(w["pid"], {"menus_in": w["surface"]}).get("entries", []):
             print(("" if m.get("enabled") else "- ") + " ▸ ".join(filter(None, [m.get("menu"), m.get("label")])), m.get("command"), m.get("shortcut") or "")
-    elif verb == "tell":
-        url = d.env()["OLO_GOOGLE_API"] + "/standin"
+    elif verb in ("tell", "dav"):
+        url = d.env()["OLO_GOOGLE_API"] + "/standin" if verb == "tell" else d.env()["OLO_CALENDAR_SERVER"] + "standin"
         print(json.dumps(json.load(urllib.request.urlopen(url, args[0].encode(), timeout=10)), ensure_ascii=False, indent=1))
     elif verb == "shell":
         bus = d.own()["DBUS_SESSION_BUS_ADDRESS"]

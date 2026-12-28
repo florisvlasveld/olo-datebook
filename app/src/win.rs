@@ -11,6 +11,8 @@ use std::{
 
 use datebook_core::{
     Book, CalId,
+    account::{Keeper, keeper},
+    change,
     days::{self, Happening, Pick, between, neighbour},
     model::{Access, Calendar, Id, Reply},
     net::Fault,
@@ -241,9 +243,9 @@ pub enum Msg {
     /// The New Event window: what it has so far, or what to add.
     Typed(Box<quick::Told2Main>),
     /// When the guests of the event that is planned are busy.
-    Planned(u64, Result<Vec<Person>, Fault>),
+    Planned(u64, Result<Vec<Person>, (String, Fault)>),
     /// The same of the colleagues beside the person's days.
-    Others(u64, Result<Vec<datebook_core::people::Person>, datebook_core::net::Fault>),
+    Others(u64, Result<Vec<Person>, (String, Fault)>),
 }
 
 /// What a search found.
@@ -276,7 +278,7 @@ impl Found {
 type Later = Box<dyn FnOnce(&mut Main, &mut Cx<Main>)>;
 
 /// Before this nothing says that it waits: most often it needn't.
-const LATE: Duration = Duration::from_millis(500);
+pub const LATE: Duration = Duration::from_millis(500);
 
 /// A field that opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -384,6 +386,7 @@ pub struct Main {
 #[serde(default)]
 struct Kept {
     parts: datebook_core::change::Parts,
+    first: datebook_core::change::Parts,
     fresh: Option<card::Fresh>,
     note: String,
     /// The open field, and what it says.
@@ -1140,7 +1143,7 @@ impl Main {
             return;
         }
         if let Some(c) = &mut self.card {
-            (c.parts, c.note) = (kept.parts, kept.note);
+            (c.parts, c.first, c.note) = (kept.parts, kept.first, kept.note);
             c.stand();
         }
         self.reghost();
@@ -1563,7 +1566,7 @@ impl Main {
             Some(menu) => app.submenu(menu.enabled(ready && some)),
             None => app,
         };
-        let app = add(app, "New Calendar…", "new-calendar").enabled(ready).separator();
+        let app = add(app, "New Calendar…", "new-calendar").enabled(ready && self.book.accounts.iter().any(|a| keeper(&a.account.address) == Keeper::Google)).separator();
         let app = match self.booking_menu() {
             Some(menu) => app.submenu(menu),
             None => add(app, "Copy Booking Link…", "booking"),
@@ -1614,7 +1617,8 @@ impl Main {
             if may(Touch::Rest) {
                 event = event.submenu(fields::move_menu(self, &i.h));
             }
-            if may(Touch::Own) {
+            // (Only Google has a colour for one event.)
+            if may(Touch::Own) && self.copy_for(&i.h, Touch::Own).is_ok_and(|h| change::is_google(&h.event.calendar)) {
                 event = event.submenu(fields::colour_menu(self, &i.h));
             }
             if let Some(menu) = fields::busy_menu(self, &i.h).filter(|_| i.key != acts::NEW) {
@@ -1840,6 +1844,11 @@ impl Main {
                 let Some(c) = n.checked_sub(1).and_then(|n| datebook_core::model::EVENT_COLOURS.get(n)) else { return false };
                 let hex = format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
                 self.change_calendar("Change Colour", &id, one("backgroundColor", serde_json::json!(hex)), cx);
+            }
+            "standard-reminder" => {
+                let Some((n, id)) = rest.split_once(':').and_then(|(n, id)| Some((n.parse::<i64>().ok(), CalId::parse(id)?))) else { return false };
+                let to: Vec<_> = n.iter().map(|n| serde_json::json!({ "method": "popup", "minutes": n })).collect();
+                self.change_calendar("Change Reminder", &id, one("defaultReminders", serde_json::json!(to)), cx);
             }
             "rename-calendar" => forms::rename_calendar(self, &rest, cx),
             "new-here" => {
@@ -2169,7 +2178,9 @@ impl Main {
     /// The right click's menu for a calendar.
     pub fn calendar_menu(&mut self, id: &CalId, at: olo_kit::Point<olo_kit::Pixels>, cx: &mut Cx<Self>) {
         let Some(c) = self.book.calendar(id).cloned() else { return };
-        let key = id.key();
+        let (key, google) = (id.key(), change::is_google(id));
+        // (What is kept here changes nothing for anyone.)
+        let may = !google || self.mode().takes(id);
         let menu = Menu::new(self.calendar_name(&c))
             .item(w("Show Only This"), format!("only:{key}"))
             .english("Show Only This")
@@ -2181,12 +2192,14 @@ impl Main {
             .item(w("New Events Go Here"), format!("new-here:{key}"))
             .english("New Events Go Here")
             .checked(self.new_calendar(Some(&c.id.account)).is_some_and(|n| n == c.id))
-            .enabled(self.takes(&c))
+            .enabled(self.takes(&c));
+        let menu = if google { menu } else { menu.submenu(fields::standard_reminder(&c).enabled(self.takes(&c))) };
+        let menu = menu
             .separator()
             .item(w("Rename…"), format!("rename-calendar:{key}"))
             .english("Rename…")
-            .enabled(!self.read_only())
-            .submenu(fields::calendar_colours(&c.id, c.colour).enabled(!self.read_only()));
+            .enabled(may)
+            .submenu(fields::calendar_colours(&c.id, c.colour).enabled(may));
         self.menu_at(menu, at, cx);
     }
 
@@ -2288,6 +2301,7 @@ impl View for Main {
                 (self.book, self.loaded, self.trouble) = (b, h.loaded(), h.trouble());
                 self.now = datebook_core::clock::now();
                 let to = self.landed();
+                self.go_after();
                 self.rework(cx);
                 if let Some((key, open)) = to.filter(|_| self.plan.is_none()) {
                     if open {
@@ -2414,6 +2428,7 @@ impl View for Main {
             not_now: self.not_now,
             kept: self.card.as_ref().filter(|c| c.unsaved() || c.fresh.is_some() || c.edit.is_some() || !c.note.is_empty() || self.plan.is_some()).map(|c| Kept {
                 parts: c.parts.clone(),
+                first: c.first.clone(),
                 fresh: c.fresh.clone().filter(|f| !f.sent),
                 note: c.note.clone(),
                 field: c.edit.as_ref().map(|e| (e.what.word().to_owned(), e.text(cx))),

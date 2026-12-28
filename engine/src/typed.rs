@@ -16,6 +16,7 @@ use olo_calendar::{
 
 use crate::{
     Book,
+    account::login,
     find::fold,
     model::{Access, CalId},
     video,
@@ -85,7 +86,7 @@ pub struct Typed {
 /// Everyone in the calendars' events, those met most often first.
 pub fn people(book: &Book) -> Vec<Person> {
     let mut all: std::collections::HashMap<String, Person> = std::collections::HashMap::new();
-    let mine: Vec<&str> = book.accounts.iter().map(|a| a.account.address.as_str()).collect();
+    let mine: Vec<&str> = book.accounts.iter().map(|a| login(&a.account.address)).collect();
     for c in book.calendars() {
         for e in book.events(&c.id).into_iter().flat_map(|e| e.all.values()) {
             for g in e.guests.iter().chain(&e.organiser).filter(|g| !g.me && !g.room && g.address.contains('@') && !g.address.ends_with("calendar.google.com")) {
@@ -125,7 +126,7 @@ pub fn calendars(book: &Book, main_name: &str) -> Vec<Named> {
             book.of(&a.account.address).into_iter().filter(|c| c.access >= Access::Write && !c.closed).map(move |c| {
                 let mut names = vec![c.name.clone()];
                 if main.as_ref() == Some(&c.id) {
-                    names.extend([a.name.clone(), a.account.address.clone()]);
+                    names.extend([a.name.clone(), login(&a.account.address).to_owned()]);
                 }
                 if c.name.is_empty() {
                     names.push(main_name.to_owned());

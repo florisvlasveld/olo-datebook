@@ -17,7 +17,9 @@ use std::{
 };
 
 use datebook_core::{
-    Book, account,
+    Book,
+    account::{self, Keeper},
+    book::Invites,
     change::{self, Spot, Which},
     clock::{now, seconds},
     days::{Happening, Pick, between},
@@ -377,7 +379,16 @@ fn ring(notes: &Notifier, showing: &Showing, book: &Book) -> Option<i64> {
             return Some(at + 60);
         }
     };
-    let due = remind::due(book, &rang, since, &z);
+    let mut due = remind::due(book, &rang, since, &z);
+    // (What was put off was Datebook's own.)
+    let theirs: Vec<Ring> = due.ring.iter().filter(|r| !rang.contains_key(&r.key)).cloned().collect();
+    let theirs = by_olo(theirs, &z);
+    if !theirs.is_empty() {
+        if !put(&theirs, None) {
+            return Some(at + 60);
+        }
+        due.ring.retain(|r| !theirs.contains(&r.key));
+    }
     if due.ring.is_empty() {
         return due.next;
     }
@@ -436,6 +447,21 @@ fn ring(notes: &Notifier, showing: &Showing, book: &Book) -> Option<i64> {
     Some(due.next.map_or(again, |n| n.min(again)))
 }
 
+/// The keys of those that Olo's own Calendar rings. Its file is read when a
+/// reminder is due, and at no other time.
+fn by_olo(due: Vec<Ring>, z: &Zoned) -> Vec<String> {
+    if !due.iter().any(|r| r.of.copies().any(|e| account::keeper(&e.calendar.account) != Keeper::Google)) {
+        return Vec::new();
+    }
+    let Some(coming) = olo_protocol::calendar::Coming::read() else { return Vec::new() };
+    let z = z.clone();
+    let found = hub().wait(move |s| {
+        let address = |e: &Event| s.address(&e.calendar, &e.id).ok().flatten();
+        Ok(due.into_iter().filter(|r| remind::elsewhere(&coming, r, address, &z)).map(|r| r.key).collect())
+    });
+    found.unwrap_or_default()
+}
+
 /// Tells of the invitations that came since the last time. Those that were
 /// there before Datebook was stay quiet.
 fn invitations(notes: &Notifier, showing: &Showing, book: &Book, tell: bool) {
@@ -478,7 +504,7 @@ fn invitations(notes: &Notifier, showing: &Showing, book: &Book, tell: bool) {
             said = format!("{said}. {place}");
         }
         let mut note = Note::new(title).body(said).icon(APP_ID).accent(accent(&h)).shows(["--show".to_owned(), h.key()]);
-        if mode.takes(&e.calendar) {
+        if mode.takes(&e.calendar) && book.invites(&e.calendar) == Invites::Yes {
             note = note.action("yes", w("Yes")).action("no", w("No"));
         }
         let id = notes.new_id();

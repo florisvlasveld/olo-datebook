@@ -69,7 +69,7 @@ fn unescape(s: &str) -> String {
 
 /// Whether it is HTML: one of the tags Google's editor makes is in it. A
 /// "<3" isn't.
-fn is_html(s: &str) -> bool {
+pub(crate) fn is_html(s: &str) -> bool {
     let low = s.to_ascii_lowercase();
     ["<br", "<p>", "<p ", "<a ", "<b>", "<i>", "<u>", "<ul", "<ol", "<li", "<div", "<span", "<html", "</", "&nbsp;", "&amp;", "&lt;", "&gt;", "&#", "&quot;"].iter().any(|t| low.contains(t))
 }

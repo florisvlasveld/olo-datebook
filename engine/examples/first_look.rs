@@ -1,8 +1,10 @@
 //! Reads real accounts once and says how they differ from what Datebook
-//! expects. It changes nothing at Google.
+//! expects. It changes nothing there.
 //!
-//!     first_look FOLDER
+//!     first_look FOLDER [--elsewhere]
 //!
+//! It reads Google's accounts. With --elsewhere it reads those at Fastmail
+//! and other CalDAV servers instead: each owner agrees to that apart.
 //! FOLDER is empty and private; tools/first-look makes it and removes it.
 //! What is printed is counts, names of fields and kinds, repeat rules
 //! without their dates, and times it took. No name, title, address or note.
@@ -13,7 +15,8 @@ use std::{
 };
 
 use datebook_core::{
-    Book, account,
+    Book,
+    account::{self, Keeper, keeper},
     clock::{now, seconds},
     days::{Happening, Pick, between, midnight, of_calendar},
     find,
@@ -236,7 +239,8 @@ fn main() -> std::process::ExitCode {
         return 2.into();
     }
     let store = Store::open(folder.as_ref()).expect("the folder can be used");
-    let accounts = account::all();
+    let google = std::env::args().nth(2).as_deref() != Some("--elsewhere");
+    let accounts: Vec<_> = account::all().into_iter().filter(|a| (keeper(&a.address) == Keeper::Google) == google).collect();
     println!("{} accounts in Integrations", accounts.len());
     let mut bad = false;
     for (n, a) in accounts.iter().enumerate() {
@@ -244,9 +248,9 @@ fn main() -> std::process::ExitCode {
         if !a.allowed {
             continue;
         }
-        let api = Api::new(&a.address);
+        let server = account::connect(&a.address);
         let t = Instant::now();
-        match sync::round(&store, &api, seconds(), true, &|| false) {
+        match sync::round(&store, &*server, seconds(), true, &|| false) {
             Ok(r) => println!("  first round: {} calendars, {} events sent, {} read whole, {} ms", r.calendars, r.events, r.whole, t.elapsed().as_millis()),
             Err(e) => {
                 println!("  first round: {}", if let Failure::Net(f) = &e { plain(f) } else { e.to_string() });
@@ -258,10 +262,14 @@ fn main() -> std::process::ExitCode {
             }
         }
         let t = Instant::now();
-        match sync::round(&store, &api, seconds(), false, &|| false) {
+        match sync::round(&store, &*server, seconds(), false, &|| false) {
             Ok(r) => println!("  second round: {} events sent, {} read whole, {} ms", r.events, r.whole, t.elapsed().as_millis()),
             Err(e) => println!("  second round: {}", if let Failure::Net(f) = &e { plain(f) } else { e.to_string() }),
         }
+        if !google {
+            continue;
+        }
+        let api = Api::new(&a.address);
         // Calendars whose changes Google won't tell, however soon it is
         // asked: they are read as a whole each time.
         let mut never = Tally::new();
@@ -315,6 +323,9 @@ fn main() -> std::process::ExitCode {
     let runs: usize = news.events.iter().filter_map(|e| e.event.as_ref()).map(|e| notes::read(&e.notes).len()).sum();
     println!("  all notes read ({runs} parts): {} ms", t.elapsed().as_millis());
 
+    if !google {
+        return if bad { 1.into() } else { 0.into() };
+    }
     println!("\nHalf a year of every calendar, against Google's own days");
     let mut out = (Tally::new(), Tally::new());
     let (mut total, mut here, mut unread) = (0, 0, 0);

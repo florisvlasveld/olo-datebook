@@ -6,9 +6,12 @@ use std::sync::Arc;
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use olo_calendar::event::{When, zone};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::video::{self, Video};
+use crate::{
+    account::{Keeper, keeper},
+    video::{self, Video},
+};
 
 pub type Id = Arc<str>;
 
@@ -97,6 +100,10 @@ fn event_colour(id: &str) -> Option<Rgb> {
     id.parse::<usize>().ok().and_then(|n| EVENT_COLOURS.get(n.wrapping_sub(1))).copied()
 }
 
+/// How long before it a new event reminds, in a calendar at a server that has
+/// no standard for that, until the person says otherwise.
+const STANDARD: i64 = 10;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Calendar {
     pub id: CalId,
@@ -123,8 +130,17 @@ pub struct Calendar {
 
 impl Calendar {
     /// From an item of Google's calendar list, and Datebook's own
-    /// settings for it.
+    /// settings for it. At another server those have its name, its colour
+    /// and its standard reminder too.
     pub fn read(account: &str, v: &Value, own: &Value, closed: bool) -> Option<Calendar> {
+        let mut laid = v.clone();
+        if keeper(account) != Keeper::Google
+            && let Some(o) = laid.as_object_mut()
+        {
+            o.insert("defaultReminders".into(), json!([{ "method": "popup", "minutes": STANDARD }]));
+            o.extend(own.get("list").and_then(Value::as_object).cloned().unwrap_or_default());
+        }
+        let v = &laid;
         let id = text(v, "id");
         if id.is_empty() {
             return None;
@@ -133,7 +149,7 @@ impl Calendar {
         let primary = yes(v, "primary");
         Some(Calendar {
             id: CalId::new(account, id),
-            name: if primary && named.eq_ignore_ascii_case(account) { String::new() } else { named.to_owned() },
+            name: if primary && named.eq_ignore_ascii_case(crate::account::login(account)) { String::new() } else { named.to_owned() },
             colour: colour(text(v, "backgroundColor")).unwrap_or([0x61; 3]),
             access: match text(v, "accessRole") {
                 "owner" => Access::Own,
@@ -205,6 +221,8 @@ pub struct Guest {
     pub optional: bool,
     /// A room or a thing, not a person.
     pub room: bool,
+    /// The mail to them couldn't go, with the server's number for why: "3.7".
+    pub unreached: Option<String>,
 }
 
 impl Guest {
@@ -218,6 +236,7 @@ impl Guest {
             me: yes(v, "self"),
             optional: yes(v, "optional"),
             room: yes(v, "resource"),
+            unreached: Some(text(v, crate::texts::UNREACHED)).filter(|s| !s.is_empty()).map(str::to_owned),
         }
     }
 
@@ -497,8 +516,6 @@ impl Event {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     #[test]

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use datebook_core::{
     Book, CalId,
     account::Account,
-    days::{Happening, Pick, between, neighbour, parse_key, unanswered},
+    days::{Happening, Pick, between, moved, neighbour, parse_key, unanswered},
     find::find,
     remind,
     store::{CalendarRow, EventRow, News, Standing, Told, Words},
@@ -289,6 +289,47 @@ fn an_event_that_changes_stands_in_one_place() {
     }
     b.take(News { change: 3, events: rows(&[(ME, event("trip", "2027-01-18", "2027-01-19", json!({ "recurrence": ["RRULE:FREQ=DAILY;COUNT=2"] })))]), ..News::default() }, accounts());
     assert_eq!(starts(&b, "2026-12-01T00:00", "2027-03-01T00:00"), ["01-18 00:00", "01-19 00:00"]);
+}
+
+/// Someone moves the event that is open here. It is found again: itself, its
+/// day of a series, or what is on that date when the whole series moved.
+#[test]
+fn an_event_that_someone_moved_is_found_again() {
+    let weekly = |h: u32, more: Value| (ME, event("s", &format!("2027-01-04T{h:02}:00:00+01:00"), &format!("2027-01-04T{:02}:00:00+01:00", h + 1), {
+        let mut v = json!({ "recurrence": ["RRULE:FREQ=WEEKLY;COUNT=5"] });
+        more.as_object().unwrap().iter().for_each(|(k, x)| v[k] = x.clone());
+        v
+    }));
+    let day = |start: &str, end: &str, more: Value| {
+        let mut e = event("s_11", start, end, json!({ "recurringEventId": "s", "originalStartTime": { "dateTime": "2027-01-11T09:00:00+01:00" } }));
+        more.as_object().unwrap().iter().for_each(|(k, x)| e[k] = x.clone());
+        (ME, e)
+    };
+    let one = |start: &str, end: &str| (ME, event("one", start, end, json!({})));
+    let (morning, eleventh) = (one("2027-01-12T10:00:00+01:00", "2027-01-12T11:00:00+01:00"), "2027-01-11T00:00:00+01:00");
+    let was = book(&[morning, weekly(9, json!({}))]);
+    let open = |b: &Book, day: &str, title: &str| all(b, &format!("{day}T00:00"), &format!("{day}T23:00")).into_iter().find(|h| h.event.title == title).unwrap();
+    let to = |b: &Book, h: &Happening| moved(b, &h.event, &h.start).map(|h| h.start.strftime("%m-%d %H:%M").to_string());
+    let some = |s: &str| Some(s.to_owned());
+
+    let (single, second) = (open(&was, "2027-01-12", "one"), open(&was, "2027-01-11", "s"));
+    assert_eq!((to(&was, &single), to(&was, &second)), (some("01-12 10:00"), some("01-11 09:00")));
+    // Itself, weeks away.
+    let b = book(&[one("2027-03-02T15:00:00+01:00", "2027-03-02T16:00:00+01:00"), weekly(9, json!({}))]);
+    assert_eq!(to(&b, &single), some("03-02 15:00"));
+    // That day alone, to the day of the next.
+    let b = book(&[weekly(9, json!({})), day("2027-01-18T12:00:00+01:00", "2027-01-18T13:00:00+01:00", json!({}))]);
+    assert_eq!((to(&b, &second), to(&b, &single)), (some("01-18 12:00"), None));
+    let changed = open(&b, "2027-01-18", "s_11");
+    // That day was taken out.
+    let b = book(&[weekly(9, json!({})), day(eleventh, eleventh, json!({ "status": "cancelled" }))]);
+    assert_eq!(to(&b, &second), None);
+    // The whole series, and with it a day that was somewhere else.
+    let b = book(&[weekly(14, json!({}))]);
+    assert_eq!((to(&b, &second), to(&b, &changed)), (some("01-11 14:00"), some("01-11 14:00")));
+    // It isn't there on that date any more.
+    let b = book(&[weekly(9, json!({ "recurrence": ["RRULE:FREQ=WEEKLY;COUNT=1"] }))]);
+    assert_eq!(to(&b, &second), None);
 }
 
 /// From one time of a repeating event to the next and back, past a day that

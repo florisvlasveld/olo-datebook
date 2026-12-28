@@ -4,7 +4,8 @@ use datebook_core::{
     clock,
     days::midnight,
     net::{Api, Fault},
-    people::{self, Own, Person, Sees, Span, ask, suits, taken},
+    people::{self, Own, Person, Sees, Span, suits, taken},
+    server::Server,
     standin::{
         self,
         accounts::{PRIVATE, STUDIO},
@@ -40,6 +41,11 @@ fn names(of: &[&str]) -> Vec<String> {
 fn shown(p: &Person, n: i64) -> Vec<(f64, f64, &str)> {
     let hour = |t: i64| (t - at(n, 0.0)) as f64 / H as f64;
     p.busy.iter().filter(|b| b.from >= at(n, 0.0) && b.from < at(n + 1, 0.0)).map(|b| (hour(b.from), hour(b.to), b.title.as_str())).collect()
+}
+
+/// Asks as the accounts do.
+fn ask(apis: &[Api], who: &[String], within: Span, own: Option<&Own>) -> Result<Vec<Person>, (String, Fault)> {
+    people::ask(&apis.iter().map(|a| a as &dyn Server).collect::<Vec<_>>(), who, within, own)
 }
 
 fn both(d: &Desk) -> [Api; 2] {
@@ -89,7 +95,7 @@ fn an_account_that_cant_be_asked_leaves_the_others() {
     let got = ask(&both(&d), &who, week(), None).unwrap();
     assert_eq!(got.iter().map(|p| p.sees).collect::<Vec<_>>(), [Sees::Nothing, Sees::Details]);
     d.google.always(PRIVATE, "freeBusy", standin::Fault::Drop);
-    assert_eq!(ask(&both(&d), &who, week(), None), Err(Fault::Server(503)));
+    assert_eq!(ask(&both(&d), &who, week(), None), Err(("Google".to_owned(), Fault::Server(503))));
     // Without the calendars themselves the times are still there.
     d.google.clear_faults();
     d.google.always(STUDIO, "calendars/", standin::Fault::Status(403, "forbidden".into()));

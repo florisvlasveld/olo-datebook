@@ -251,7 +251,7 @@ impl Group {
         for (original, d) in live {
             let own = d.found(home, &[]);
             let repeats = found.event.get("recurrence").is_some();
-            if !repeats || !has_day(&found.event, &original) {
+            if !repeats || !has_day(&found.event, &original, true) {
                 others.push(own);
                 continue;
             }
@@ -330,7 +330,7 @@ impl One {
 
 /// A time with a zone: without one it is the person's. What was written in
 /// UTC is theirs as well, unless it repeats: a series keeps to its clock.
-fn settled(w: &When, home: &TimeZone, repeats: bool) -> When {
+pub(crate) fn settled(w: &When, home: &TimeZone, repeats: bool) -> When {
     match w {
         When::Date(_) => w.clone(),
         When::Floating(_) => When::Zoned(w.moment(home)),
@@ -340,7 +340,7 @@ fn settled(w: &When, home: &TimeZone, repeats: bool) -> When {
 }
 
 /// An end that fits its start: of the same kind, and not before it.
-fn ends(start: &When, end: When) -> When {
+pub(crate) fn ends(start: &When, end: When) -> When {
     match (start, end) {
         (When::Date(a), end) => {
             let next = a.tomorrow().unwrap_or(*a);
@@ -354,7 +354,7 @@ fn ends(start: &When, end: When) -> When {
 
 /// One of a series' times as its first day has them: of the same kind, on
 /// the same clock.
-fn as_first(w: &When, first: &When, home: &TimeZone) -> When {
+pub(crate) fn as_first(w: &When, first: &When, home: &TimeZone) -> When {
     match (first, w) {
         (When::Date(_), w) => When::Date(w.local().date()),
         (_, When::Date(d)) => first.at(d.to_datetime(first.local().time())),
@@ -363,12 +363,12 @@ fn as_first(w: &When, first: &When, home: &TimeZone) -> When {
     }
 }
 
-fn same(a: &When, b: &When) -> bool {
+pub(crate) fn same(a: &When, b: &When) -> bool {
     event::same(a, b, &TimeZone::UTC)
 }
 
 /// The lines of a series, as Google wants them.
-fn repeats(e: &event::Event, c: &Component, first: &When, home: &TimeZone, out: &[When]) -> Vec<String> {
+pub(crate) fn repeats(e: &event::Event, c: &Component, first: &When, home: &TimeZone, out: &[When]) -> Vec<String> {
     let mut lines = Vec::new();
     if let Some(l) = c.get("RRULE") {
         // (One that isn't worked out here goes as it is. Google may know it.)
@@ -414,7 +414,18 @@ fn moment(seconds: i64) -> DateTime {
 /// Gives the zones of a calendar names that are known, going by the rules
 /// it has for them. What has neither a name nor rules is read as a time
 /// without a zone.
-fn name_zones(c: &mut Component, home: &TimeZone) {
+pub(crate) fn name_zones(c: &mut Component, home: &TimeZone) {
+    let known = zone_names(c, home);
+    if known.is_empty() {
+        return;
+    }
+    for l in c.children.iter_mut().filter(|e| e.name == "VEVENT").flat_map(|e| &mut e.lines) {
+        name_zone(l, &known);
+    }
+}
+
+/// The names of the zones that a calendar calls otherwise.
+pub(crate) fn zone_names(c: &Component, home: &TimeZone) -> HashMap<String, String> {
     let mut first: BTreeMap<String, DateTime> = BTreeMap::new();
     for l in c.children_named("VEVENT").flat_map(|e| &e.lines) {
         if let (Some(id), Some(at)) = (l.param("TZID"), civil(l.value.split([',', '/']).next().unwrap_or(""))) {
@@ -422,7 +433,7 @@ fn name_zones(c: &mut Component, home: &TimeZone) {
             *first = at.min(*first);
         }
     }
-    let known: HashMap<String, String> = first
+    first
         .into_iter()
         .filter(|(id, _)| zone(id).is_none())
         .filter_map(|(id, at)| {
@@ -430,15 +441,13 @@ fn name_zones(c: &mut Component, home: &TimeZone) {
             let named = rules.text("X-LIC-LOCATION").and_then(|n| zone(&n)).or_else(|| like(rules, at, home))?;
             Some((id, named.iana_name()?.to_owned()))
         })
-        .collect();
-    if known.is_empty() {
-        return;
-    }
-    for l in c.children.iter_mut().filter(|e| e.name == "VEVENT").flat_map(|e| &mut e.lines) {
-        for (_, v) in l.params.iter_mut().filter(|p| p.0 == "TZID") {
-            if let Some(name) = v.first().and_then(|id| known.get(id)) {
-                *v = vec![name.clone()];
-            }
+        .collect()
+}
+
+pub(crate) fn name_zone(l: &mut Line, known: &HashMap<String, String>) {
+    for (_, v) in l.params.iter_mut().filter(|p| p.0 == "TZID") {
+        if let Some(name) = v.first().and_then(|id| known.get(id)) {
+            *v = vec![name.clone()];
         }
     }
 }
@@ -455,7 +464,7 @@ fn like(rules: &Component, from: DateTime, home: &TimeZone) -> Option<TimeZone> 
 }
 
 /// How far from UTC a `VTIMEZONE` is at a time on its clock, in seconds.
-fn offset(rules: &Component, at: DateTime) -> Option<i32> {
+pub(crate) fn offset(rules: &Component, at: DateTime) -> Option<i32> {
     let seconds = |c: &Component, name: &str| -> Option<i32> {
         let t = c.text(name)?;
         let (sign, digits) = match t.trim().split_at_checked(1)? {

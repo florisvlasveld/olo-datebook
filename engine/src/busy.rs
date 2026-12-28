@@ -34,6 +34,13 @@ fn property(uid: &str) -> Value {
     json!({ "private": { NAME: format!("{:016x}", sign(uid)) } })
 }
 
+/// The number as a calendar at another server has it, in a line of its own.
+pub(crate) fn write(event: &mut Value, number: &str) {
+    if let Ok(n) = u64::from_str_radix(number, 16) {
+        event["extendedProperties"] = json!({ "private": { NAME: format!("{n:016x}") } });
+    }
+}
+
 /// Takes the number out: a copy of a block stands for nothing.
 pub(crate) fn plain(event: &mut Value) {
     if let Some(p) = event.pointer_mut("/extendedProperties/private").and_then(Value::as_object_mut) {
@@ -141,7 +148,7 @@ fn beside(store: &Store, spot: &Spot, b: &Block) -> Result<Option<Spot>, No> {
     let Some(v) = store.event(&b.calendar, &b.id)?.filter(|v| text(v, "status") != "cancelled") else { return Ok(None) };
     let repeats = v.get("recurrence").is_some();
     Ok(match spot.series(store)? {
-        Some((_, _, original)) if repeats && change::has_day(&v, &original) => Some(Spot { calendar: b.calendar.clone(), id: change::day_id(&b.id, &original).into(), day: Some((b.id.clone(), original)) }),
+        Some((_, _, original)) if repeats && change::has_day(&v, &original, change::is_google(&b.calendar)) => Some(Spot { calendar: b.calendar.clone(), id: change::day_id(&b.id, &original).into(), day: Some((b.id.clone(), original)) }),
         None if !repeats => Some(Spot { calendar: b.calendar.clone(), id: b.id.clone(), day: None }),
         _ => None,
     })

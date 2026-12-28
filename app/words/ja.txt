@@ -147,6 +147,9 @@ New Set…
 Remove This Set
 このセットを削除
 
+free
+空き
+
 busy
 予定あり
 
@@ -174,17 +177,17 @@ Open Integrations
 sign in again and allow Calendar.
 もう一度サインインし、カレンダーへのアクセスを許可してください。
 
-Google can’t be reached. Trying again in {n} minutes.
-other: Googleに接続できません。{n}分後に再試行します。
+{} can’t be reached. Trying again in {n} minutes.
+other: {}に接続できません。{n}分後に再試行します。
 
 Try Now
 今すぐ試す
 
-Google can’t be reached.
-Googleに接続できません。
+{} can’t be reached.
+{}に接続できません。
 
-Google asked Datebook to wait.
-Googleから少し待つよう求められました。
+{} asked Datebook to wait.
+{}から少し待つよう求められました。
 
 sign in again.
 もう一度サインインしてください。
@@ -195,14 +198,14 @@ Turn On…
 the Google Calendar API is off.
 Google Calendar APIがオフになっています。
 
-Google refused: {}
-Googleが拒否しました：{}
+{} refused: {}
+{}が拒否しました：{}
 
 Offline.
 オフラインです。
 
-{n} changes go to Google when you’re back.
-other: 接続が戻ると{n}件の変更をGoogleに送信します。
+{n} changes go out when you’re back.
+other: 接続が戻ると{n}件の変更を送信します。
 
 Last synced at {}.
 最終同期：{}。
@@ -216,8 +219,8 @@ Last synced at {}.
 “{}” has guests now. May they hear of your change?
 「{}」にゲストが追加されています。変更を知らせますか？
 
-Google refused {n} changes.
-other: Googleが{n}件の変更を拒否しました。
+{n} changes were refused.
+other: {n}件の変更が拒否されました。
 
 Discard…
 破棄…
@@ -228,8 +231,8 @@ other: Oloから削除されたアカウントの変更が{n}件残っていま�
 Reminders aren’t running.
 リマインダーが動作していません。
 
-Getting your events from Google…
-Googleから予定を取得中…
+Getting your events…
+予定を取得中…
 
 Read-only. Changes are off.
 読み取り専用です。変更はできません。
@@ -249,8 +252,8 @@ Open {}
 A newer Datebook made this copy
 このコピーは新しいバージョンのDatebookで作成されています
 
-Install the newest release to open it again. Your calendars are safe at Google.
-もう一度開くには最新版をインストールしてください。カレンダーはGoogleに無事に残っています。
+Install the newest release to open it again. Your calendars are safe in your accounts.
+もう一度開くには最新版をインストールしてください。カレンダーは各アカウントに無事に残っています。
 
 Datebook needs some room for its copy of your calendars.
 カレンダーのコピーを保存するための空き容量が必要です。
@@ -375,8 +378,8 @@ These keys work while you aren’t typing.
 Single Keys
 1文字のキー
 
-A calendar on top of Google Calendar. Neither Google nor the makers of Olo made it.
-Google カレンダーを利用するカレンダーです。GoogleやOloの開発元が作ったものではありません。
+A calendar for Google, Fastmail and other CalDAV accounts. None of them, nor the makers of Olo, made it.
+Google、Fastmail、そのほかのCalDAVアカウントのためのカレンダーです。これらの提供元やOloの開発元が作ったものではありません。
 
 Its calendars aren’t here yet
 カレンダーはまだ届いていません
@@ -513,11 +516,11 @@ Save Without Mail
 Discard Change
 変更を破棄
 
-Google refused your change: {}
-Googleが変更を拒否しました：{}
+{} refused your change: {}
+{}が変更を拒否しました：{}
 
-This was changed elsewhere too. At Google it says now:
-この予定はほかの場所でも変更されました。Googleでの現在の内容：
+This was changed elsewhere too. At {} it says now:
+この予定はほかの場所でも変更されました。{}での現在の内容：
 
 no place
 場所なし
@@ -528,8 +531,8 @@ other notes
 no repeat
 繰り返しなし
 
-Keep Google’s
-Googleの内容を残す
+Keep Theirs
+もう一方の内容を残す
 
 Keep Mine
 自分の変更を残す
@@ -687,6 +690,21 @@ People get this when their invitation is declined.
 As the Calendar Has Them
 カレンダーの設定どおり
 
+This event has guests, or one of its days does, so it can’t go to another account.
+この予定、またはその中の1日にゲストがいるため、別のアカウントには移せません。
+
+Standard Reminder
+標準のリマインダー
+
+For new events
+新しい予定に使われます
+
+On this computer alone
+このコンピューターだけ
+
+Datebook shows this name on this computer alone.
+この名前はこのコンピューターだけに表示されます。
+
 No Reminder
 リマインダーなし
 
@@ -797,9 +815,6 @@ Everyone else is free
 
 Everyone is free
 全員が空いています
-
-Asking Google…
-Googleに問い合わせ中…
 
 No time in these two weeks.
 この2週間に合う時間はありません。
@@ -954,23 +969,23 @@ Delete and Tell
 “{}” repeats. Which of them do you answer?
 「{}」は繰り返しの予定です。どの予定に回答しますか？
 
-Turn changes on? What you change here then changes at Google too.
-変更できるようにしますか？ここでの変更はGoogleにも反映されます。
+Turn changes on? What you change here then changes in your accounts too.
+変更できるようにしますか？ここでの変更は各アカウントにも反映されます。
 
-Google says: {}
-Googleの応答：{}
+{} says: {}
+{}の応答：{}
 
 It was changed elsewhere too.
 ほかの場所でも変更されました。
 
-“{}” isn’t changed at Google
-「{}」の変更はGoogleに反映されていません
+“{}” isn’t changed at {}
+「{}」の変更は{}に反映されていません
 
 Discard {n} changes?
 other: {n}件の変更を破棄しますか？
 
-They were made for an account that left Olo, and never reached Google. Sign in to that account again under Integrations to send them.
-Oloから削除されたアカウントの変更で、Googleには届いていません。送信するには、「連携」でそのアカウントにもう一度サインインしてください。
+They were made for an account that left Olo, and were never sent. Sign in to that account again under Integrations to send them.
+Oloから削除されたアカウントの変更で、まだ送信されていません。送信するには、「連携」でそのアカウントにもう一度サインインしてください。
 
 “{}” isn’t made yet.
 「{}」はまだ作成されていません。
@@ -1152,14 +1167,14 @@ other: {n}個のカレンダー
 The Google Calendar API is off for this account.
 このアカウントではGoogle Calendar APIがオフになっています。
 
-Your Google calendars, side by side
-あなたのGoogle カレンダーを並べて表示
+Your calendars, side by side
+あなたのカレンダーを並べて表示
 
-Datebook uses the Google accounts you sign in to under Integrations. Sign in there and allow Calendar.
-Datebookは、「連携」でサインインしたGoogleアカウントを使います。「連携」でサインインし、カレンダーへのアクセスを許可してください。
+Olo has no accounts with calendars yet. Add one under Integrations: Google, Fastmail or another CalDAV server.
+Oloにはまだカレンダーのあるアカウントがありません。「連携」でGoogle、Fastmail、またはほかのCalDAVサーバーを追加してください。
 
-Your Google accounts
-あなたのGoogleアカウント
+Your accounts
+あなたのアカウント
 
 Datebook uses the accounts you signed in to under Integrations. You don’t need to sign in again.
 Datebookは、「連携」でサインイン済みのアカウントを使います。もう一度サインインする必要はありません。
@@ -1167,8 +1182,8 @@ Datebookは、「連携」でサインイン済みのアカウントを使いま
 Turn On… opens Google’s page for that account in your browser. Click Enable there. If Google asks for a project, choose “Olo Desktop”. Datebook checks again when you come back.
 「オンにする…」を選ぶと、そのアカウントのGoogleのページがブラウザで開きます。そこで「有効にする」をクリックしてください。プロジェクトを尋ねられたら「Olo Desktop」を選びます。戻ってくると、Datebookがもう一度確認します。
 
-Olo’s Calendar reminds you of these accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
-Oloのカレンダーもこれらのアカウントのリマインダーを表示するため、同じものが2回届きます。「連携」で各アカウントの「カレンダー」のチェックを外すと、Datebookだけが知らせます。
+Olo’s Calendar reminds you of what is in your Google accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
+OloのカレンダーもGoogleアカウントのリマインダーを表示するため、同じものが2回届きます。「連携」で各アカウントの「カレンダー」のチェックを外すと、Datebookだけが知らせます。
 
 Changes are off. Datebook shows your calendars and changes nothing in them. You can turn this off in the Calendar menu.
 変更はできません。Datebookはカレンダーを表示するだけで、内容は変更しません。この設定は「カレンダー」メニューでオフにできます。
@@ -1287,8 +1302,8 @@ There are no events in “{}”.
 “{}” says that its event is cancelled. Nothing was changed in your calendars.
 「{}」によると、この予定はキャンセルされています。カレンダーは何も変更されていません。
 
-There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
-「{1}」には{0}件の予定があり、1件ずつ追加するには多すぎます。ウェブのGoogle カレンダーなら、専用のカレンダーに読み込めます。
+There are {} events in “{}”, too many to add one by one.
+「{1}」には{0}件の予定があり、1件ずつ追加するには多すぎます。
 
 Calendar Files
 カレンダーファイル
@@ -1379,3 +1394,84 @@ the disk is full
 
 it couldn’t write to {}
 {}に書き込めませんでした
+
+On the web, Google Calendar can import them into a calendar of their own.
+ウェブのGoogle カレンダーなら、専用のカレンダーに読み込めます。
+
+{} refused 1 change.
+{}が1件の変更を拒否しました。
+
+None of your accounts can be reached.
+どのアカウントにも接続できません。
+
+{} doesn’t accept this password.
+{}はこのパスワードを受け付けません。
+
+This app password gives no access to calendars.
+このアプリ用パスワードにはカレンダーへのアクセス権がありません。
+
+{} gives no access to calendars with this password.
+{}では、このパスワードでカレンダーにアクセスできません。
+
+{} has no calendars for this account.
+{}には、このアカウントのカレンダーがありません。
+
+The address of {} has no https.
+{}のアドレスはhttpsではありません。
+
+Without https others could read your password on its way there, so Datebook doesn’t use such an address. You can change it under Integrations.
+httpsでないと、送信の途中でパスワードを読み取られるおそれがあります。そのためDatebookはこのようなアドレスを使いません。アドレスは「連携」で変更できます。
+
+Olo’s Calendar reminds you of what is at Fastmail, and Datebook stays quiet then. To have Datebook do it, untick Calendar for Fastmail under Integrations.
+Fastmailの予定はOloのカレンダーが知らせ、その場合Datebookは知らせません。Datebookに任せるには、「連携」でFastmailの「カレンダー」のチェックを外してください。
+
+Olo’s Calendar reminds you of what is at {}, and Datebook stays quiet then. To have Datebook do it, hide those calendars in Olo’s Calendar.
+{}の予定はOloのカレンダーが知らせ、その場合Datebookは知らせません。Datebookに任せるには、Oloのカレンダーでそのカレンダーを非表示にしてください。
+
+{} doesn’t send invitations.
+{}は招待状を送信しません。
+
+{} only sends invitations from your own calendars.
+{}は、自分のカレンダーからのみ招待状を送信します。
+
+Datebook doesn’t know yet whether {} sends invitations.
+{}が招待状を送信するかどうか、Datebookにはまだわかりません。
+
+{} doesn’t tell guests about a change.
+{}はゲストに変更を知らせません。
+
+{} only tells guests about a change in your own calendars.
+{}は、自分のカレンダーでの変更のみゲストに知らせます。
+
+{} mails your guests when this is saved.
+保存すると、{}がゲストにメールを送信します。
+
+Remove “{}” from your calendar and tell {} that you aren’t coming?
+「{}」をカレンダーから削除し、{}に不参加を知らせますか？
+
+Remove Without Mail
+メールなしで削除
+
+Remove and Tell
+削除して知らせる
+
+“{}” comes back, and {} invites its guests again.
+「{}」が元に戻り、{}がゲストをもう一度招待します。
+
+“{}” comes back, and {} tells the organiser your answer again.
+「{}」が元に戻り、{}が主催者にあなたの返事をもう一度伝えます。
+
+not reached
+未達
+
+The server says that this address isn’t right.
+サーバによると、このアドレスは正しくありません。
+
+The server doesn’t let you invite this address.
+サーバはこのアドレスの招待を許可していません。
+
+The server couldn’t deliver mail to this address.
+サーバはこのアドレスにメールを配信できませんでした。
+
+Asking {}…
+{}に問い合わせ中…

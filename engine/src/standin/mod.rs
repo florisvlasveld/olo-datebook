@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 use crate::model::{text, yes};
 
 pub mod accounts;
+pub mod dav;
 mod people;
 mod write;
 
@@ -41,6 +42,12 @@ pub struct Asked {
     pub clean: bool,
     /// What it brought, for a change.
     pub body: Value,
+}
+
+impl Asked {
+    fn told(&self) -> Value {
+        json!({ "method": self.method, "path": self.path, "account": self.account, "clean": self.clean, "body": self.body })
+    }
 }
 
 /// What goes wrong next.
@@ -65,6 +72,20 @@ struct Trouble {
     path: Option<String>,
     /// It stays, and isn't used up by the first request it spoils.
     always: bool,
+}
+
+impl Trouble {
+    /// As a script says it.
+    fn told(f: &Value) -> Trouble {
+        let fault = match text(f, "kind") {
+            "cut" => Fault::Cut,
+            "drop" => Fault::Drop,
+            "hang" => Fault::Hang,
+            _ => Fault::Status(f["status"].as_u64().unwrap_or(500) as u16, text(f, "reason").into()),
+        };
+        let some = |k: &str| Some(text(f, k).to_owned()).filter(|s| !s.is_empty());
+        Trouble { fault, account: some("account"), path: some("path"), always: yes(f, "always") }
+    }
 }
 
 #[derive(Default)]
@@ -289,40 +310,71 @@ fn refusal(status: u16, reason: &str) -> Value {
         "details": [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": reason, "domain": "googleapis.com" }] } })
 }
 
-fn serve(stream: TcpStream, state: &Mutex<State>, stop: &AtomicBool) {
-    let Ok(mut write) = stream.try_clone() else { return };
-    let mut read = BufReader::new(stream);
-    let mut line = String::new();
-    if read.read_line(&mut line).unwrap_or(0) == 0 {
-        return;
-    }
-    let mut parts = line.split_whitespace();
-    let (method, target) = (parts.next().unwrap_or("").to_owned(), parts.next().unwrap_or("").to_owned());
-    let (mut length, mut auth, mut etag) = (0usize, String::new(), None);
-    loop {
-        let mut h = String::new();
-        if read.read_line(&mut h).unwrap_or(0) == 0 || h.trim().is_empty() {
-            break;
+/// A request that came in.
+struct Request {
+    method: String,
+    target: String,
+    /// Their names in small letters.
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+/// Where its answer goes.
+struct Answer(TcpStream);
+
+impl Request {
+    fn read(stream: TcpStream) -> Option<(Request, Answer)> {
+        let write = stream.try_clone().ok()?;
+        let mut read = BufReader::new(stream);
+        let mut line = String::new();
+        if read.read_line(&mut line).unwrap_or(0) == 0 {
+            return None;
         }
-        if let Some((k, v)) = h.split_once(':') {
-            match k.to_ascii_lowercase().as_str() {
-                "content-length" => length = v.trim().parse().unwrap_or(0),
-                "authorization" => auth = v.trim().to_owned(),
-                "if-match" => etag = Some(v.trim().to_owned()),
-                _ => {}
+        let mut parts = line.split_whitespace();
+        let (method, target) = (parts.next().unwrap_or("").to_owned(), parts.next().unwrap_or("").to_owned());
+        let mut r = Request { method, target, headers: Vec::new(), body: Vec::new() };
+        loop {
+            let mut h = String::new();
+            if read.read_line(&mut h).unwrap_or(0) == 0 || h.trim().is_empty() {
+                break;
+            }
+            if let Some((k, v)) = h.split_once(':') {
+                r.headers.push((k.to_ascii_lowercase(), v.trim().to_owned()));
             }
         }
+        r.body = vec![0; r.header("content-length").parse().unwrap_or(0usize).min(64 << 20)];
+        read.read_exact(&mut r.body).ok()?;
+        Some((r, Answer(write)))
     }
-    let mut body = vec![0; length.min(64 << 20)];
-    if read.read_exact(&mut body).is_err() {
-        return;
+
+    fn header(&self, name: &str) -> &str {
+        self.headers.iter().find(|h| h.0 == name).map_or("", |h| &h.1)
     }
+
+    fn path(&self) -> &str {
+        self.target.split('?').next().unwrap_or("")
+    }
+}
+
+impl Answer {
+    /// `cut`: it stops halfway.
+    fn send(&mut self, status: u16, headers: &[(&str, &str)], body: &[u8], cut: bool) {
+        let more: String = headers.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect();
+        let head = format!("HTTP/1.1 {status} X\r\n{more}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+        let _ = self.0.write_all(head.as_bytes());
+        let _ = self.0.write_all(if cut { &body[..body.len() / 2] } else { body });
+        let _ = self.0.flush();
+    }
+}
+
+fn serve(stream: TcpStream, state: &Mutex<State>, stop: &AtomicBool) {
+    let Some((r, mut answer)) = Request::read(stream) else { return };
+    let auth = r.header("authorization").to_owned();
+    let etag = Some(r.header("if-match").to_owned()).filter(|e| !e.is_empty());
+    let Request { method, target, body, .. } = r;
     let mut say = |status: u16, body: &Value, cut: bool| {
         let body = if body.is_null() { Vec::new() } else { body.to_string().into_bytes() };
-        let head = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
-        let _ = write.write_all(head.as_bytes());
-        let _ = write.write_all(if cut { &body[..body.len() / 2] } else { &body });
-        let _ = write.flush();
+        answer.send(status, &[("Content-Type", "application/json")], &body, cut);
     };
     let (path, query) = target.split_once('?').unwrap_or((&target, ""));
     let mut s = state.lock().unwrap();
@@ -424,14 +476,7 @@ impl State {
         self.change += 1;
         let change = self.change;
         if let Some(f) = v.get("fault") {
-            let fault = match text(f, "kind") {
-                "cut" => Fault::Cut,
-                "drop" => Fault::Drop,
-                "hang" => Fault::Hang,
-                _ => Fault::Status(f["status"].as_u64().unwrap_or(500) as u16, text(f, "reason").into()),
-            };
-            let some = |k: &str| Some(text(f, k).to_owned()).filter(|s| !s.is_empty());
-            self.troubles.push(Trouble { fault, account: some("account"), path: some("path"), always: yes(f, "always") });
+            self.troubles.push(Trouble::told(f));
         }
         if yes(v, "clear") {
             self.troubles.clear();
@@ -506,7 +551,7 @@ impl State {
             return self.cal(p).map(|c| c.events.values().map(|e| e.0.clone()).collect()).unwrap_or_default();
         }
         if yes(v, "asked") {
-            return self.asked.iter().map(|a| json!({ "method": a.method, "path": a.path, "account": a.account, "clean": a.clean, "body": a.body })).collect();
+            return self.asked.iter().map(Asked::told).collect();
         }
         json!({ "ok": true })
     }

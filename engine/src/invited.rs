@@ -7,6 +7,7 @@ use jiff::{ToSpan as _, tz::TimeZone};
 use olo_calendar::event::{When, occurrences, same};
 
 use crate::{
+    account::login,
     book::{Book, Events},
     change::{Spot, Which, day_id},
     model::{Event, Status},
@@ -40,11 +41,11 @@ pub struct Found {
 /// account counts.)
 pub fn find(book: &Book, uid: &str, invited: Option<&str>, at: Option<&When>, viewer: &TimeZone) -> Result<Found, Miss> {
     let is = |a: &str| invited.is_none_or(|i| i.eq_ignore_ascii_case(a));
-    let known = invited.is_some_and(|i| book.accounts.iter().any(|a| a.account.address.eq_ignore_ascii_case(i)));
+    let known = invited.is_some_and(|i| book.accounts.iter().any(|a| login(&a.account.address).eq_ignore_ascii_case(i)));
     let (mut found, mut why) = (Vec::new(), Miss::Nowhere);
     for c in book.calendars().filter(|c| c.primary) {
         let Some(events) = book.events(&c.id) else { continue };
-        let own = is(&c.id.account);
+        let own = is(login(&c.id.account));
         if known && !own {
             continue;
         }

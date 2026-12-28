@@ -313,18 +313,18 @@ pub fn busy(v: &Main) -> Option<Foot> {
 }
 
 /// And what it says when nothing is wrong. `offers`: there is room for
-/// buttons.
+/// buttons. They stand as in an alert: what goes on is the last one.
 pub fn foot(v: &Main, offers: bool) -> Option<Foot> {
     let page = || (w("What’s New"), "update-page");
     match &v.update.state {
         State::Offer(Offer::New(r), may) if offers => {
-            let mut all: Vec<_> = may.then(|| (w("Install"), "update-install")).into_iter().collect();
-            all.extend([page(), (w("Later"), "update-later")]);
+            let mut all = vec![(w("Later"), "update-later"), page()];
+            all.extend(may.then(|| (w("Install"), "update-install")));
             Some((say!("Datebook {} is available.", r), all))
         }
-        State::Offer(Offer::NewerOlo(r), _) if offers => Some((say!("Datebook {} is available for Olo {}.", r, r.olo), vec![page(), (w("OK"), "update-told")])),
+        State::Offer(Offer::NewerOlo(r), _) if offers => Some((say!("Datebook {} is available for Olo {}.", r, r.olo), vec![(w("OK"), "update-told"), page()])),
         State::Done(r) => Some((say!("Datebook {} is installed. Quit Datebook and start it again.", r), Vec::new())),
-        State::Failed(r, e) => Some((say!("Datebook {} couldn’t be installed: {}. Nothing was changed.", r, reason(e)), vec![(w("Try Again"), "update-install"), (w("Later"), "update-later")])),
+        State::Failed(r, e) => Some((say!("Datebook {} couldn’t be installed: {}. Nothing was changed.", r, reason(e)), vec![(w("Later"), "update-later"), (w("Try Again"), "update-install")])),
         _ => None,
     }
 }

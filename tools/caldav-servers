@@ -1,0 +1,234 @@
+#!/usr/bin/python3
+"""Datebook against CalDAV servers that somebody else wrote: Radicale and
+Cyrus, from Fedora's packages, each in a container of its own.
+
+  tools/caldav-servers test [radicale] [cyrus]    runs engine/tests/servers.rs against each
+  tools/caldav-servers run radicale|cyrus         says where it is, and runs until ⌃C
+
+Run tools/build TAG first. The packages are fetched once, into the image
+localhost/datebook-dav. A container has no network at all, so nothing in it
+can send mail, and what Cyrus would send is written down. Nor can it be reached from elsewhere: it is asked through a socket in a
+folder that it shares with this script. It begins empty, and its files go
+when it stops. OLO_TREE names the Olo checkout that tools/build made.
+"""
+import concurrent.futures, contextlib, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+IMAGE = "localhost/datebook-dav"
+IMAGE_OF = """FROM registry.fedoraproject.org/fedora-minimal:44
+RUN dnf5 -y --setopt=install_weak_deps=False install radicale3 cyrus-imapd cyrus-imapd-utils cyrus-sasl-plain cyrus-sasl-lib socat && dnf5 clean all
+"""
+WHO, PASSWORD = "sam@example.org", "standin app password"
+
+RADICALE = {
+    "users": f"{WHO}:{PASSWORD}\n",
+    "radicale.conf": """[server]
+hosts = 127.0.0.1:8008
+[auth]
+type = htpasswd
+htpasswd_filename = /dav/users
+htpasswd_encryption = plain
+delay = 0
+[storage]
+filesystem_folder = /var/lib/dav
+[logging]
+level = info
+""",
+    # (Fedora's command wants its own user. The program behind it doesn't.)
+    "start": "exec /usr/libexec/radicale/radicale --config /dav/radicale.conf\n",
+}
+
+CYRUS = {
+    "imapd.conf": """admins: cyrus
+configdirectory: /var/lib/imap
+defaultpartition: default
+partition-default: /var/spool/imap
+sievedir: /var/lib/imap/sieve
+proc_path: /run/cyrus/proc
+mboxname_lockpath: /run/cyrus/lock
+idlesocket: /run/cyrus/socket/idle
+notifysocket: /run/cyrus/socket/notify
+unixhierarchysep: on
+altnamespace: on
+servername: example.org
+virtdomains: userid
+defaultdomain: example.org
+allowplaintext: yes
+sasl_pwcheck_method: auxprop
+sasl_auxprop_plugin: sasldb
+sasl_sasldb_path: /var/lib/imap/sasldb2
+sasl_mech_list: PLAIN LOGIN
+httpmodules: caldav freebusy
+caldav_allowscheduling: on
+caldav_create_default: yes
+caldav_create_sched: yes
+imipnotifier: imip
+""",
+    "cyrus.conf": """START {
+  recover cmd="ctl_cyrusdb -r"
+}
+SERVICES {
+  imap cmd="imapd" listen="127.0.0.1:1143" prefork=0
+  http cmd="httpd" listen="127.0.0.1:8008" prefork=1
+}
+EVENTS {
+  checkpoint cmd="ctl_cyrusdb -c" period=30
+}
+""",
+    # (An account there begins with the inbox of its mail.)
+    "account.py": f"""import imaplib, time
+for n in range(200):
+    try:
+        m = imaplib.IMAP4("127.0.0.1", 1143)
+        break
+    except OSError:
+        time.sleep(0.05)
+m.login("cyrus", {PASSWORD!r})
+print(m.create("user/{WHO}"))
+m.logout()
+""",
+    # (What it would mail goes to a program of ours instead, which writes a
+    # line for each: to whom, what it is, and in an answer what that says.)
+    "mail.py": """import os, re, socket
+s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+s.bind("/run/cyrus/socket/notify")
+os.chmod("/run/cyrus/socket/notify", 0o666)
+while True:
+    said = s.recv(1 << 20).decode("utf-8", "replace").replace("\\\\r\\\\n ", "").replace("\\\\r\\\\n", "\\n")
+    to = re.search(r'"recipient":\\s*"(?:mailto:)?([^"]+)', said)
+    what = re.search(r"METHOD:(\\w+)", said)
+    says = re.findall(r"PARTSTAT=([A-Z-]+)", said) if what and what[1] == "REPLY" else []
+    with open("/dav/mail", "a") as f:
+        f.write(" ".join([to[1] if to else "?", what[1] if what else "?", *says]) + "\\n")
+""",
+    # (Its workers read the settings from where the package has them.)
+    "start": f"""cp /dav/imapd.conf /dav/cyrus.conf /etc/
+mkdir -p /run/cyrus/proc /run/cyrus/lock /run/cyrus/socket /run/cyrus/db /var/lib/imap /var/spool/imap
+printf '%s' '{PASSWORD}' | saslpasswd2 -p -c -f /var/lib/imap/sasldb2 -u example.org cyrus
+printf '%s' '{PASSWORD}' | saslpasswd2 -p -c -f /var/lib/imap/sasldb2 -u example.org sam
+chown -R cyrus:mail /run/cyrus /var/lib/imap /var/spool/imap
+: > /dav/mail
+python3 /dav/mail.py &
+python3 /dav/account.py &
+exec /usr/libexec/cyrus-imapd/master
+""",
+}
+
+# What it needs, and where an account has its calendars.
+SERVERS = {"radicale": (RADICALE, f"/{WHO}/"), "cyrus": (CYRUS, f"/dav/calendars/user/{WHO}/")}
+
+
+def podman(*args, **more):
+    return subprocess.run(["podman", *args], text=True, capture_output=True, **more)
+
+
+def image():
+    if podman("image", "exists", IMAGE).returncode:
+        print("caldav-servers: making the image, once", flush=True)
+        with tempfile.TemporaryDirectory(dir="/var/tmp") as d:
+            (Path(d) / "Containerfile").write_text(IMAGE_OF)
+            subprocess.run(["podman", "build", "-q", "-t", IMAGE, d], check=True, stdout=subprocess.DEVNULL)
+
+
+def forward(listener, to):
+    """Hands on what comes in, both ways."""
+    def pour(a, b):
+        with contextlib.suppress(OSError):
+            while data := a.recv(65536):
+                b.sendall(data)
+        with contextlib.suppress(OSError):
+            b.shutdown(socket.SHUT_WR)
+
+    def one(a):
+        with a, socket.socket(socket.AF_UNIX) as b:
+            with contextlib.suppress(OSError):
+                b.connect(str(to))
+                back = threading.Thread(target=pour, args=(b, a), daemon=True)
+                back.start()
+                pour(a, b)
+                back.join()
+
+    while True:
+        try:
+            a, _ = listener.accept()
+        except OSError:
+            return
+        threading.Thread(target=one, args=(a,), daemon=True).start()
+
+
+@contextlib.contextmanager
+def server(kind):
+    files, home = SERVERS[kind]
+    d = Path(tempfile.mkdtemp(prefix=f"datebook-{kind}.", dir="/var/tmp"))
+    name = d.name.replace(".", "-")
+    listener = socket.create_server(("127.0.0.1", 0))
+    try:
+        for f, said in files.items():
+            (d / f).write_text(said)
+        (d / "all").write_text("socat UNIX-LISTEN:/dav/socket,fork,mode=666 TCP:127.0.0.1:8008 &\n. /dav/start\n")
+        r = podman("run", "-d", "--name", name, "--network", "none", "-v", f"{d}:/dav:Z", IMAGE, "sh", "/dav/all")
+        assert r.returncode == 0, r.stderr
+        threading.Thread(target=forward, args=(listener, d / "socket"), daemon=True).start()
+        url = f"http://127.0.0.1:{listener.getsockname()[1]}/"
+        end = time.monotonic() + 20
+        # (Ready: it asks who we are, or says where the calendars are.)
+        while not (said := asks(url)).startswith(("2", "3", "401")):
+            if time.monotonic() > end or podman("container", "inspect", "-f", "{{.State.Running}}", name).stdout.strip() != "true":
+                logs = podman("logs", name)
+                raise RuntimeError(f"{kind} doesn't answer ({said})\n{(logs.stdout + logs.stderr)[-3000:]}")
+            time.sleep(0.1)
+        yield url, home, name, d / "mail" if kind == "cyrus" else None
+    finally:
+        listener.close()
+        podman("rm", "-f", "-t", "0", name)
+        # (Its files can be another user's, in the container's own numbers.)
+        podman("unshare", "rm", "-rf", str(d))
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def asks(url):
+    r = subprocess.run(["curl", "-s", "-o", "/dev/null", "-m", "5", "-w", "%{http_code}", "-X", "PROPFIND", url + ".well-known/caldav"], text=True, capture_output=True)
+    return r.stdout.strip()
+
+
+def test(kind, what):
+    tree = Path(os.environ.get("OLO_TREE") or sorted((HERE / "work").glob("olo-v*"))[-1])
+    with server(kind) as (url, home, name, mail):
+        e = os.environ | {"DATEBOOK_DAV_SERVER": url, "DATEBOOK_DAV_HOME": home, "DATEBOOK_DAV_MAIL": str(mail or "")}
+        r = subprocess.run(["cargo", "test", "-q", "-p", "datebook-core", "--test", "servers", "--", "--ignored", "--nocapture", "--exact", what], cwd=tree, env=e, text=True, capture_output=True, timeout=90)
+        if r.returncode:
+            logs = podman("logs", name)
+            return False, r.stdout[-3000:] + "\n".join(r.stderr.splitlines()[-25:]) + "\nthe server:\n" + (logs.stdout + logs.stderr)[-1500:]
+        return True, "\n".join(l for l in r.stdout.splitlines() if l.startswith("  "))
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] not in ("test", "run") or any(a not in SERVERS for a in args[1:]) or args[0] == "run" and len(args) != 2:
+        sys.exit(__doc__)
+    # (Also then the container goes.)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    image()
+    if args[0] == "run":
+        with server(args[1]) as (url, home, name, mail), contextlib.suppress(KeyboardInterrupt):
+            print(f"{args[1]} for {WHO} at {url}, calendars in {home}, container {name}" + (f", its mail in {mail}" if mail else ""), flush=True)
+            threading.Event().wait()
+        return
+    bad = 0
+    # (Each with a server of its own, that begins empty.)
+    runs = [(kind, what) for kind in args[1:] or SERVERS for what in ("a_real_server_is_read", "a_real_server_is_changed", "a_real_server_and_its_guests")]
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        def one(run):
+            try:
+                return test(*run)
+            except (RuntimeError, AssertionError, subprocess.TimeoutExpired) as e:
+                return False, str(e)
+        for (kind, what), (well, said) in zip(runs, pool.map(one, runs)):
+            print(f"{'ok    ' if well else 'FAILED'} {kind}: {what.replace('_', ' ')}\n{said}", flush=True)
+            bad += not well
+    sys.exit(bad > 0)
+
+
+if __name__ == "__main__":
+    main()

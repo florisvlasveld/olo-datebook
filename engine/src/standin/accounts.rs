@@ -5,7 +5,8 @@
 use jiff::{ToSpan as _, civil::Date, tz::TimeZone};
 use serde_json::{Value, json};
 
-use super::{Account, Cal, State, people::Other};
+use super::{Account, Cal, State, dav, people::Other};
+use crate::zones;
 
 pub const PRIVATE: &str = "sam@example.com";
 pub const STUDIO: &str = "sam@harbour.example";
@@ -20,12 +21,7 @@ pub const SHARED: &str = "studio@group.calendar.google.com";
 /// - "full": as ordinary, with twenty thousand events more.
 /// - "none": no account at all.
 pub(super) fn fill(s: &mut State, which: &str) {
-    let monday = {
-        let today = crate::clock::now().date();
-        today.checked_sub(i64::from(today.weekday().to_monday_zero_offset()).days()).unwrap_or(today)
-    };
-    let zone = crate::clock::now().time_zone().iana_name().unwrap_or("Europe/Amsterdam").to_owned();
-    let w = Week { monday, zone };
+    let w = Week::now();
     match which {
         "none" => {}
         "one" => _ = s.accounts.insert(PRIVATE.into(), private(&w)),
@@ -66,6 +62,13 @@ fn clock(h: f64) -> jiff::civil::Time {
 }
 
 impl Week {
+    fn now() -> Week {
+        let now = crate::clock::now();
+        let today = now.date();
+        let monday = today.checked_sub(i64::from(today.weekday().to_monday_zero_offset()).days()).unwrap_or(today);
+        Week { monday, zone: now.time_zone().iana_name().unwrap_or("Europe/Amsterdam").to_owned() }
+    }
+
     fn day(&self, n: i64) -> Date {
         self.monday.checked_add(n.days()).unwrap()
     }
@@ -318,4 +321,120 @@ fn full(s: &mut State, w: &Week) {
             day = -3650;
         }
     }
+}
+
+// Accounts at other servers. Their events are texts, as different programs
+// write them.
+
+impl Week {
+    /// A time on the clock of this place.
+    fn line(&self, name: &str, day: i64, h: f64) -> String {
+        format!("{name};TZID={}:{}", self.zone, self.day(day).to_datetime(clock(h)).strftime("%Y%m%dT%H%M%S"))
+    }
+
+    fn date(&self, name: &str, day: i64) -> String {
+        format!("{name};VALUE=DATE:{}", self.day(day).strftime("%Y%m%d"))
+    }
+
+    fn part(&self, uid: &str, day: i64, from: f64, to: f64, title: &str, more: &[&str]) -> String {
+        part(uid, &self.line("DTSTART", day, from), &self.line("DTEND", day, to), title, more)
+    }
+}
+
+fn part(uid: &str, start: &str, end: &str, title: &str, more: &[&str]) -> String {
+    let more: String = more.iter().map(|l| format!("{l}\r\n")).collect();
+    format!("BEGIN:VEVENT\r\nUID:{uid}\r\nDTSTAMP:20260101T000000Z\r\n{start}\r\n{end}\r\nSUMMARY:{title}\r\n{more}END:VEVENT")
+}
+
+fn ics(parts: &[String]) -> String {
+    let all = parts.join("\r\n");
+    // (As servers have them, with what their zone is.)
+    let zone = all.split_once("TZID=").and_then(|(_, l)| zones::rules(l.split(':').next()?, 2020)).unwrap_or_default();
+    format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Stand-in//EN\r\n{zone}{all}\r\nEND:VCALENDAR\r\n")
+}
+
+fn folder(path: &str, name: &str, colour: &str, access: &'static str, items: Vec<(&str, String)>) -> dav::Cal {
+    let items = items.into_iter().map(|(f, text)| (f.to_owned(), dav::Item { etag: "\"1\"".into(), text, unlisted: false })).collect();
+    dav::Cal { path: super::unescape(path), name: name.into(), colour: colour.into(), access, items, ..dav::Cal::default() }
+}
+
+pub(super) fn dav() -> Vec<(String, dav::Account)> {
+    let w = Week::now();
+    let alarm = "BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Reminder\r\nTRIGGER:-PT15M\r\nEND:VALARM";
+    let dinner = [
+        "LOCATION:Kade 40",
+        "DESCRIPTION:We cook\\, you bring something to drink.",
+        "ORGANIZER;CN=Lena Smit:mailto:lena@example.net",
+        "ATTENDEE;CN=Lena Smit;PARTSTAT=ACCEPTED:mailto:lena@example.net",
+        "ATTENDEE;CN=Sam;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:sam@example.org",
+        "ATTENDEE;CN=\"Smit, Tom\";PARTSTAT=TENTATIVE:mailto:tom@example.net",
+    ];
+    let club = w.part("9C1E-club", -13, 20.0, 21.3, "Book club", &["RRULE:FREQ=WEEKLY;INTERVAL=2", "CONFERENCE;VALUE=URI;FEATURE=VIDEO:https://meet.jit.si/OurBookClub"]);
+    // (One that was held an hour later.)
+    let later = w.part("9C1E-club", 1, 21.0, 22.0, "Book club, at Tom’s", &[&w.line("RECURRENCE-ID", 1, 20.0)]);
+    let day = |n: i64| w.day(n).to_datetime(clock(6.4)).strftime("%Y%m%dT%H%M%SZ").to_string();
+    let flight = part("5f0d1c", &format!("DTSTART:{}", day(9)), &format!("DTEND:{}", day(9).replace("T0640", "T0930")), "Flight to Lisbon", &["LOCATION:Schiphol", "STATUS:CONFIRMED", "X-SOMEONE-ELSES-LINE:keep me"]);
+    let tasks = dav::Cal { tasks: true, ..folder("/dav/calendars/user/sam%40example.org/tasks/", "Tasks", "", "owner", vec![("one.ics", "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:t\r\nSUMMARY:Buy paint\r\nEND:VTODO\r\nEND:VCALENDAR\r\n".into())]) };
+    // (Whose days Fastmail tells of: Lena at work, and Tom on two evenings.)
+    let taken = |all: &[(i64, f64, f64)]| {
+        let at = |day: i64, t: f64| w.day(day).to_datetime(clock(t)).to_zoned(crate::clock::now().time_zone().clone()).unwrap().with_time_zone(jiff::tz::TimeZone::UTC).strftime("%Y%m%dT%H%M%SZ").to_string();
+        all.iter().map(|(d, a, b)| (at(*d, *a), at(*d, *b))).collect::<Vec<_>>()
+    };
+    let work: Vec<(i64, f64, f64)> = (0..12).filter(|d| d % 7 < 4).flat_map(|d| [(d, 9.0, 12.3), (d, 13.3, 16.0)]).collect();
+    let others = [("lena@example.net".to_owned(), taken(&work)), ("tom@example.net".to_owned(), taken(&[(1, 19.0, 23.0), (8, 19.0, 23.0), (3, 10.0, 11.0)]))].into();
+    let fastmail = dav::Account {
+        others,
+        password: dav::PASSWORD.into(),
+        principal: "/dav/principals/user/sam@example.org/".into(),
+        home: "/dav/calendars/user/sam@example.org/".into(),
+        addresses: vec![dav::FASTMAIL.into(), "sam@example.net".into()],
+        full: true,
+        cals: vec![
+            folder(
+                dav::PERSONAL,
+                "Personal",
+                "#0072ceff",
+                "owner",
+                vec![
+                    ("physio2.ics", ics(&[w.part("physio2", 1, 8.3, 9.0, "Physio", &["LOCATION:Dijk 3", alarm])])),
+                    ("3F2504E0-4F89-11D3-9A0C-0305E82C3301.ics", ics(&[w.part("3F2504E0-4F89-11D3-9A0C-0305E82C3301", 3, 18.3, 22.0, "Dinner with the neighbours", &dinner)])),
+                    ("9C1E-club.ics", ics(&[club, later])),
+                    ("dayoff.ics", ics(&[part("dayoff", &w.date("DTSTART", 11), &w.date("DTEND", 12), "Day off", &["TRANSP:TRANSPARENT"])])),
+                    ("5f0d1c.ics", ics(&[flight])),
+                ],
+            ),
+            folder(
+                dav::CHOIR,
+                "Choir",
+                "#c2410c",
+                "writer",
+                vec![
+                    ("rehearsal.ics", ics(&[w.part("rehearsal", 2 - 7 * 30, 20.45, 22.0, "Rehearsal", &["RRULE:FREQ=WEEKLY;BYDAY=WE", "LOCATION:Old church"])])),
+                    ("concert.ics", ics(&[w.part("concert", 13, 15.0, 17.0, "Concert", &["LOCATION:Old church"])])),
+                ],
+            ),
+            folder(dav::TERMS, "School terms", "", "reader", vec![("half.ics", ics(&[part("half", &w.date("DTSTART", 14), &w.date("DTEND", 19), "Half term", &[])]))]),
+            tasks,
+        ],
+    };
+    let cloud = dav::Account {
+        password: dav::PASSWORD.into(),
+        principal: "/remote.php/dav/principals/users/sam/".into(),
+        home: "/remote.php/dav/calendars/sam/".into(),
+        addresses: Vec::new(),
+        full: false,
+        others: Default::default(),
+        cals: vec![folder(
+            dav::GARDEN,
+            "Garden",
+            "#4d7c0f",
+            "owner",
+            vec![
+                ("beds.ics", ics(&[w.part("beds", 0 - 7 * 10, 7.3, 8.0, "Water the beds", &["RRULE:FREQ=WEEKLY;BYDAY=MO,TH"])])),
+                ("compost.ics", ics(&[w.part("compost", 5, 12.0, 13.0, "Compost delivery", &["LOCATION:Gate"])])),
+                ("open garden 1.ics", ics(&[part("open-1", &w.date("DTSTART", 6), &w.date("DTEND", 7), "Open garden", &[])])),
+            ],
+        )],
+    };
+    vec![(dav::FASTMAIL.into(), fastmail), (dav::CLOUD.into(), cloud)]
 }

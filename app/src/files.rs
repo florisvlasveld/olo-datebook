@@ -131,7 +131,11 @@ impl Ready {
             }
         };
         if events.len() > files::MOST {
-            return Next::Say(say!("There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.", events.len(), name));
+            let mut said = say!("There are {} events in “{}”, too many to add one by one.", events.len(), name);
+            if account::all().iter().any(|a| account::keeper(&a.address) == account::Keeper::Google) {
+                said = format!("{said} {}", w("On the web, Google Calendar can import them into a calendar of their own."));
+            }
+            return Next::Say(said);
         }
         if events.len() > 1 {
             // (In their own order, whatever that of the file is.)

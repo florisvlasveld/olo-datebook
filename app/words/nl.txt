@@ -148,6 +148,9 @@ Nieuwe set…
 Remove This Set
 Deze set verwijderen
 
+free
+vrij
+
 busy
 bezet
 
@@ -175,18 +178,18 @@ Integraties openen
 sign in again and allow Calendar.
 meld u opnieuw aan en sta Agenda toe.
 
-Google can’t be reached. Trying again in {n} minutes.
-one: Google is niet bereikbaar. Nieuwe poging over {n} minuut.
-other: Google is niet bereikbaar. Nieuwe poging over {n} minuten.
+{} can’t be reached. Trying again in {n} minutes.
+one: {} is niet bereikbaar. Nieuwe poging over {n} minuut.
+other: {} is niet bereikbaar. Nieuwe poging over {n} minuten.
 
 Try Now
 Nu proberen
 
-Google can’t be reached.
-Google is niet bereikbaar.
+{} can’t be reached.
+{} is niet bereikbaar.
 
-Google asked Datebook to wait.
-Google vroeg Datebook om te wachten.
+{} asked Datebook to wait.
+{} vroeg Datebook om te wachten.
 
 sign in again.
 meld u opnieuw aan.
@@ -197,15 +200,15 @@ Inschakelen…
 the Google Calendar API is off.
 de Google Calendar API staat uit.
 
-Google refused: {}
-Google weigerde: {}
+{} refused: {}
+{} weigerde: {}
 
 Offline.
 Offline.
 
-{n} changes go to Google when you’re back.
-one: {n} wijziging gaat naar Google zodra u weer verbinding hebt.
-other: {n} wijzigingen gaan naar Google zodra u weer verbinding hebt.
+{n} changes go out when you’re back.
+one: {n} wijziging wordt verstuurd zodra u weer verbinding hebt.
+other: {n} wijzigingen worden verstuurd zodra u weer verbinding hebt.
 
 Last synced at {}.
 Laatst gesynchroniseerd: {}.
@@ -219,9 +222,9 @@ Laatst gesynchroniseerd: {}.
 “{}” has guests now. May they hear of your change?
 ‘{}’ heeft nu gasten. Wilt u uw wijziging aan hen melden?
 
-Google refused {n} changes.
-one: Google weigerde {n} wijziging.
-other: Google weigerde {n} wijzigingen.
+{n} changes were refused.
+one: {n} wijziging is geweigerd.
+other: {n} wijzigingen zijn geweigerd.
 
 Discard…
 Verwerpen…
@@ -233,8 +236,8 @@ other: {n} wijzigingen wachten op een account dat niet meer in Olo staat.
 Reminders aren’t running.
 De herinneringen zijn niet actief.
 
-Getting your events from Google…
-Uw afspraken worden bij Google opgehaald…
+Getting your events…
+Uw afspraken worden opgehaald…
 
 Read-only. Changes are off.
 Alleen-lezen. Wijzigen staat uit.
@@ -254,8 +257,8 @@ Open {}
 A newer Datebook made this copy
 Een nieuwere versie van Datebook heeft deze kopie gemaakt
 
-Install the newest release to open it again. Your calendars are safe at Google.
-Installeer de nieuwste versie om de kopie weer te openen. Uw agenda’s staan veilig bij Google.
+Install the newest release to open it again. Your calendars are safe in your accounts.
+Installeer de nieuwste versie om de kopie weer te openen. Uw agenda’s staan veilig in uw accounts.
 
 Datebook needs some room for its copy of your calendars.
 Datebook heeft wat ruimte nodig voor de kopie van uw agenda’s.
@@ -383,8 +386,8 @@ Deze toetsen werken zolang u niet typt.
 Single Keys
 Losse toetsen
 
-A calendar on top of Google Calendar. Neither Google nor the makers of Olo made it.
-Een agenda-app voor Google Agenda. Niet gemaakt door Google of door de makers van Olo.
+A calendar for Google, Fastmail and other CalDAV accounts. None of them, nor the makers of Olo, made it.
+Een agenda-app voor Google, Fastmail en andere CalDAV-accounts. Niet gemaakt door een van deze aanbieders of door de makers van Olo.
 
 Its calendars aren’t here yet
 De agenda’s zijn er nog niet
@@ -523,11 +526,11 @@ Zonder e-mail
 Discard Change
 Wijziging verwerpen
 
-Google refused your change: {}
-Google weigerde uw wijziging: {}
+{} refused your change: {}
+{} weigerde uw wijziging: {}
 
-This was changed elsewhere too. At Google it says now:
-Dit is ook elders gewijzigd. Bij Google staat nu:
+This was changed elsewhere too. At {} it says now:
+Dit is ook elders gewijzigd. Bij {} staat nu:
 
 no place
 geen locatie
@@ -538,8 +541,8 @@ andere notities
 no repeat
 geen herhaling
 
-Keep Google’s
-Google-versie behouden
+Keep Theirs
+Andere versie behouden
 
 Keep Mine
 Mijn versie behouden
@@ -698,6 +701,21 @@ Antwoord op een geweigerde uitnodiging.
 As the Calendar Has Them
 Zoals in de agenda ingesteld
 
+This event has guests, or one of its days does, so it can’t go to another account.
+Deze afspraak of een van de dagen ervan heeft gasten, dus die kan niet naar een ander account.
+
+Standard Reminder
+Standaardherinnering
+
+For new events
+Voor nieuwe afspraken
+
+On this computer alone
+Alleen op deze computer
+
+Datebook shows this name on this computer alone.
+Datebook toont deze naam alleen op deze computer.
+
 No Reminder
 Geen herinnering
 
@@ -810,9 +828,6 @@ Alle anderen zijn vrij
 
 Everyone is free
 Iedereen is vrij
-
-Asking Google…
-Google wordt gevraagd…
 
 No time in these two weeks.
 Geen moment in deze twee weken.
@@ -972,24 +987,24 @@ Verwijderen en melden
 “{}” repeats. Which of them do you answer?
 ‘{}’ herhaalt zich. Voor welke afspraken geldt uw antwoord?
 
-Turn changes on? What you change here then changes at Google too.
-Wijzigen inschakelen? Wat u hier wijzigt, verandert dan ook bij Google.
+Turn changes on? What you change here then changes in your accounts too.
+Wijzigen inschakelen? Wat u hier wijzigt, verandert dan ook in uw accounts.
 
-Google says: {}
-Google meldt: {}
+{} says: {}
+{} meldt: {}
 
 It was changed elsewhere too.
 Dit is ook elders gewijzigd.
 
-“{}” isn’t changed at Google
-‘{}’ is niet gewijzigd bij Google
+“{}” isn’t changed at {}
+‘{}’ is niet gewijzigd bij {}
 
 Discard {n} changes?
 one: {n} wijziging verwerpen?
 other: {n} wijzigingen verwerpen?
 
-They were made for an account that left Olo, and never reached Google. Sign in to that account again under Integrations to send them.
-Ze horen bij een account dat niet meer in Olo staat en hebben Google nooit bereikt. Meld u onder Integraties weer aan bij dat account om ze te versturen.
+They were made for an account that left Olo, and were never sent. Sign in to that account again under Integrations to send them.
+Ze horen bij een account dat niet meer in Olo staat en zijn nooit verstuurd. Meld u onder Integraties weer aan bij dat account om ze te versturen.
 
 “{}” isn’t made yet.
 ‘{}’ is nog niet gemaakt.
@@ -1185,14 +1200,14 @@ other: {n} agenda’s
 The Google Calendar API is off for this account.
 De Google Calendar API staat uit voor dit account.
 
-Your Google calendars, side by side
-Uw Google-agenda’s, naast elkaar
+Your calendars, side by side
+Uw agenda’s, naast elkaar
 
-Datebook uses the Google accounts you sign in to under Integrations. Sign in there and allow Calendar.
-Datebook gebruikt de Google-accounts waarmee u zich onder Integraties aanmeldt. Meld u daar aan en sta Agenda toe.
+Olo has no accounts with calendars yet. Add one under Integrations: Google, Fastmail or another CalDAV server.
+Olo heeft nog geen accounts met agenda’s. Voeg er een toe onder Integraties: Google, Fastmail of een andere CalDAV-server.
 
-Your Google accounts
-Uw Google-accounts
+Your accounts
+Uw accounts
 
 Datebook uses the accounts you signed in to under Integrations. You don’t need to sign in again.
 Datebook gebruikt de accounts waarmee u zich onder Integraties hebt aangemeld. U hoeft zich niet opnieuw aan te melden.
@@ -1200,8 +1215,8 @@ Datebook gebruikt de accounts waarmee u zich onder Integraties hebt aangemeld. U
 Turn On… opens Google’s page for that account in your browser. Click Enable there. If Google asks for a project, choose “Olo Desktop”. Datebook checks again when you come back.
 ‘Inschakelen…’ opent de pagina van Google voor dat account in uw browser. Klik daar op ‘Enable’. Vraagt Google om een project, kies dan ‘Olo Desktop’. Datebook controleert het opnieuw als u terugkomt.
 
-Olo’s Calendar reminds you of these accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
-De agenda van Olo herinnert u ook aan afspraken in deze accounts. Elke herinnering zou dus dubbel komen. Vink Agenda voor deze accounts uit onder Integraties, dan doet Datebook het alleen.
+Olo’s Calendar reminds you of what is in your Google accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
+De agenda van Olo herinnert u ook aan afspraken in uw Google-accounts. Elke herinnering zou dus dubbel komen. Vink Agenda voor deze accounts uit onder Integraties, dan doet Datebook het alleen.
 
 Changes are off. Datebook shows your calendars and changes nothing in them. You can turn this off in the Calendar menu.
 Wijzigen staat uit. Datebook toont uw agenda’s en verandert er niets in. U kunt dit uitzetten in het menu Agenda.
@@ -1331,8 +1346,8 @@ Er staan geen afspraken in “{}”.
 “{}” says that its event is cancelled. Nothing was changed in your calendars.
 Volgens “{}” gaat de afspraak niet door. Er is niets veranderd in uw agenda’s.
 
-There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
-Er staan {} afspraken in “{}”, te veel om een voor een toe te voegen. Op het web kan Google Agenda ze importeren in een eigen agenda.
+There are {} events in “{}”, too many to add one by one.
+Er staan {} afspraken in “{}”, te veel om een voor een toe te voegen.
 
 Calendar Files
 Agendabestanden
@@ -1423,3 +1438,84 @@ de schijf is vol
 
 it couldn’t write to {}
 er kon niet worden geschreven in {}
+
+On the web, Google Calendar can import them into a calendar of their own.
+Op het web kan Google Agenda ze importeren in een eigen agenda.
+
+{} refused 1 change.
+{} weigerde 1 wijziging.
+
+None of your accounts can be reached.
+Geen van uw accounts is bereikbaar.
+
+{} doesn’t accept this password.
+{} accepteert dit wachtwoord niet.
+
+This app password gives no access to calendars.
+Dit appwachtwoord geeft geen toegang tot agenda’s.
+
+{} gives no access to calendars with this password.
+{} geeft met dit wachtwoord geen toegang tot agenda’s.
+
+{} has no calendars for this account.
+{} heeft geen agenda’s voor dit account.
+
+The address of {} has no https.
+Het adres van {} heeft geen https.
+
+Without https others could read your password on its way there, so Datebook doesn’t use such an address. You can change it under Integrations.
+Zonder https kunnen anderen uw wachtwoord onderweg lezen. Daarom gebruikt Datebook zo’n adres niet. U kunt het wijzigen onder Integraties.
+
+Olo’s Calendar reminds you of what is at Fastmail, and Datebook stays quiet then. To have Datebook do it, untick Calendar for Fastmail under Integrations.
+De agenda van Olo herinnert u aan wat bij Fastmail staat, en dan blijft Datebook stil. Wilt u dat Datebook het doet, vink dan Agenda voor Fastmail uit onder Integraties.
+
+Olo’s Calendar reminds you of what is at {}, and Datebook stays quiet then. To have Datebook do it, hide those calendars in Olo’s Calendar.
+De agenda van Olo herinnert u aan wat bij {} staat, en dan blijft Datebook stil. Wilt u dat Datebook het doet, verberg die agenda’s dan in de agenda van Olo.
+
+{} doesn’t send invitations.
+{} verstuurt geen uitnodigingen.
+
+{} only sends invitations from your own calendars.
+{} verstuurt alleen uitnodigingen vanuit uw eigen agenda’s.
+
+Datebook doesn’t know yet whether {} sends invitations.
+Datebook weet nog niet of {} uitnodigingen verstuurt.
+
+{} doesn’t tell guests about a change.
+{} meldt een wijziging niet aan gasten.
+
+{} only tells guests about a change in your own calendars.
+{} meldt gasten alleen wijzigingen in uw eigen agenda’s.
+
+{} mails your guests when this is saved.
+{} mailt uw gasten wanneer dit wordt bewaard.
+
+Remove “{}” from your calendar and tell {} that you aren’t coming?
+‘{}’ uit uw agenda verwijderen en {} laten weten dat u niet komt?
+
+Remove Without Mail
+Zonder e-mail verwijderen
+
+Remove and Tell
+Verwijderen en melden
+
+“{}” comes back, and {} invites its guests again.
+‘{}’ komt terug, en {} nodigt de gasten opnieuw uit.
+
+“{}” comes back, and {} tells the organiser your answer again.
+‘{}’ komt terug, en {} meldt uw antwoord opnieuw aan de organisator.
+
+not reached
+niet bereikt
+
+The server says that this address isn’t right.
+De server meldt dat dit adres niet klopt.
+
+The server doesn’t let you invite this address.
+Van de server mag u dit adres niet uitnodigen.
+
+The server couldn’t deliver mail to this address.
+De server kon geen e-mail bij dit adres bezorgen.
+
+Asking {}…
+{} wordt gevraagd…

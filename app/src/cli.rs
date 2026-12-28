@@ -7,13 +7,15 @@ use std::{
 };
 
 use datebook_core::{
-    Book, account, busy,
+    Book,
+    account::{self, Keeper, keeper, keeper_name, login},
+    busy,
     change::{self, Mail},
     clock::{now, seconds},
     days::{self, Happening, Pick, between},
     invited::{self, Miss},
     model::{Calendar, Reply},
-    net::{Api, Mode},
+    net::Mode,
     people::{self, Busy, Sees},
     sets::Sets,
     store::{Store, Trouble},
@@ -33,7 +35,7 @@ use crate::{
     words::{plus, read_day},
 };
 
-pub const HELP: &str = "Datebook for Google Calendar
+pub const HELP: &str = "Datebook: a calendar for Google, Fastmail and other CalDAV accounts
 
   datebook                    opens the window
   datebook FILE...            opens calendar files (.ics). One event is a New
@@ -64,12 +66,13 @@ pub const HELP: &str = "Datebook for Google Calendar
                               2027-01-14T09:00:00+01:00, or 2027-01-14 for
                               whole days. It sends no mail. It ends with 3
                               when the event isn’t in your calendar, or not
-                              yet
+                              yet, and with 4 when it isn’t at Google: such
+                              a server would mail your answer once more
   datebook --free LENGTH [ADDRESS...]
                               prints when you, and those people, have that
                               much time in the next two weeks, as JSON:
                               “--free 1h mona@example.com”. Only reads
-  datebook --sync             sends your changes, gets Google’s once and
+  datebook --sync             sends your changes, gets what is new once and
                               says what happened
   datebook --check-update     asks GitHub which Datebook is the newest for
                               your Olo, and prints what it found, as JSON
@@ -77,8 +80,10 @@ pub const HELP: &str = "Datebook for Google Calendar
                               open goes on as the new version
   datebook --service          rings reminders and syncs without a window
 
-Neither Google nor the makers of Olo made this app.
+None of them, nor the makers of Olo, made this app.
 ";
+
+const NO_ACCOUNT: &str = "Olo has no accounts with calendars yet: add one under Integrations in its Preferences";
 
 fn fail(why: impl std::fmt::Display) -> ExitCode {
     eprintln!("datebook: {why}");
@@ -104,7 +109,7 @@ fn book_from(day: Date) -> Option<Book> {
 fn usable(book: Result<Book, Trouble>) -> Option<Book> {
     let book = book.map_err(|e| fail(format!("the copy on this computer can’t be used: {e}"))).ok()?;
     if book.accounts.is_empty() {
-        _ = fail("there is no Google account: sign in under Integrations in Olo’s Preferences");
+        _ = fail(NO_ACCOUNT);
         return None;
     }
     Some(book)
@@ -147,7 +152,7 @@ fn told(b: &Book, h: &Happening) -> Value {
     let mut v = json!({
         "key": h.key(),
         "title": e.title,
-        "account": &*e.calendar.account,
+        "account": login(&e.calendar.account),
         "calendar": b.calendar(&e.calendar).map(|c| c.name.clone()),
         "start": if h.all_day { h.first_day().to_string() } else { h.start.to_string() },
         "end": if h.all_day { h.last_day().to_string() } else { h.end.to_string() },
@@ -257,6 +262,10 @@ pub fn start(t: &str) -> Option<When> {
 /// The event isn’t in the calendar, or not yet: whoever asks can try again.
 const NOT_YET: u8 = 3;
 
+/// The event is at a server that would mail the answer by itself, after the
+/// mail program did.
+const TWICE: u8 = 4;
+
 /// `--answer`: the person answered an invitation in another program, which
 /// mailed it. Their own calendar says so too, and nobody hears of it twice.
 pub fn answer(args: &[String]) -> ExitCode {
@@ -269,7 +278,7 @@ pub fn answer(args: &[String]) -> ExitCode {
     let mut found = find(&b);
     let mut unsure = None;
     if matches!(found, Err(Miss::Nowhere)) {
-        // Google may have it by now.
+        // The server may have it by now.
         unsure = look(&b, a.account).err();
         b = match hub().wait(Book::open) {
             Ok(b) => b,
@@ -281,7 +290,7 @@ pub fn answer(args: &[String]) -> ExitCode {
         Ok(f) => f,
         Err(Miss::Nowhere) => {
             match unsure {
-                Some(e) => eprintln!("datebook: this event isn’t in the copy on this computer, and Google didn’t say whether it has it: {e}"),
+                Some(e) => eprintln!("datebook: this event isn’t in the copy on this computer, and whether it is elsewhere isn’t known: {e}"),
                 None => eprintln!("datebook: this event isn’t in your calendar"),
             }
             return ExitCode::from(NOT_YET);
@@ -290,6 +299,10 @@ pub fn answer(args: &[String]) -> ExitCode {
         Err(Miss::Several(all)) => return fail(format!("{} accounts are invited: name one with --account", all.len())),
         Err(Miss::Days) => return fail("you are invited to some days of this event: name one with --at"),
     };
+    if keeper(&found.spot.calendar.account) != Keeper::Google {
+        eprintln!("datebook: {} would mail this answer once more, so nothing was changed", keeper_name(&found.spot.calendar.account));
+        return ExitCode::from(TWICE);
+    }
     let mode = Mode::read(b.meta.get(datebook_core::net::READ_ONLY).map(String::as_str));
     let takes = |id: &datebook_core::CalId| b.calendar(id).is_some_and(|c| acts::takes(&mode, c));
     if !takes(&found.spot.calendar) {
@@ -311,24 +324,24 @@ pub fn answer(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// One round with Google for the account that was invited, or for all when
+/// One round for the account that was invited, or for all when
 /// the address isn't an account's own.
 fn look(b: &Book, invited: Option<&str>) -> Result<(), String> {
     let is = |a: &str| invited.is_some_and(|i| i.eq_ignore_ascii_case(a));
-    let known = b.accounts.iter().any(|a| is(&a.account.address));
+    let known = b.accounts.iter().any(|a| is(login(&a.account.address)));
     let store = Store::open(&account::data()).map_err(|e| e.to_string())?;
     let until = Instant::now() + Duration::from_secs(60);
     let mut said = Ok(());
-    for a in b.accounts.iter().filter(|a| !known || is(&a.account.address)) {
+    for a in b.accounts.iter().filter(|a| !known || is(login(&a.account.address))) {
         if !a.account.allowed {
             said = Err("Calendar isn’t allowed. Sign in again under Integrations".into());
             continue;
         }
-        let api = Api::new(&a.account.address);
-        while let Err(e) = sync::round(&store, &api, seconds(), false, &|| false) {
+        let server = account::connect(&a.account.address);
+        while let Err(e) = sync::round(&store, &*server, seconds(), false, &|| false) {
             // (Another Datebook is at it.)
             if !matches!(e, Failure::Busy) || Instant::now() >= until {
-                said = Err(e.to_string());
+                said = Err(e.by(server.name()));
                 break;
             }
             std::thread::sleep(Duration::from_secs(1));
@@ -356,8 +369,7 @@ pub fn free(long: &str, who: &[String]) -> ExitCode {
     let mut taken = vec![people::taken(&mine, &hours.spans(first, last, z.time_zone()), within)];
     let mut unseen = Vec::new();
     if !who.is_empty() {
-        let apis: Vec<Api> = b.accounts.iter().filter(|a| a.account.allowed).map(|a| Api::new(&a.account.address)).collect();
-        match people::ask(&apis, who, (from.timestamp().as_second(), within.1), None) {
+        match people::ask_from(&b.askable(), who, (from.timestamp().as_second(), within.1), None) {
             Ok(all) => {
                 for p in all {
                     if p.sees == Sees::Nothing {
@@ -368,7 +380,7 @@ pub fn free(long: &str, who: &[String]) -> ExitCode {
                     taken.push(people::taken(&p.busy, &hours.spans(first, last, z.time_zone()), within));
                 }
             }
-            Err(e) => return fail(format!("Google didn’t say when they are busy: {e}")),
+            Err((of, e)) => return fail(format!("{of} didn’t say when they are busy: {e}")),
         }
     }
     let at = |t: i64| jiff::Timestamp::from_second(t).unwrap_or_default().to_zoned(z.time_zone().clone()).to_string();
@@ -386,26 +398,27 @@ pub fn sync() -> ExitCode {
     };
     let all = account::all();
     if all.is_empty() {
-        return fail("there is no Google account: sign in under Integrations in Olo’s Preferences");
+        return fail(NO_ACCOUNT);
     }
     let mut bad = false;
     for a in all {
+        let name = account::title(&a.address);
         if !a.allowed {
-            println!("{}: Calendar isn’t allowed. Sign in again under Integrations.", a.address);
+            println!("{name}: Calendar isn’t allowed. Sign in again under Integrations.");
             bad = true;
             continue;
         }
-        let (api, until) = (Api::new(&a.address), Instant::now() + Duration::from_secs(60));
+        let (server, until) = (account::connect(&a.address), Instant::now() + Duration::from_secs(60));
         loop {
-            match sync::round(&store, &api, seconds(), true, &|| false) {
-                Ok(r) => println!("{}: {} calendars, {} changed events", a.address, r.calendars, r.events),
+            match sync::round(&store, &*server, seconds(), true, &|| false) {
+                Ok(r) => println!("{name}: {} calendars, {} changed events", r.calendars, r.events),
                 // (Another Datebook is at it, and sends them.)
                 Err(Failure::Busy) if Instant::now() < until => {
                     std::thread::sleep(Duration::from_secs(1));
                     continue;
                 }
                 Err(e) => {
-                    println!("{}: {e}", a.address);
+                    println!("{name}: {}", e.by(server.name()));
                     bad = true;
                     break;
                 }

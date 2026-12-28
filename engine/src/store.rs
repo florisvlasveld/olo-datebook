@@ -2,8 +2,8 @@
 //! window, the service and the command line all use.
 //!
 //! Every write is one transaction, flushed to the disk before it returns.
-//! Nothing in here is removed because Google left it out of an answer:
-//! only when Google says that it was cancelled or deleted.
+//! Nothing in here is removed because a server left it out of an answer:
+//! only when it says that it was cancelled or deleted.
 
 use std::{
     borrow::Cow,
@@ -21,10 +21,12 @@ use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehav
 use serde_json::{Value, json};
 
 use crate::{
-    Book, many,
+    Book, clock, many,
     model::{CalId, Event, Id, text, yes},
     near,
     queue::{self, Waiting, lay_list},
+    server::Part,
+    texts::Text,
 };
 
 /// The version of this file's format.
@@ -604,10 +606,29 @@ impl Store {
     }
 
     pub fn keep_page(&self, id: &CalId, page: &Page) -> Result<()> {
+        self.keep(id, page, &Part::default())
+    }
+
+    /// Part of an answer, in one write. `full` is the number of the full read
+    /// that it belongs to. A text and all that is in it go together.
+    pub fn keep_part(&self, id: &CalId, part: &Part, full: Option<i64>) -> Result<()> {
+        self.keep(id, &Page { events: &part.events, full, token: part.token.as_deref() }, part)
+    }
+
+    fn keep(&self, id: &CalId, page: &Page, part: &Part) -> Result<()> {
         self.write(|t, change| {
             let mut told = false;
             for v in page.events {
                 told |= keep_event(t, change, id, v, page.full)?;
+            }
+            told |= keep_texts(t, change, id, &part.texts, page.full)?;
+            if has_texts(t)? {
+                for address in &part.same {
+                    confirm_text(t, id, address, page.full)?;
+                }
+                for address in &part.gone {
+                    told |= drop_text(t, change, id, address)?;
+                }
             }
             if let Some(token) = page.token {
                 if let Some(n) = page.full {
@@ -648,6 +669,55 @@ impl Store {
                 }
                 None => ((), t.execute("UPDATE events SET standing=2, change=?4 WHERE account=?1 AND calendar=?2 AND id=?3", params![&*calendar.account, &*calendar.id, id, change])? > 0),
             })
+        })
+    }
+
+    /// The server's word that an event isn't there any more, with its changed
+    /// days.
+    pub fn removed(&self, calendar: &CalId, id: &str) -> Result<()> {
+        self.write(|t, change| Ok(((), drop_event(t, change, calendar, id)?)))
+    }
+
+    // Texts, of servers that have each event as one.
+
+    /// The addresses of a calendar's events, each with the sign of the version
+    /// that is here.
+    pub fn etags(&self, calendar: &CalId) -> Result<HashMap<String, String>> {
+        self.read(|t| {
+            if !has_texts(t)? {
+                return Ok(HashMap::new());
+            }
+            let mut rows = t.prepare_cached("SELECT address, etag FROM texts WHERE account=?1 AND calendar=?2 AND etag<>''")?;
+            let found = rows.query_map([&*calendar.account, &*calendar.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            Ok(found.collect::<std::result::Result<_, _>>()?)
+        })
+    }
+
+    /// Where an event is, or the series that it is a day of.
+    pub fn address(&self, calendar: &CalId, event: &str) -> Result<Option<String>> {
+        self.read(|t| address_of(t, calendar, event))
+    }
+
+    /// The text of an event, or of the series that it is a day of. One that
+    /// was removed is here as it was last.
+    pub(crate) fn text(&self, calendar: &CalId, event: &str) -> Result<Option<Text>> {
+        self.read(|t| {
+            let Some(address) = address_of(t, calendar, event)? else { return Ok(None) };
+            let row: Option<(String, String)> = t
+                .prepare_cached("SELECT etag, text FROM texts WHERE account=?1 AND calendar=?2 AND address=?3")?
+                .query_row([&*calendar.account, &*calendar.id, &address], |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional()?;
+            Ok(row.map(|(etag, text)| Text::new(&address, &etag, text, &[], clock::now().time_zone())))
+        })
+    }
+
+    /// What a day of a series said before Datebook took it out of the text.
+    pub(crate) fn taken(&self, calendar: &CalId, event: &str) -> Result<Option<String>> {
+        self.read(|t| {
+            if !has_table(t, "taken")? {
+                return Ok(None);
+            }
+            Ok(t.prepare_cached("SELECT text FROM taken WHERE account=?1 AND calendar=?2 AND id=?3")?.query_row([&*calendar.account, &*calendar.id, event], |r| r.get(0)).optional()?)
         })
     }
 
@@ -729,4 +799,122 @@ pub(crate) fn keep_event(t: &Transaction, change: i64, calendar: &CalId, v: &Val
             Ok(true)
         }
     }
+}
+
+fn has_table(t: &Transaction, name: &str) -> Result<bool> {
+    Ok(t.prepare_cached("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?1")?.query_row([name], |r| r.get::<_, i64>(0))? > 0)
+}
+
+fn has_texts(t: &Transaction) -> Result<bool> {
+    has_table(t, "texts")
+}
+
+pub(crate) fn keep_texts(t: &Transaction, change: i64, calendar: &CalId, texts: &[Text], seen: Option<i64>) -> Result<bool> {
+    if !texts.is_empty() {
+        make_texts(t)?;
+    }
+    let mut told = false;
+    for text in texts {
+        told |= keep_text(t, change, calendar, text, seen)?;
+    }
+    Ok(told)
+}
+
+/// Keeps what days of a series said, for undo. After a month nobody undoes
+/// that any more.
+pub(crate) fn keep_taken(t: &Transaction, calendar: &CalId, days: &[(String, String)]) -> Result<()> {
+    if days.is_empty() {
+        return Ok(());
+    }
+    t.execute_batch("CREATE TABLE IF NOT EXISTS taken(account TEXT NOT NULL, calendar TEXT NOT NULL, id TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(account, calendar, id))")?;
+    let now = clock::seconds();
+    t.execute("DELETE FROM taken WHERE at < ?1", [now - 30 * 24 * 3600])?;
+    for (id, text) in days {
+        t.execute("INSERT OR REPLACE INTO taken(account, calendar, id, text, at) VALUES(?1, ?2, ?3, ?4, ?5)", params![&*calendar.account, &*calendar.id, id, text, now])?;
+    }
+    Ok(())
+}
+
+/// An event isn't there any more, with its changed days.
+pub(crate) fn drop_event(t: &Transaction, change: i64, calendar: &CalId, id: &str) -> Result<bool> {
+    match address_of(t, calendar, id)? {
+        Some(address) => drop_text(t, change, calendar, &address),
+        None => drop_events(t, change, calendar, id, &[]),
+    }
+}
+
+/// Made when it is first needed, so that an older Datebook can still open the
+/// copy. An event that was removed keeps its text, without an etag.
+fn make_texts(t: &Transaction) -> Result<()> {
+    Ok(t.execute_batch(
+        "CREATE TABLE IF NOT EXISTS texts(n INTEGER PRIMARY KEY, account TEXT NOT NULL, calendar TEXT NOT NULL, address TEXT NOT NULL, etag TEXT NOT NULL, id TEXT NOT NULL, text TEXT NOT NULL);
+         CREATE UNIQUE INDEX IF NOT EXISTS texts_address ON texts(account, calendar, address);
+         CREATE INDEX IF NOT EXISTS texts_id ON texts(account, calendar, id);",
+    )?)
+}
+
+fn address_of(t: &Transaction, calendar: &CalId, event: &str) -> Result<Option<String>> {
+    if !has_texts(t)? {
+        return Ok(None);
+    }
+    // (A day has the ID of its series before its own.)
+    let id = event.split('_').next().unwrap_or(event);
+    Ok(t.prepare_cached("SELECT address FROM texts WHERE account=?1 AND calendar=?2 AND id=?3")?.query_row([&*calendar.account, &*calendar.id, id], |r| r.get(0)).optional()?)
+}
+
+fn id_at(t: &Transaction, calendar: &CalId, address: &str) -> Result<Option<String>> {
+    Ok(t.prepare_cached("SELECT id FROM texts WHERE account=?1 AND calendar=?2 AND address=?3")?.query_row([&*calendar.account, &*calendar.id, address], |r| r.get(0)).optional()?)
+}
+
+/// What a text has: the event and its changed days. Those that were in it
+/// before and aren't now went with the new version.
+fn keep_text(t: &Transaction, change: i64, calendar: &CalId, text: &Text, seen: Option<i64>) -> Result<bool> {
+    // (Without its text the server couldn't give it. It keeps its old etag, so
+    // that it is asked for again.)
+    if text.events.is_some() || !text.text.is_empty() {
+        t.prepare_cached(
+            "INSERT INTO texts(account, calendar, address, etag, id, text) VALUES(?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(account, calendar, address) DO UPDATE SET etag=?4, id=?5, text=?6",
+        )?
+        .execute(params![&*calendar.account, &*calendar.id, text.address, text.etag, text.id, text.text])?;
+    }
+    let Some(events) = &text.events else {
+        confirm_text(t, calendar, &text.address, seen)?;
+        return Ok(false);
+    };
+    let mut told = false;
+    for v in events {
+        told |= keep_event(t, change, calendar, v, seen)?;
+    }
+    let there: Vec<&str> = events.iter().map(|v| crate::model::text(v, "id")).collect();
+    Ok(drop_events(t, change, calendar, &text.id, &there)? || told)
+}
+
+/// Says that an event is gone, and each of its days, but for these.
+fn drop_events(t: &Transaction, change: i64, calendar: &CalId, id: &str, but: &[&str]) -> Result<bool> {
+    let known: Vec<String> = t
+        .prepare_cached("SELECT id FROM events WHERE account=?1 AND calendar=?2 AND (id=?3 OR id>?3||'_' AND id<?3||'`') AND standing<>3")?
+        .query_map([&*calendar.account, &*calendar.id, id], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    let mut told = false;
+    for id in known.iter().filter(|id| !but.contains(&id.as_str())) {
+        told |= t.prepare_cached("UPDATE events SET standing=3, change=?4 WHERE account=?1 AND calendar=?2 AND id=?3")?.execute(params![&*calendar.account, &*calendar.id, id, change])? > 0;
+    }
+    Ok(told)
+}
+
+/// The server has the text at an address as it is here.
+fn confirm_text(t: &Transaction, calendar: &CalId, address: &str, seen: Option<i64>) -> Result<()> {
+    if let Some(id) = id_at(t, calendar, address)? {
+        t.prepare_cached("UPDATE events SET seen=coalesce(?4, seen), standing=0 WHERE account=?1 AND calendar=?2 AND (id=?3 OR id>?3||'_' AND id<?3||'`') AND standing<=1")?
+            .execute(params![&*calendar.account, &*calendar.id, id, seen])?;
+    }
+    Ok(())
+}
+
+/// The server removed what was at an address.
+fn drop_text(t: &Transaction, change: i64, calendar: &CalId, address: &str) -> Result<bool> {
+    let Some(id) = id_at(t, calendar, address)? else { return Ok(false) };
+    t.prepare_cached("UPDATE texts SET etag='' WHERE account=?1 AND calendar=?2 AND address=?3")?.execute([&*calendar.account, &*calendar.id, address])?;
+    drop_events(t, change, calendar, &id, &[])
 }

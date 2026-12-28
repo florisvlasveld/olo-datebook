@@ -431,7 +431,7 @@ impl State {
         let Some(Cal { events, asleep, .. }) = self.of(whose, calendar) else { return };
         for (v, n) in events.values_mut().filter(|(v, _)| text(v, "recurringEventId") == id) {
             let (key, Some(original)) = (text(v, "id").to_owned(), when(v.get("originalStartTime"), None)) else { continue };
-            let new = match (live && has_day(series, &original), asleep.remove(&key)) {
+            let new = match (live && has_day(series, &original, true), asleep.remove(&key)) {
                 (true, None) => continue,
                 (true, Some(Value::Null)) => day_of(series, &v["originalStartTime"]),
                 (true, Some(own)) => own,

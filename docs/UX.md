@@ -223,7 +223,19 @@ also shows in the week while you type.
 - The fields below fill along. A click on one changes it.
 - The strip shows that day, also when the main window is closed.
 - Behind the time it says “You’re free” or “Overlaps Dentist”.
+- With guests the strip has your day at the top and each guest's day under it, with the new
+  event through all of them. Behind each name stands “free”, “busy” or “not shared” for that
+  time. Rest the pointer on it for what they have, when they share that.
 - “With Mona” offers to invite Mona Visser. It never does so by itself.
+
+![New Event with guests](pictures/new-event-guests.png)
+
+A guest's day comes from the same question as in Find a Time. Only guests are asked about, not
+somebody whom the line offers to invite. Where a day isn't known, that part says why and isn't
+white, so that it never looks free: “doesn’t share busy times”, “Google can’t be reached.”, or
+“Asking Google…” when it takes more than half a second. There is room for eight guests.
+With more, those who share nothing have no part in it, and at its foot stands how many more there are.
+Working hours don't count here. Find a Time does look at those.
 
 | Typed | Read as |
 | --- | --- |
@@ -391,18 +403,18 @@ One line at the foot of the window, 30 high, only while it applies.
 | State | Line |
 | --- | --- |
 | Offline, nothing waiting | “Offline. Last synced at 14:05.” |
-| Offline, changes waiting | “Offline. 2 changes go to Google when you’re back.” |
+| Offline, changes waiting | “Offline. 2 changes go out when you’re back.” |
 | One account fails | “Harbour Studio: Google can’t be reached. Trying again in 1 minute.” with Try Now |
 | Sign-in no longer accepted | “Harbour Studio: sign in again.” with Open Integrations |
-| Changed elsewhere meanwhile | “Design review was also changed elsewhere.” with Show |
+| Changed elsewhere meanwhile, also while you typed | “Design review” was changed elsewhere too. With Show |
 | Refused | “Google refused 1 change.” with Show |
 | Read-only | “Read-only. Changes are off.” with Turn Off… |
-| A new Datebook | “Datebook 2026.12.25-6 is available.” with Install, What’s New and Later. Comes before Read-only, which can stand there for good |
-| Beside an Olo built from source, a Datebook for a newer Olo | “Datebook 2026.12.30-1 is available for Olo 2026.12.30.” with What’s New and OK, once for each version |
+| A new Datebook | “Datebook 2026.12.25-6 is available.” with Later, What’s New and Install. Comes before Read-only, which can stand there for good |
+| Beside an Olo built from source, a Datebook for a newer Olo | “Datebook 2026.12.30-1 is available for Olo 2026.12.30.” with OK and What’s New, once for each version |
 | Check for Updates… is asking | “Asking GitHub…” with Stop |
 | The new Datebook comes | “Getting Datebook 2026.12.25-6… 40%” with Stop, then “Installing Datebook 2026.12.25-6…” |
-| It didn’t work | “Datebook 2026.12.25-6 couldn’t be installed: the disk is full. Nothing was changed.” with Try Again and Later |
-| Another app opens calendar files | “Calendar files open in StyledEdit.” with Use Datebook, Not Now and Don’t Ask Again |
+| It didn’t work | “Datebook 2026.12.25-6 couldn’t be installed: the disk is full. Nothing was changed.” with Later and Try Again |
+| Another app opens calendar files | “Calendar files open in StyledEdit.” with Don’t Ask Again, Not Now and Use Datebook |
 
 A refused change stays with its event, with Google's reason and Retry or Discard
 Change. A conflict shows both versions and asks which to keep. The other accounts
@@ -416,12 +428,14 @@ For calendar files, Not Now is until Datebook opens again. Calendar ▸ Calendar
 same choice, and Check When Datebook Opens turns the question off and on. It is about files
 alone: the clock's menu and Deskbar go on opening Olo's own Calendar.
 
-For a new Datebook, Later is until the next day. Calendar ▸ Check for Updates… always answers, in
-an alert, and Check for Updates Automatically turns the daily look off and on. A Datebook that was
+For a new Datebook, Later is until the next day. Calendar ▸ Check for Updates… always answers, in an
+alert, and Check for Updates Automatically turns the daily look off and on. A Datebook that was
 built from source never looks, and has neither. Datebook never installs anything by itself, and
-sends no notification for it. After Install the window comes back as it was, as the new version.
-The words and buttons are those of `SPEC.md` in `olo-app-update`, which this app shares with four
-others.
+sends no notification for it. After Install the window comes back as it was, as the new version. The
+buttons stand as in that alert, with what goes on at the right, and so do those for calendar files.
+Stop then comes in the place of Install, and Olo itself lets the second half of a double click go by
+there. The words and buttons are those of `SPEC.md` in `olo-app-update`, which this app shares with
+four others.
 
 ## 9. Undo
 
@@ -539,3 +553,102 @@ A movement says where something went, or where you are now. It takes a fifth of 
 A click or a key finds everything where it will stand, not where it is drawn. What others
 change, and what comes from another computer, is there at once. View ▸ Animations turns all
 of it off.
+
+## 15. Fastmail and other CalDAV accounts
+
+Designed on 2026-12-28 and built that day, in three parts. How it works is in `DESIGN.md`,
+section 14.
+
+These accounts come from Integrations, like Google's. Their calendars stand in the same sidebar,
+sets, week and search. An event looks and moves the same, whoever keeps it. What an account
+can't do isn't offered for it.
+
+| | Google | Fastmail | Other CalDAV servers |
+| --- | --- | --- | --- |
+| Making, moving and deleting events, repeats, undo | Yes | Yes | Yes |
+| Guests, and Yes, Maybe and No | Yes | Yes | Only when the server mails invitations itself |
+| Save Without Mail | Yes | No | No |
+| A note with an answer | Yes | No | No |
+| Busy times in Find a Time and of colleagues | Yes | When Fastmail tells | When the server tells |
+| Titles and working hours of colleagues | When they share them | No | No |
+| Google Meet | Yes | No | No |
+| Join, for a link in the event | Yes | Yes | Yes |
+| Focus time, out of office, working location | With an organisation's account | No | No |
+| An event's own colour | Yes | No | No |
+| Show as Busy In, in both directions | Yes | Yes | Yes |
+| Open in Google Calendar, Copy Link | Yes | No | No |
+
+### The first page
+
+It is called “Your accounts”. Each row has the name of the provider behind the address, such as
+“ada@example.org Fastmail”. For a CalDAV server that is the server's name. With Google accounts
+alone it isn't there. A line that is too long for its row goes on under it.
+
+| Account | What it says |
+| --- | --- |
+| Ready | “3 calendars, 214 events” and a tick |
+| The password isn't taken | “Fastmail doesn’t accept this password.” with Open Integrations |
+| An app password without calendars | “This app password gives no access to calendars.” with Open Integrations |
+| No calendars there | “cloud.example.org has no calendars for this account.” with Try Now |
+| An address without encryption | “The address of cloud.example.org has no https.” with Open Integrations. Under the list: “Without https others could read your password on its way there, so Datebook doesn’t use such an address. You can change it under Integrations.” |
+| None at all | “Olo has no accounts with calendars yet.” with Open Integrations |
+
+**Reminders** come once. When Olo's Calendar rings for one of these events, Datebook stays quiet. The
+page says how to get Datebook's own, with Join and Snooze. Each kind of account has its own text,
+because each has its own way:
+
+- Fastmail, when Calendar is ticked for it: “Olo’s Calendar reminds you of what is at Fastmail, and
+  Datebook stays quiet then. To have Datebook do it, untick Calendar for Fastmail under
+  Integrations.”
+- Another server: “Olo’s Calendar reminds you of what is at cloud.example.org, and Datebook stays
+  quiet then. To have Datebook do it, hide those calendars in Olo’s Calendar.”
+
+Deskbar's clock then doesn't show them either.
+
+In the sidebar an account without a name of its own is called what its owner signs in with, in the
+letters they type: “ada”, not “ADA”.
+
+### Words that name Google
+
+About 25 texts name Google. Those that mean the account get the name of whoever keeps it: Google,
+Fastmail, or the server's name.
+
+| Before | Now |
+| --- | --- |
+| “Harbour Studio: Google can’t be reached.” | “Ada: Fastmail can’t be reached.” |
+| “Google refused 1 change.” | “Fastmail refused 1 change.” When more than one refused: “2 changes were refused.” |
+| “Offline. 2 changes go to Google when you’re back.” | “Offline. 2 changes go out when you’re back.” |
+| “Getting your events from Google…” | “Getting your events…” |
+| “This was changed elsewhere too. At Google it says now:” with Keep Google’s | “This was changed elsewhere too. At Fastmail it says now:” with Keep Theirs, for Google too |
+
+Texts about something that only Google has, such as Meet or its API, stay as they are.
+
+### The card and New Event
+
+- The foot has Send Changes and Revert for a meeting in such an account. The tip on Send Changes
+  says: “Fastmail mails your guests when this is saved.”
+- Where guests can't be invited, Guests isn't under the plus. A typed address in New Event says:
+  “cloud.example.org doesn’t send invitations.” Another calendar can be chosen there.
+- A meeting at a server that sends nothing can ring and be deleted, and nobody is asked about mail.
+  Anything else says: “cloud.example.org doesn’t tell guests about a change.”
+- In someone else's calendar guests can't be invited either: “Fastmail only sends invitations from
+  your own calendars.” While a server hasn't said what it does, that is said.
+- A guest whose mail couldn't go has “not reached” beside the name, with the reason in the tip.
+- Deleting one's own meeting has Cancel and Delete and Tell.
+- Removing someone else's asks: “Remove “Dinner” from your calendar and tell Lena that you aren’t
+  coming?” with Cancel, Remove Without Mail and Remove and Tell. One day of their series can't go
+  without a word, so there it is only Remove, and the question says that they hear of it.
+- Undo of such a deletion, once it was sent, asks too: ““Drinks” comes back, and Fastmail invites its
+  guests again.” Or it tells the organiser the person's answer again.
+- Yes, Maybe and No have no Add a note.
+- A calendar's right click has Standard Reminder ▸ No Reminder, At the start, 5, 10 or 30 minutes and
+  1 hour before. It begins at 10 minutes and is “For new events”, as its menu says.
+- Rename and Colour of a calendar change it in Datebook “On this computer alone”. The menu of colours
+  says so, and so does the window for the name. Both can be done with a calendar that is only read.
+- New Calendar… is only there with a Google account, because it opens Google's page.
+
+### The name
+
+In full it is “Datebook for Google Calendar” now. With this it becomes **Datebook**, and
+About says: “A calendar for Google, Fastmail and other CalDAV accounts. None of them, nor the makers
+of Olo, made it.” The app ID, the repository and the folder with the copy keep their names.

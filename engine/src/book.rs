@@ -21,11 +21,13 @@ use serde_json::Value;
 
 use crate::{
     account::{self, Account},
+    change,
     days::Happening,
     many,
-    model::{CalId, Calendar, Event, Id, Status, text},
+    model::{Access, CalId, Calendar, Event, Id, Status, text},
     people::Hours,
     queue::{Held, Waiting},
+    server::{MAILS, Mails},
     store::{News, SHORT, Standing, Store, Told, Trouble},
     sync::State,
 };
@@ -34,7 +36,7 @@ use crate::{
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shown {
     pub account: Account,
-    /// The person's own name for it, else its address.
+    /// The person's own name for it, else what they sign in with.
     pub name: String,
     pub state: State,
 }
@@ -220,6 +222,18 @@ pub struct Book {
     since: Option<Date>,
 }
 
+/// Whether people can be invited to an event in a calendar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Invites {
+    Yes,
+    /// Its server sends nothing.
+    Never,
+    /// Only to those in the person's own calendars.
+    NotOwn,
+    /// The server didn't say.
+    Unknown,
+}
+
 impl Book {
     pub fn open(store: &Store) -> Result<Book, Trouble> {
         let mut b = Book::default();
@@ -270,11 +284,16 @@ impl Book {
     }
 
     pub fn take(&mut self, news: News, connected: Vec<Account>) {
+        let logins: Vec<String> = connected.iter().map(|a| account::login(&a.address).to_owned()).collect();
         self.accounts = connected
             .into_iter()
             .map(|account| {
                 let row = news.accounts.iter().find(|r| r.address == account.address);
-                let name = row.map(|r| r.name.as_str()).filter(|n| !n.is_empty()).unwrap_or(&account.address).to_owned();
+                let login = account::login(&account.address);
+                // (One address can be an account at two of them.)
+                let twice = logins.iter().filter(|l| *l == login).count() > 1;
+                let own = row.map(|r| r.name.clone()).filter(|n| !n.is_empty());
+                let name = own.unwrap_or_else(|| if twice { account::title(&account.address) } else { login.to_owned() });
                 Shown { name, state: row.map(|r| State::read(&r.state)).unwrap_or_default(), account }
             })
             .collect();
@@ -379,6 +398,52 @@ impl Book {
         self.events.get(calendar)?.all.get(id)
     }
 
+    /// Whether an event has guests, or another day of its series does. (A
+    /// server keeps a series and all its days in one file.)
+    pub fn meets(&self, e: &Event) -> bool {
+        let series = e.series.as_ref().unwrap_or(&e.id);
+        let of = |x: &Event| x.id == *series || x.series.as_ref() == Some(series);
+        !e.guests.is_empty() || (e.series.is_some() || !e.repeat.is_empty()) && self.events(&e.calendar).is_some_and(|all| all.all.values().any(|x| !x.guests.is_empty() && of(x)))
+    }
+
+    /// Whether people can be invited to an event in a calendar.
+    pub fn invites(&self, c: &CalId) -> Invites {
+        if change::is_google(c) {
+            return Invites::Yes;
+        }
+        match (Mails::read(self.meta.get(&format!("{MAILS}{}", c.account)).map(String::as_str)), self.calendar(c)) {
+            (Mails::Never, _) => Invites::Never,
+            (Mails::Itself, Some(c)) if c.access == Access::Own => Invites::Yes,
+            (Mails::Itself, Some(_)) => Invites::NotOwn,
+            _ => Invites::Unknown,
+        }
+    }
+
+    /// How many others hear of a change to an event, or can: its guests. At
+    /// a server that mails by itself also rooms, a host, and who comes on
+    /// another day of the series, because it looks at them all together.
+    pub fn told(&self, e: &Event) -> usize {
+        if change::is_google(&e.calendar) {
+            return e.others().count();
+        }
+        if self.invites(&e.calendar) == Invites::Never {
+            return 0;
+        }
+        let series = e.series.as_ref().unwrap_or(&e.id);
+        let days = self.events(&e.calendar).filter(|_| e.repeats()).into_iter().flat_map(|all| all.all.values()).filter(|x| x.id == *series || x.series.as_ref() == Some(series));
+        let who = |e: &Event| e.guests.iter().chain(&e.organiser).filter(|g| !g.me).map(|g| g.address.to_lowercase()).collect::<Vec<_>>();
+        days.flat_map(|x| who(x)).chain(who(e)).collect::<HashSet<_>>().len()
+    }
+
+    /// The accounts that can be asked when others are busy. At a server that
+    /// mails guests by itself that goes the same way as the mail. (Not where
+    /// the password was refused: each try could be the one that locks it.)
+    pub fn askable(&self) -> Vec<String> {
+        let mails = |key: &str| Mails::read(self.meta.get(&format!("{MAILS}{key}")).map(String::as_str));
+        let can = |a: &&Shown| a.account.allowed && (account::keeper(&a.account.address) == account::Keeper::Google || a.state.mark.is_empty() && mails(&a.account.address) == Mails::Itself);
+        self.accounts.iter().filter(can).map(|a| a.account.address.clone()).collect()
+    }
+
     /// Whether an account's calendars have all been read once.
     pub fn read(&self, address: &str) -> bool {
         let of = self.of(address);
@@ -411,6 +476,8 @@ impl Book {
 /// Google gives no more days of a series than this, also when it has no
 /// end: a daily one stops after two years.
 const MOST_DAYS: usize = 730;
+/// A series that says how often it is has its end worked out up to this.
+const MOST_COUNTED: u32 = 20_000;
 
 /// A rule as Google works it out, where that isn't as the standard says.
 pub(crate) fn as_google(mut r: Rule, start: &When) -> Rule {
@@ -456,16 +523,17 @@ pub(crate) fn is_past(r: &Rule, day: &When) -> bool {
     }
 }
 
-/// Google's lines of a series, read by Olo's calendar engine. A rule that
+/// The lines of a series, read by Olo's calendar engine. A rule that
 /// can't be worked out shows the event once, on its first day.
 fn series(of: Arc<Event>, days: Vec<Arc<Event>>) -> Series {
     let mut rule = event::Event::new(&of.uid, &of.title, of.start.clone(), of.end.clone());
     rule.repeats = true;
+    let google = account::keeper(&of.calendar.account) == account::Keeper::Google;
     for l in of.repeat.iter().filter_map(|l| Line::parse(l)) {
         let times = |l: &Line| -> Vec<When> { l.value.split(',').filter_map(|v| When::read(&Line { value: v.trim().to_owned(), ..l.clone() })).collect() };
         match l.name.to_ascii_uppercase().as_str() {
             "RRULE" => {
-                rule.rule = Rule::parse(&l.value).map(|r| as_google(r, &of.start));
+                rule.rule = Rule::parse(&l.value).map(|r| if google { as_google(r, &of.start) } else { r });
                 if rule.rule.is_none() {
                     tracing::info!("a rule that isn't worked out: {}", l.value);
                 }
@@ -510,7 +578,9 @@ fn span(of: &Event, rule: &event::Event, days: &[Arc<Event>]) -> (i64, Option<i6
             (Some(Until::Date(d)), _) => Some(utc(d.to_datetime(Time::midnight())) + day),
             (Some(Until::Local(t)), _) => Some(utc(t)),
             (Some(Until::Instant(s)), _) => Some(s),
-            // (No more than MOST_DAYS of them.)
+            // (Google has no more than MOST_DAYS of them. Elsewhere there can be
+            // more than anyone wants to count.)
+            (None, Some(n)) if n > MOST_COUNTED => None,
             (None, Some(_)) => Some(r.starts(of.start.local(), |_| false).last().map_or(start, |t| utc(t).max(start) + day)),
             (None, None) => None,
         },

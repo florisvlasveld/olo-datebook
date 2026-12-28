@@ -149,6 +149,9 @@ New Set…
 Remove This Set
 Удалить этот набор
 
+free
+свободно
+
 busy
 занято
 
@@ -176,19 +179,19 @@ Open Integrations
 sign in again and allow Calendar.
 войдите снова и разрешите доступ к Календарю.
 
-Google can’t be reached. Trying again in {n} minutes.
-one: Google недоступен. Повтор через {n} минуту.
-few: Google недоступен. Повтор через {n} минуты.
-many: Google недоступен. Повтор через {n} минут.
+{} can’t be reached. Trying again in {n} minutes.
+one: Нет связи с {}. Повтор через {n} минуту.
+few: Нет связи с {}. Повтор через {n} минуты.
+many: Нет связи с {}. Повтор через {n} минут.
 
 Try Now
 Повторить сейчас
 
-Google can’t be reached.
-Google недоступен.
+{} can’t be reached.
+Нет связи с {}.
 
-Google asked Datebook to wait.
-Google просит Datebook подождать.
+{} asked Datebook to wait.
+{} просит Datebook подождать.
 
 sign in again.
 войдите снова.
@@ -199,16 +202,16 @@ Turn On…
 the Google Calendar API is off.
 Google Calendar API выключен.
 
-Google refused: {}
-Google отклонил: {}
+{} refused: {}
+Отказ от {}: {}
 
 Offline.
 Нет сети.
 
-{n} changes go to Google when you’re back.
-one: {n} изменение уйдёт в Google, когда связь появится.
-few: {n} изменения уйдут в Google, когда связь появится.
-many: {n} изменений уйдут в Google, когда связь появится.
+{n} changes go out when you’re back.
+one: {n} изменение будет отправлено, когда связь появится.
+few: {n} изменения будут отправлены, когда связь появится.
+many: {n} изменений будут отправлены, когда связь появится.
 
 Last synced at {}.
 Последняя синхронизация: {}.
@@ -222,10 +225,10 @@ Last synced at {}.
 “{}” has guests now. May they hear of your change?
 «{}»: теперь есть гости. Сообщить им о вашем изменении?
 
-Google refused {n} changes.
-one: Google отклонил {n} изменение.
-few: Google отклонил {n} изменения.
-many: Google отклонил {n} изменений.
+{n} changes were refused.
+one: Отклонено {n} изменение.
+few: Отклонено {n} изменения.
+many: Отклонено {n} изменений.
 
 Discard…
 Отбросить…
@@ -238,8 +241,8 @@ many: {n} изменений ждут учётную запись, которо�
 Reminders aren’t running.
 Напоминания не работают.
 
-Getting your events from Google…
-Загрузка ваших событий из Google…
+Getting your events…
+Загрузка ваших событий…
 
 Read-only. Changes are off.
 Только чтение. Изменения отключены.
@@ -259,8 +262,8 @@ Open {}
 A newer Datebook made this copy
 Эту копию создала более новая версия Datebook
 
-Install the newest release to open it again. Your calendars are safe at Google.
-Установите последнюю версию, чтобы снова открыть её. Ваши календари в сохранности в Google.
+Install the newest release to open it again. Your calendars are safe in your accounts.
+Установите последнюю версию, чтобы снова открыть её. Ваши календари в сохранности в ваших учётных записях.
 
 Datebook needs some room for its copy of your calendars.
 Для копии ваших календарей Datebook нужно немного места.
@@ -391,8 +394,8 @@ These keys work while you aren’t typing.
 Single Keys
 Одиночные клавиши
 
-A calendar on top of Google Calendar. Neither Google nor the makers of Olo made it.
-Календарь поверх Google Календаря. Его создали не Google и не авторы Olo.
+A calendar for Google, Fastmail and other CalDAV accounts. None of them, nor the makers of Olo, made it.
+Календарь для Google, Fastmail и других учётных записей CalDAV. Его создали не эти сервисы и не авторы Olo.
 
 Its calendars aren’t here yet
 Календари ещё не загружены
@@ -533,11 +536,11 @@ Save Without Mail
 Discard Change
 Отбросить изменение
 
-Google refused your change: {}
-Google отклонил ваше изменение: {}
+{} refused your change: {}
+Ваше изменение отклонено на стороне {}: {}
 
-This was changed elsewhere too. At Google it says now:
-Это событие изменили и в другом месте. Сейчас в Google указано:
+This was changed elsewhere too. At {} it says now:
+Это событие изменили и в другом месте. Сейчас в {} указано:
 
 no place
 без места
@@ -548,8 +551,8 @@ other notes
 no repeat
 без повтора
 
-Keep Google’s
-Оставить из Google
+Keep Theirs
+Оставить другую версию
 
 Keep Mine
 Оставить моё
@@ -709,6 +712,21 @@ People get this when their invitation is declined.
 As the Calendar Has Them
 Как в календаре
 
+This event has guests, or one of its days does, so it can’t go to another account.
+У этого события или у одного из его дней есть гости, поэтому его нельзя перенести в другую учётную запись.
+
+Standard Reminder
+Стандартное напоминание
+
+For new events
+Для новых событий
+
+On this computer alone
+Только на этом компьютере
+
+Datebook shows this name on this computer alone.
+Datebook показывает это имя только на этом компьютере.
+
 No Reminder
 Без напоминания
 
@@ -823,9 +841,6 @@ Everyone else is free
 
 Everyone is free
 Все свободны
-
-Asking Google…
-Запрос к Google…
 
 No time in these two weeks.
 В эти две недели подходящего времени нет.
@@ -990,25 +1005,25 @@ Delete and Tell
 “{}” repeats. Which of them do you answer?
 «{}» повторяется. На какие события вы отвечаете?
 
-Turn changes on? What you change here then changes at Google too.
-Включить изменения? Тогда всё, что вы меняете здесь, изменится и в Google.
+Turn changes on? What you change here then changes in your accounts too.
+Включить изменения? Тогда всё, что вы меняете здесь, изменится и в ваших учётных записях.
 
-Google says: {}
-Ответ Google: {}
+{} says: {}
+Ответ {}: {}
 
 It was changed elsewhere too.
 Это изменили и в другом месте.
 
-“{}” isn’t changed at Google
-«{}»: в Google не изменено
+“{}” isn’t changed at {}
+«{}»: в {} не изменено
 
 Discard {n} changes?
 one: Отбросить {n} изменение?
 few: Отбросить {n} изменения?
 many: Отбросить {n} изменений?
 
-They were made for an account that left Olo, and never reached Google. Sign in to that account again under Integrations to send them.
-Они сделаны для учётной записи, которой больше нет в Olo, и не дошли до Google. Чтобы отправить их, снова войдите в неё в разделе «Интеграции».
+They were made for an account that left Olo, and were never sent. Sign in to that account again under Integrations to send them.
+Они сделаны для учётной записи, которой больше нет в Olo, и не были отправлены. Чтобы отправить их, снова войдите в неё в разделе «Интеграции».
 
 “{}” isn’t made yet.
 «{}»: событие ещё не создано.
@@ -1218,14 +1233,14 @@ many: {n} календарей
 The Google Calendar API is off for this account.
 Для этой учётной записи Google Calendar API выключен.
 
-Your Google calendars, side by side
-Все ваши календари Google рядом
+Your calendars, side by side
+Все ваши календари рядом
 
-Datebook uses the Google accounts you sign in to under Integrations. Sign in there and allow Calendar.
-Datebook использует учётные записи Google, в которые вы вошли в разделе «Интеграции». Войдите там и разрешите доступ к Календарю.
+Olo has no accounts with calendars yet. Add one under Integrations: Google, Fastmail or another CalDAV server.
+В Olo пока нет учётных записей с календарями. Добавьте в разделе «Интеграции» Google, Fastmail или другой сервер CalDAV.
 
-Your Google accounts
-Ваши учётные записи Google
+Your accounts
+Ваши учётные записи
 
 Datebook uses the accounts you signed in to under Integrations. You don’t need to sign in again.
 Datebook использует учётные записи, в которые вы вошли в разделе «Интеграции». Входить ещё раз не нужно.
@@ -1233,8 +1248,8 @@ Datebook использует учётные записи, в которые в�
 Turn On… opens Google’s page for that account in your browser. Click Enable there. If Google asks for a project, choose “Olo Desktop”. Datebook checks again when you come back.
 «Включить…» открывает в браузере страницу Google для этой учётной записи. Нажмите там «Включить». Если Google спросит о проекте, выберите «Olo Desktop». Когда вы вернётесь, Datebook проверит снова.
 
-Olo’s Calendar reminds you of these accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
-Календарь Olo тоже напоминает о событиях этих учётных записей, поэтому каждое напоминание приходило бы дважды. Снимите для них флажок «Календарь» в разделе «Интеграции», и напоминать будет только Datebook.
+Olo’s Calendar reminds you of what is in your Google accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
+Календарь Olo тоже напоминает о событиях ваших учётных записей Google, поэтому каждое напоминание приходило бы дважды. Снимите для них флажок «Календарь» в разделе «Интеграции», и напоминать будет только Datebook.
 
 Changes are off. Datebook shows your calendars and changes nothing in them. You can turn this off in the Calendar menu.
 Изменения отключены. Datebook показывает ваши календари и ничего в них не меняет. Отключить «Только чтение» можно в меню «Календарь».
@@ -1369,8 +1384,8 @@ There are no events in “{}”.
 “{}” says that its event is cancelled. Nothing was changed in your calendars.
 Согласно «{}», событие отменено. В ваших календарях ничего не изменилось.
 
-There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
-Событий в «{1}»: {0}. Это слишком много, чтобы добавлять их по одному. В веб-версии Google Календаря их можно импортировать в отдельный календарь.
+There are {} events in “{}”, too many to add one by one.
+Событий в «{1}»: {0}. Это слишком много, чтобы добавлять их по одному.
 
 Calendar Files
 Файлы календаря
@@ -1461,3 +1476,84 @@ the disk is full
 
 it couldn’t write to {}
 не удалось записать в {}
+
+On the web, Google Calendar can import them into a calendar of their own.
+В веб-версии Google Календаря их можно импортировать в отдельный календарь.
+
+{} refused 1 change.
+{}: отклонено 1 изменение.
+
+None of your accounts can be reached.
+Нет связи ни с одной из ваших учётных записей.
+
+{} doesn’t accept this password.
+{} не принимает этот пароль.
+
+This app password gives no access to calendars.
+Этот пароль приложения не даёт доступа к календарям.
+
+{} gives no access to calendars with this password.
+{} не даёт доступа к календарям с этим паролем.
+
+{} has no calendars for this account.
+В {} нет календарей для этой учётной записи.
+
+The address of {} has no https.
+В адресе {} нет https.
+
+Without https others could read your password on its way there, so Datebook doesn’t use such an address. You can change it under Integrations.
+Без https ваш пароль могли бы прочитать по пути, поэтому Datebook не использует такой адрес. Его можно изменить в разделе «Интеграции».
+
+Olo’s Calendar reminds you of what is at Fastmail, and Datebook stays quiet then. To have Datebook do it, untick Calendar for Fastmail under Integrations.
+О событиях в Fastmail напоминает Календарь Olo, и тогда Datebook молчит. Чтобы напоминал Datebook, снимите для Fastmail флажок «Календарь» в разделе «Интеграции».
+
+Olo’s Calendar reminds you of what is at {}, and Datebook stays quiet then. To have Datebook do it, hide those calendars in Olo’s Calendar.
+О событиях в {} напоминает Календарь Olo, и тогда Datebook молчит. Чтобы напоминал Datebook, скройте эти календари в Календаре Olo.
+
+{} doesn’t send invitations.
+{} не отправляет приглашения.
+
+{} only sends invitations from your own calendars.
+{} отправляет приглашения только из ваших собственных календарей.
+
+Datebook doesn’t know yet whether {} sends invitations.
+Datebook пока не знает, отправляет ли {} приглашения.
+
+{} doesn’t tell guests about a change.
+{} не сообщает гостям об изменениях.
+
+{} only tells guests about a change in your own calendars.
+{} сообщает гостям только об изменениях в ваших собственных календарях.
+
+{} mails your guests when this is saved.
+При сохранении {} отправит гостям письма.
+
+Remove “{}” from your calendar and tell {} that you aren’t coming?
+Удалить «{}» из вашего календаря и сообщить {}, что вы не придёте?
+
+Remove Without Mail
+Удалить без письма
+
+Remove and Tell
+Удалить и сообщить
+
+“{}” comes back, and {} invites its guests again.
+«{}» вернётся, и {} снова пригласит гостей.
+
+“{}” comes back, and {} tells the organiser your answer again.
+«{}» вернётся, и {} снова сообщит организатору ваш ответ.
+
+not reached
+не доставлено
+
+The server says that this address isn’t right.
+Сервер сообщает, что этот адрес неверен.
+
+The server doesn’t let you invite this address.
+Сервер не разрешает приглашать этот адрес.
+
+The server couldn’t deliver mail to this address.
+Сервер не смог доставить письмо по этому адресу.
+
+Asking {}…
+Запрос к {}…

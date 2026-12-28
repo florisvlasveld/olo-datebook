@@ -1,61 +1,46 @@
 //! Sends the waiting changes of one account, in their order. A change
-//! leaves the queue only when Google has it, and an answer that got lost
+//! leaves the queue only when its server has it, and an answer that got lost
 //! never makes anything twice.
 
 use serde_json::{Value, json};
 
 use crate::{
-    Store,
-    change::{self, Change, Do, Mail, Parts, clashes, has_guests, is_done, is_private, lay},
-    model::text,
-    net::{Api, Fault, Mode, To, Write, escape},
+    change::{self, Change, Do, Mail, Parts, clashes, has_guests, is_done, is_google, is_private, lay},
+    model::{CalId, text},
+    net::{Fault, Mode, To, Write},
     queue::{Held, Waiting},
-    store::Trouble,
+    server::{Ask, MAILS, Mails, Part, Seen, Server},
+    sync::Failure,
 };
 
 /// How often an event is read anew when it changes under our hands.
 const AGAIN: usize = 5;
 
-pub(crate) enum Failure {
-    Net(Fault),
-    Store(Trouble),
-}
-
-impl From<Trouble> for Failure {
-    fn from(t: Trouble) -> Failure {
-        Failure::Store(t)
-    }
-}
-
-impl From<Fault> for Failure {
-    fn from(f: Fault) -> Failure {
-        Failure::Net(f)
-    }
-}
-
 /// How sending a change ended, when the connection and the account were
 /// fine.
 enum End {
-    /// Google has it, and this is its answer.
-    Done(Value),
+    /// The server has it, and this is its answer.
+    Done(Part),
     Held(Held, String),
 }
 
 pub(crate) struct Sender<'a> {
-    pub store: &'a Store,
-    pub api: &'a Api,
-    pub now: i64,
+    pub server: &'a dyn Server,
+    /// (A change that is under way isn't stopped.)
+    pub ask: Ask<'a>,
+    /// Asked before each change.
     pub stop: &'a dyn Fn() -> bool,
 }
 
 /// Everything whose turn it is. How many changes went.
 pub(crate) fn all(s: &Sender) -> Result<usize, Failure> {
+    let (store, now) = (s.ask.store, s.ask.now);
     let mut sent = 0;
     loop {
-        if Mode::of(s.store)? == Mode::ReadOnly {
+        if Mode::of(store)? == Mode::ReadOnly {
             return Ok(sent);
         }
-        let turn = s.store.turn(&s.api.address, s.now)?;
+        let turn = store.turn(s.server.account(), now)?;
         if turn.is_empty() {
             return Ok(sent);
         }
@@ -63,24 +48,24 @@ pub(crate) fn all(s: &Sender) -> Result<usize, Failure> {
             return Err(Fault::Stopped.into());
         }
         let ns: Vec<i64> = turn.iter().map(|w| w.n).collect();
-        if !s.store.sending(&ns)? {
+        if !store.sending(&ns)? {
             continue;
         }
         match s.send(&turn) {
             Ok(End::Done(answer)) => {
-                s.store.sent(&turn, Some(&answer).filter(|v| v.is_object()))?;
+                store.sent(&turn, &answer)?;
                 sent += ns.len();
             }
-            Ok(End::Held(held, why)) => s.store.hold(&ns, held, &why)?,
+            Ok(End::Held(held, why)) => store.hold(&ns, held, &why)?,
             // (Someone else keeps changing it: a little later again.)
-            Err(Failure::Net(Fault::Changed)) => s.store.put_off(&ns, s.now + 30)?,
-            Err(Failure::Net(Fault::Unknown | Fault::Expired)) => s.store.hold(&ns, Held::Refused, "Google doesn’t have this event any more.")?,
+            Err(Failure::Net(Fault::Changed)) => store.put_off(&ns, now + 30)?,
+            Err(Failure::Net(Fault::Unknown | Fault::Expired)) => store.hold(&ns, Held::Refused, &format!("{} doesn’t have this event any more.", s.server.name()))?,
             Err(Failure::Net(f @ (Fault::Refused(..) | Fault::Exists | Fault::Guarded(_)))) => {
                 let why = match f {
                     Fault::Refused(_, words) if !words.is_empty() => words,
-                    other => other.to_string(),
+                    other => other.by(s.server.name()),
                 };
-                s.store.hold(&ns, Held::Refused, &why)?;
+                store.hold(&ns, Held::Refused, &why)?;
             }
             // The network, the sign-in or Google itself: all of it stays,
             // and nothing after it is tried.
@@ -89,23 +74,31 @@ pub(crate) fn all(s: &Sender) -> Result<usize, Failure> {
     }
 }
 
-fn place(calendar: &str, event: &str) -> String {
-    format!("calendars/{}/events/{}", escape(calendar), escape(event))
-}
-
 impl Sender<'_> {
-    fn write(&self, w: &Write) -> Result<Value, Failure> {
+    fn write(&self, w: &Write) -> Result<Part, Failure> {
         // (Asked each time: the person can turn changes off meanwhile.)
-        Ok(self.api.write(&Mode::of(self.store)?, w)?)
+        self.server.write(&self.ask, &Mode::of(self.ask.store)?, w)
     }
 
-    /// An event as Google has it now. None: it doesn't know it.
-    fn look(&self, calendar: &str, event: &str) -> Result<Option<Value>, Failure> {
-        match self.api.get(&place(calendar, event)) {
-            Ok(v) => Ok(Some(v)),
-            Err(Fault::Unknown | Fault::Expired) => Ok(None),
-            Err(e) => Err(e.into()),
+    /// An event as the server has it now. None: it doesn't know it.
+    fn look(&self, calendar: &CalId, event: &str) -> Result<Option<Seen>, Failure> {
+        self.server.seen(&self.ask, calendar, event, None)
+    }
+
+    /// Whether anyone would hear of a change to an event, so that the person
+    /// has to have said that they may. A server that mails by itself looks at
+    /// a series and all its days together.
+    fn tells(&self, seen: &Seen) -> Result<bool, Failure> {
+        match &seen.text {
+            None => Ok(has_guests(&seen.event)),
+            Some(t) => Ok(self.mails()? && (change::has_others(&seen.event) || t.events.iter().flatten().any(change::has_others))),
         }
+    }
+
+    /// Whether the server mails guests by itself, as far as is known. (One
+    /// that doesn't has nobody hear of anything.)
+    fn mails(&self) -> Result<bool, Failure> {
+        Ok(Mails::read(self.ask.store.meta(&format!("{MAILS}{}", self.server.account()))?.as_deref()) != Mails::Never)
     }
 
     fn send(&self, turn: &[Waiting]) -> Result<End, Failure> {
@@ -118,19 +111,19 @@ impl Sender<'_> {
             Do::Move { to, .. } => {
                 // (Its answer may have been lost.)
                 if first.tries > 0
-                    && let Some(v) = self.look(to, &c.event)?.filter(|v| text(v, "status") != "cancelled")
+                    && let Some(v) = self.look(&CalId::new(&c.calendar.account, to), &c.event)?.filter(|v| text(&v.event, "status") != "cancelled")
                 {
-                    return Ok(End::Done(v));
+                    return Ok(End::Done(v.part()));
                 }
-                let Some(now) = self.look(&c.calendar.id, &c.event)? else { return Err(Fault::Unknown.into()) };
-                if has_guests(&now) && c.mail.is_none() {
+                let Some(now) = self.look(&c.calendar, &c.event)? else { return Err(Fault::Unknown.into()) };
+                if has_guests(&now.event) && c.mail.is_none() {
                     return Ok(End::Held(Held::Asks, String::new()));
                 }
-                let w = Write { to: To::Move { calendar: &c.calendar.id, event: &c.event, to }, mail: c.mail.unwrap_or(Mail::Nobody), etag: None, body: None };
+                let w = Write { to: To::Move { calendar: &c.calendar.id, event: &c.event, to }, mail: c.mail.unwrap_or(Mail::Nobody), etag: None, body: None, on: None };
                 Ok(End::Done(self.write(&w)?))
             }
             Do::List { to, .. } => {
-                let w = Write { to: To::List { calendar: &c.calendar.id }, mail: Mail::Nobody, etag: None, body: Some(Value::Object(to.clone())) };
+                let w = Write { to: To::List { calendar: &c.calendar.id }, mail: Mail::Nobody, etag: None, body: Some(Value::Object(to.clone())), on: None };
                 Ok(End::Done(self.write(&w)?))
             }
         }
@@ -146,38 +139,24 @@ impl Sender<'_> {
                 }
             }
         }
-        if has_guests(&event) && c.mail.is_none() {
+        let tells = if is_google(&c.calendar) { has_guests(&event) } else { change::has_others(&event) && self.mails()? };
+        if tells && c.mail.is_none() {
             return Ok(End::Held(Held::Asks, String::new()));
         }
         // Sent before, and the answer never came: it may be there.
         if first.tries > 0
-            && let Some(v) = self.look(&c.calendar.id, &c.event)?
+            && let Some(v) = self.look(&c.calendar, &c.event)?
         {
-            return Ok(End::Done(v));
+            return Ok(End::Done(v.part()));
         }
-        let w = Write { to: To::Make { calendar: &c.calendar.id }, mail: c.mail.unwrap_or(Mail::Nobody), etag: None, body: Some(event) };
+        let w = Write { to: To::Make { calendar: &c.calendar.id }, mail: c.mail.unwrap_or(Mail::Nobody), etag: None, body: Some(event), on: None };
         match self.write(&w) {
-            Err(Failure::Net(Fault::Exists)) => match self.look(&c.calendar.id, &c.event)? {
-                Some(v) => Ok(End::Done(v)),
+            Err(Failure::Net(Fault::Exists)) => match self.look(&c.calendar, &c.event)? {
+                Some(v) => Ok(End::Done(v.part())),
                 None => Err(Fault::Exists.into()),
             },
             other => Ok(End::Done(other?)),
         }
-    }
-
-    /// The day of a series that this change is about, by the name Google
-    /// has for it.
-    fn day(&self, c: &Change) -> Result<Option<Value>, Failure> {
-        if let Some(v) = self.look(&c.calendar.id, &c.event)? {
-            return Ok(Some(v));
-        }
-        let Do::Edit { day: Some(day), .. } = &c.what else { return Ok(None) };
-        let at = ["dateTime", "date"].iter().map(|k| text(&day.original, k)).find(|s| !s.is_empty()).unwrap_or("");
-        let found = match self.api.get(&format!("{}/instances?originalStart={}&showDeleted=true&maxResults=1", place(&c.calendar.id, &day.series), escape(at))) {
-            Err(Fault::Unknown | Fault::Expired) => return Ok(None),
-            other => other?,
-        };
-        Ok(found.pointer("/items/0").cloned())
     }
 
     fn edit(&self, c: &Change, turn: &[Waiting]) -> Result<End, Failure> {
@@ -198,24 +177,31 @@ impl Sender<'_> {
                 }
             }
         }
+        let day = if let Do::Edit { day, .. } = &c.what { day.as_ref() } else { None };
         for _ in 0..AGAIN {
-            let Some(now) = self.day(c)? else { return self.revive(c, &to) };
-            self.store.saw(&c.calendar, &now)?;
+            let Some(seen) = self.server.seen(&self.ask, &c.calendar, &c.event, day)? else {
+                if let Some(end) = self.revive(c, &to)? {
+                    return Ok(end);
+                }
+                continue;
+            };
+            self.ask.store.saw(&c.calendar, &seen)?;
+            let now = seen.event.clone();
             if text(&now, "status") == "cancelled" && !to.contains_key("status") {
                 return Ok(End::Held(Held::Refused, "This event was deleted meanwhile.".into()));
             }
             // Someone else's event comes back by an answer, and only by Yes
             // or Maybe. Any other is given after that.
-            if text(&now, "status") == "cancelled" && to.get("status") == Some(&json!("confirmed")) && change::is_theirs(&now) {
+            if text(&now, "status") == "cancelled" && to.get("status") == Some(&json!("confirmed")) && change::is_theirs(&now) && seen.text.is_none() {
                 let Some(mail) = c.mail else { return Ok(End::Held(Held::Asks, String::new())) };
                 let own = to.get("reply").filter(|r| matches!(text(r, "responseStatus"), "accepted" | "tentative"));
                 let (reply, mail) = own.map_or_else(|| (json!({ "responseStatus": "tentative" }), Mail::Nobody), |r| (r.clone(), mail));
                 let mut new = now.clone();
                 lay(&mut new, "reply", &reply);
                 new["attendeesOmitted"] = json!(true);
-                let w = Write { to: To::Patch { calendar: &c.calendar.id, event: text(&now, "id") }, mail, etag: None, body: Some(change::body(&new, &Parts::from_iter([("reply".to_owned(), reply)]))) };
+                let w = Write { to: To::Patch { calendar: &c.calendar.id, event: text(&now, "id") }, mail, etag: None, body: Some(change::body(&new, &Parts::from_iter([("reply".to_owned(), reply)]))), on: seen.text.as_ref() };
                 let v = self.write(&w)?;
-                if text(&v, "status") == "cancelled" {
+                if v.events.first().is_some_and(|v| text(v, "status") == "cancelled") {
                     return Err(Fault::Unknown.into());
                 }
                 continue;
@@ -229,7 +215,7 @@ impl Sender<'_> {
             }
             let left: Parts = to.iter().filter(|(name, v)| !is_done(&now, name, v)).map(|(k, v)| (k.clone(), v.clone())).collect();
             if left.is_empty() {
-                return Ok(End::Done(now));
+                return Ok(End::Done(seen.part()));
             }
             let mut new = now.clone();
             for (name, v) in &left {
@@ -239,7 +225,7 @@ impl Sender<'_> {
             let mail = match c.mail {
                 _ if private => Mail::Nobody,
                 Some(m) => m,
-                None if has_guests(&now) || has_guests(&new) => return Ok(End::Held(Held::Asks, String::new())),
+                None if self.tells(&seen)? || (if seen.text.is_some() { change::has_others(&new) && self.mails()? } else { has_guests(&new) }) => return Ok(End::Held(Held::Asks, String::new())),
                 None => Mail::Nobody,
             };
             let w = Write {
@@ -247,43 +233,71 @@ impl Sender<'_> {
                 mail,
                 etag: Some(text(&now, "etag").to_owned()).filter(|e| !e.is_empty()),
                 body: Some(change::body(&new, &left)),
+                on: seen.text.as_ref(),
             };
             match self.write(&w) {
                 Err(Failure::Net(Fault::Changed)) => {}
-                Err(Failure::Net(Fault::Refused(..) | Fault::Expired)) if to.contains_key("status") && text(&now, "status") == "cancelled" => return self.revive(c, &to),
+                Err(Failure::Net(Fault::Refused(..) | Fault::Expired)) if to.contains_key("status") && text(&now, "status") == "cancelled" && seen.text.is_none() => {
+                    if let Some(end) = self.revive(c, &to)? {
+                        return Ok(end);
+                    }
+                }
                 other => return Ok(End::Done(other?)),
             }
         }
         Err(Fault::Changed.into())
     }
 
-    /// Undoing a deletion of an event that Google has forgotten: it is made
-    /// anew from our own copy. Not one with guests, who would be invited to
-    /// something that looks new to them.
-    fn revive(&self, c: &Change, to: &Parts) -> Result<End, Failure> {
+    /// Undoing a deletion of an event that the server doesn't have any more:
+    /// its text is put back, or it is made anew from our own copy. Not one
+    /// with guests, who would be invited to something that looks new to them.
+    /// None: it is there again, and what else changes can go on.
+    fn revive(&self, c: &Change, to: &Parts) -> Result<Option<End>, Failure> {
         let back = to.get("status") == Some(&json!("confirmed"));
-        let Some(old) = self.store.said(&c.calendar, &c.event)?.filter(|v| back && c.series().is_none() && v.get("start").is_some() && !has_guests(v)) else { return Err(Fault::Unknown.into()) };
+        if let Some(old) = self.ask.store.text(&c.calendar, &c.event)?.filter(|_| back && c.series().is_none()) {
+            let tells = old.events.iter().flatten().any(change::has_others) && self.mails()?;
+            // (It went without a word, and can't come back like that.)
+            if tells && c.mail != Some(Mail::All) {
+                return Ok(Some(End::Held(Held::Asks, String::new())));
+            }
+            let w = Write { to: To::Back { calendar: &c.calendar.id, event: &c.event }, mail: if tells { Mail::All } else { Mail::Nobody }, etag: None, body: None, on: Some(&old) };
+            return match self.write(&w) {
+                Ok(_) | Err(Failure::Net(Fault::Exists)) => Ok(None),
+                Err(e) => Err(e),
+            };
+        }
+        let Some(old) = self.ask.store.said(&c.calendar, &c.event)?.filter(|v| back && c.series().is_none() && v.get("start").is_some() && !has_guests(v)) else { return Err(Fault::Unknown.into()) };
         let mut new = change::anew(&old);
         // (The ID follows from the old one, so that a lost answer doesn't
         // make a second.)
         new["id"] = json!(format!("{}again", c.event.split('_').next().unwrap_or(&c.event)));
-        let w = Write { to: To::Make { calendar: &c.calendar.id }, mail: Mail::Nobody, etag: None, body: Some(new.clone()) };
-        match self.write(&w) {
-            Err(Failure::Net(Fault::Exists)) => Ok(End::Done(self.look(&c.calendar.id, text(&new, "id"))?.unwrap_or(new))),
-            other => Ok(End::Done(other?)),
-        }
+        // (What was changed about it since goes along.)
+        to.iter().filter(|(k, _)| *k != "status").for_each(|(k, v)| lay(&mut new, k, v));
+        let w = Write { to: To::Make { calendar: &c.calendar.id }, mail: Mail::Nobody, etag: None, body: Some(new.clone()), on: None };
+        Ok(Some(End::Done(match self.write(&w) {
+            Err(Failure::Net(Fault::Exists)) => self.look(&c.calendar, text(&new, "id"))?.map_or_else(|| Part { events: vec![new], ..Part::default() }, Seen::part),
+            other => other?,
+        })))
     }
 
     fn delete(&self, c: &Change) -> Result<End, Failure> {
-        let Some(now) = self.look(&c.calendar.id, &c.event)?.filter(|v| text(v, "status") != "cancelled") else { return Ok(End::Done(Value::Null)) };
-        if has_guests(&now) && c.mail.is_none() {
-            return Ok(End::Held(Held::Asks, String::new()));
+        for _ in 0..AGAIN {
+            let Some(now) = self.look(&c.calendar, &c.event)?.filter(|v| text(&v.event, "status") != "cancelled") else { return Ok(End::Done(Part::default())) };
+            if self.tells(&now)? && c.mail.is_none() {
+                return Ok(End::Held(Held::Asks, String::new()));
+            }
+            if now.text.is_some() {
+                // (Undo puts back what was there last.)
+                self.ask.store.saw(&c.calendar, &now)?;
+            }
+            let w = Write { to: To::Delete { calendar: &c.calendar.id, event: &c.event }, mail: c.mail.unwrap_or(Mail::Nobody), etag: None, body: None, on: now.text.as_ref() };
+            match self.write(&w) {
+                // (Someone was first.)
+                Err(Failure::Net(Fault::Expired | Fault::Unknown)) => return Ok(End::Done(Part::default())),
+                Err(Failure::Net(Fault::Changed)) => {}
+                other => return other.map(End::Done),
+            }
         }
-        let w = Write { to: To::Delete { calendar: &c.calendar.id, event: &c.event }, mail: c.mail.unwrap_or(Mail::Nobody), etag: None, body: None };
-        match self.write(&w) {
-            // (Someone was first.)
-            Err(Failure::Net(Fault::Expired | Fault::Unknown)) => Ok(End::Done(Value::Null)),
-            other => other.map(|_| End::Done(Value::Null)),
-        }
+        Err(Fault::Changed.into())
     }
 }

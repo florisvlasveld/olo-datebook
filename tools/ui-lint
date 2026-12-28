@@ -21,13 +21,14 @@ Russian and Japanese are worth a run before a release.
 
 It needs Olo's app_server and olo-fakesound built beside Datebook.
 """
-import atexit, importlib.machinery, importlib.util, json, os, re, shutil, subprocess, sys, tempfile
+import atexit, importlib.machinery, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, urllib.request
 from datetime import datetime
 from pathlib import Path
 
 desk = importlib.util.module_from_spec(importlib.util.spec_from_loader("desk", importlib.machinery.SourceFileLoader("desk", str(Path(__file__).resolve().parent / "desk"))))
 desk.__spec__.loader.exec_module(desk)
 
+PERSONAL = "fastmail:sam@example.org//dav/calendars/user/sam%40example.org/Default/"
 # Whose accounts, and what is done in the window before it is looked at.
 ENTRIES = {
     "Week": ("ordinary", []),
@@ -65,6 +66,7 @@ ENTRIES = {
     "Which Days": ("ordinary", ["next-meeting", "delete"]),
     "New Event": ("ordinary", ["new-event:Kick-off thu 16:30 for 45 min at Room 1"]),
     "New Event, Guests": ("ordinary", ["new-event:Kick-off thu 16:30 mona@harbour.example joost@harbour.example", "> guests"]),
+    "New Event, Guests' Days": ("ordinary", ["new-event:Kick-off fri 9:15 mona@harbour.example joost@harbour.example eva@elsewhere.example"]),
     "New Event, Repeats": ("ordinary", ["new-event:Choir every thu 20:00 alert 30 min", "> when"]),
     "New Event from a File": ("ordinary", ["file:fair"]),
     "Add Events": ("ordinary", ["file:season"]),
@@ -89,6 +91,20 @@ ENTRIES = {
     "Readers": ("readers", ["tab:calendars"]),
     "Accounts": ("ordinary", ["accounts"]),
     "Turned Off": ("off", ["accounts"]),
+    "Elsewhere, Week": ("ordinary+both", []),
+    "Elsewhere, Calendars": ("ordinary+both", ["tab:calendars"]),
+    "Elsewhere, Card": ("ordinary+both", ["event:Rehearsal"]),
+    "Elsewhere, Invitations": ("ordinary+both", ["asked"]),
+    "Elsewhere, Accounts": ("ordinary+both", ["accounts"]),
+    "Elsewhere, Password": ("ordinary+both", ["refused"]),
+    "Elsewhere, New Event": ("ordinary+both", ["new-event:Swim every thu 17:00 at Pool alert 30 min", f"> into:{PERSONAL}"]),
+    "Elsewhere, New Event, Guests": ("ordinary+both", ["new-event:Drinks thu 17:00 with mona@harbour.example", f"> into:{PERSONAL}"]),
+    "Elsewhere, Card, Guests": ("ordinary+both", ["new-at:2027-01-14T10:00+60", f"into:{PERSONAL}", "invite:lena@example.net", "invite:tom@example.net"]),
+    "Elsewhere, Invited": ("ordinary+both", ["event:Dinner with the neighbours"]),
+    "Elsewhere, Remove": ("ordinary+both", ["event:Dinner with the neighbours", "delete"]),
+    "Elsewhere, Find a Time": ("ordinary+both", ["new-at:2027-01-14T09:00+60", f"into:{PERSONAL}", "invite:lena@example.net", "invite:tom@example.net", "find-time", "free:1"]),
+    "Elsewhere, Rename": ("ordinary+both", [f"rename-calendar:{PERSONAL}"]),
+    "Elsewhere, Something Wrong": ("none+both", ["wrong", "accounts"]),
     "No Accounts": ("none", []),
     "Go to Date": ("ordinary", ["go-to"]),
     "Time Zone": ("ordinary", ["zone"]),
@@ -99,7 +115,7 @@ ENTRIES = {
 # The hour of an event, or beside the days.
 HOUR = r"“(午前|午後|오전 |오후 |上午|下午)?\d{1,2}([:.]\d\d)?( [AP]M)?[ ”]"
 # These open a window of their own.
-WINDOWS = {"go-to", "zone", "new-set", "letters", "about", "delete", "colleague", "check-updates"}
+WINDOWS = {"go-to", "zone", "new-set", "letters", "about", "delete", "colleague", "check-updates", f"rename-calendar:{PERSONAL}"}
 # Narrower windows show the card alone (`fills` in app/src/card.rs).
 CARD_FILLS = 640
 WORK = Path(tempfile.mkdtemp(prefix="ui-lint-", dir=desk.DESKS))
@@ -129,9 +145,18 @@ def entry(name):
     env = json.loads((here / "standin.log").read_text().splitlines()[0]) | {"XDG_DATA_HOME": str(here / "data"), "XDG_STATE_HOME": str(here / "state"), "XDG_CONFIG_HOME": str(here / "config"), "DATEBOOK_NOW": desk.NOW}
     if "tasks" in then:
         desk.tickbox(here / "data")
+    def dav(**what):
+        urllib.request.urlopen(env["OLO_CALENDAR_SERVER"] + "standin", json.dumps(what).encode(), timeout=10).read()
+    if "wrong" in then:
+        # (An app password for mail alone, and an address without https.)
+        dav(fault={"kind": "status", "status": 403, "account": "sam@example.org", "always": True})
+        f = here / "google/calendar-accounts.json"
+        f.write_text(f.read_text().replace("https://", "http://"))
     # (The copy is there when the window opens, as on every day but the first.)
-    if accounts not in ("off", "none"):
+    if accounts not in ("off", "none") and "wrong" not in then:
         subprocess.run([desk.BIN / "datebook", "--sync"], env=os.environ | env, check=True, timeout=60, stdout=subprocess.DEVNULL)
+    if "refused" in then:
+        dav(password={"account": "sam@example.org", "password": "another one"})
     if "offer" in then:
         # (Olo offers only an app that it knows.)
         (here / "data/applications").mkdir(parents=True, exist_ok=True)
@@ -151,11 +176,12 @@ def entry(name):
             (github / "holds").touch()
     # (A file is opened with the program, and its window is the only one.)
     files = [str(desk.HERE / f"tools/ics/{c[5:]}.ics") for c in then if c.startswith("file:")]
-    then = [c for c in then if c != "offer" and c.split(":")[0] not in ("update", "file")]
+    then = [c for c in then if c not in ("offer", "wrong", "refused") and c.split(":")[0] not in ("update", "file")]
     # (An event goes by its key.)
     if any(c.startswith("event:") for c in then):
-        today = json.loads(subprocess.run([desk.BIN / "datebook", "--print"], env=os.environ | env, check=True, timeout=60, capture_output=True, text=True).stdout)
-        keys = {e["title"]: e["key"] for e in today}
+        today = json.loads(subprocess.run([desk.BIN / "datebook", "--print", "2027-01-13", "2027-01-14"], env=os.environ | env, check=True, timeout=60, capture_output=True, text=True).stdout)
+        # (The first of a name, if there are more.)
+        keys = {e["title"]: e["key"] for e in reversed(today)}
         then = ["event:" + keys[c[6:]] if c.startswith("event:") else c for c in then]
     if then:
         TO_DO[env["OLO_GOOGLE_API"]] = then

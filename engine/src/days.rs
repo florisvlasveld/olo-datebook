@@ -167,6 +167,37 @@ pub fn between(book: &Book, from: &Zoned, to: &Zoned, pick: &Pick) -> Vec<Happen
     out
 }
 
+/// Where an event is that was there and that someone moved: the event itself,
+/// or the same day of its series. When a series moved as a whole, that is
+/// the one on the same date. None: there is no such event any more.
+pub fn moved(book: &Book, was: &Event, start: &Zoned) -> Option<Happening> {
+    let (events, zone) = (book.events(&was.calendar)?, start.time_zone());
+    let series = was.series.as_ref().unwrap_or(&was.id);
+    let day = was.original.as_ref().map_or_else(|| start.clone(), |o| o.moment(zone));
+    let own = book.event(&was.calendar, &was.id).filter(|e| e.status != Status::Cancelled && e.repeat.is_empty());
+    let own = own.or_else(|| events.days_of(series).find(|e| e.original.as_ref().is_some_and(|o| o.moment(zone).timestamp() == day.timestamp())));
+    let there = |from: &Zoned, to: &Zoned| {
+        let mut all = Vec::new();
+        of_calendar(events, [0; 3], from, to, &|e| e.id == *series || e.series.as_ref() == Some(series), &mut all);
+        all
+    };
+    if let Some(e) = own {
+        if e.status == Status::Cancelled {
+            return None;
+        }
+        let at = e.start.moment(zone);
+        let all = there(&at.checked_sub(1.second()).ok()?, &at.checked_add(1.second()).ok()?);
+        // (A changed day that its series left behind isn't shown.)
+        if let Some(h) = all.into_iter().find(|h| h.event.id == e.id && h.start == at) {
+            return Some(h);
+        }
+    }
+    let date = day.date();
+    let mut all = there(&midnight(date, zone), &midnight(date.tomorrow().ok()?, zone));
+    all.retain(|h| h.start.date() == date);
+    all.pop().filter(|_| all.is_empty())
+}
+
 /// The one of its series before or after this one, wherever it was moved
 /// to. None: this is the first or the last.
 pub fn neighbour(book: &Book, h: &Happening, after: bool, declined: bool) -> Option<Happening> {

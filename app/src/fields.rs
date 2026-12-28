@@ -4,10 +4,12 @@
 use std::rc::Rc;
 
 use datebook_core::{
-    Book, CalId, busy,
+    Book, CalId,
+    book::Invites,
+    busy,
     change::{self, Parts},
     days::Happening,
-    model::{Access, Decline, EVENT_COLOURS, Guard, Kind, Reply, Work},
+    model::{Access, Calendar, Decline, EVENT_COLOURS, Event, Guard, Kind, Reply, Work},
     notes, remind, status,
     typed::{self, Person},
     when::Context,
@@ -207,6 +209,40 @@ fn said(what: What, text: &str) -> String {
     }
 }
 
+/// The part of an event that a field is about, if that is a text, and what
+/// it says.
+fn text_of(what: What, e: &Event) -> Option<(&'static str, &str)> {
+    match what {
+        What::Title => Some(("summary", &e.title)),
+        What::Place if e.kind != Kind::Place => Some(("location", &e.place)),
+        What::Notes => Some(("description", &e.notes)),
+        _ => None,
+    }
+}
+
+/// When an event is, as a part of it.
+pub fn when_of(h: &Happening) -> Value {
+    when_part(&h.event, &h.start, &h.end, h.all_day)
+}
+
+/// The parts that someone else can change while the person does, as they are
+/// now. (Of the others there is no more than yes and no, or they are the
+/// person's own.)
+pub fn begins(h: &Happening, name: &str) -> Option<Value> {
+    match name {
+        "when" => Some(when_of(h)),
+        "recurrence" => Some(json!(h.event.repeat)),
+        _ => [What::Title, What::Place, What::Notes].into_iter().filter_map(|w| text_of(w, &h.event)).find(|(k, _)| *k == name).map(|(_, text)| json!(text)),
+    }
+}
+
+/// What the parts were that the person changed, where someone else changed
+/// them too since.
+pub fn overtaken(first: &Parts, now: &Happening) -> Parts {
+    let stands = |k: &str, v: &Value| begins(now, k).is_none_or(|is| if k == "when" { change::same_when(&is, v) } else { is == *v });
+    first.iter().filter(|(k, v)| !stands(k, v)).map(|(k, v)| (k.clone(), v.clone())).collect()
+}
+
 /// Turns a line of the card into a field.
 pub fn edit(v: &mut Main, what: What, cx: &mut Cx<Main>) -> bool {
     commit(v, cx);
@@ -238,7 +274,12 @@ pub fn edit(v: &mut Main, what: What, cx: &mut Cx<Main>) -> bool {
     field.focus(cx);
     let d = h.first_day();
     let people = if what == What::Guest { typed::people(&v.book) } else { Vec::new() };
+    let first = v.real(&key).and_then(|i| text_of(what, &i.h.event).map(|(k, text)| (k.to_owned(), json!(text))));
     if let Some(c) = &mut v.card {
+        // (One that waits to be sent, or outlived an upgrade, began earlier.)
+        if let Some((k, text)) = first {
+            c.first.entry(k).or_insert(text);
+        }
         c.edit = Some(Edit { what, field, was, month: (d.year().into(), d.month() as u8), people: Rc::new(people), at: 0 });
     }
     v.opens(Opens::Card, cx);
@@ -264,6 +305,18 @@ pub fn type_in(v: &mut Main, text: &str, cx: &mut Cx<Main>) {
 /// read as what they are for change nothing.
 pub fn commit(v: &mut Main, cx: &mut Cx<Main>) {
     let Some(e) = v.card.as_mut().and_then(|c| c.edit.take()) else { return };
+    save(v, &e, cx);
+    ended(v);
+}
+
+/// What a text began with counts until it is saved.
+fn ended(v: &mut Main) {
+    if let Some(c) = &mut v.card {
+        c.first.retain(|k, _| c.parts.contains_key(k));
+    }
+}
+
+fn save(v: &mut Main, e: &Edit, cx: &mut Cx<Main>) {
     if e.field.read(cx).is_focused() {
         v.focus.focus(cx);
     }
@@ -329,6 +382,7 @@ pub fn commit(v: &mut Main, cx: &mut Cx<Main>) {
 pub fn cancel(v: &mut Main, cx: &mut Cx<Main>) -> bool {
     let open = v.card.as_mut().and_then(|c| c.edit.take()).is_some();
     if open {
+        ended(v);
         v.focus.focus(cx);
         cx.invalidate();
     }
@@ -593,10 +647,12 @@ fn reminder_menu(v: &Main, h: &Happening) -> Menu {
         let on = has.contains(&n);
         menu = menu.item(crate::card::reminder(h, n), format!("remind:{n}")).checked(on).enabled(on || has.len() < REMINDERS);
     }
+    // (Elsewhere than at Google an event has them written down.)
+    let standard = || v.book.calendar(&h.event.calendar).filter(|c| !change::is_google(&c.id)).is_some_and(|c| if h.all_day { has.is_empty() } else { has == c.reminders });
     menu.separator()
         .item(w("As the Calendar Has Them"), "remind:usual")
         .english("As the Calendar Has Them")
-        .checked(h.event.reminders.is_none())
+        .checked(h.event.reminders.is_none() || standard())
         .item(w("No Reminder"), "remind:none")
         .english("No Reminder")
         .checked(has.is_empty())
@@ -647,7 +703,7 @@ fn calendars_menu(v: &Main, h: &Happening, fresh: bool) -> Menu {
         menu = menu.heading(a.name.clone());
         for c in of {
             let on = c.id == *now;
-            let can = if fresh { v.takes(c) } else { v.can_move(h, c) };
+            let can = if fresh { v.takes(c) && (h.event.guests.is_empty() || v.book.invites(&c.id) == Invites::Yes) } else { v.can_move(h, c) };
             menu = menu.item(v.calendar_name(c), format!("into:{}", c.id.key())).swatch(colour_of(c.colour)).checked(on).enabled(on || can);
         }
     }
@@ -668,6 +724,17 @@ pub fn colour_menu(v: &Main, h: &Happening) -> Menu {
     menu.separator().item(w("The Calendar’s Colour"), "colour:none").english("The Calendar’s Colour").swatch(colour_of(v.colour_in(&h.event.calendar))).checked(h.event.colour.is_none())
 }
 
+/// How long before it a new event reminds, in a calendar at a server that has
+/// no standard for that.
+pub fn standard_reminder(c: &Calendar) -> Menu {
+    let key = c.id.key();
+    let mut menu = Menu::new(w("Standard Reminder")).item(w("No Reminder"), format!("standard-reminder:none:{key}")).english("No Reminder").checked(c.reminders.is_empty());
+    for n in [0, 5, 10, 30, 60] {
+        menu = menu.item(words::before(n), format!("standard-reminder:{n}:{key}")).checked(c.reminders == [n]);
+    }
+    menu.separator().note(w("For new events"))
+}
+
 /// The same colours for a calendar.
 pub fn calendar_colours(id: &CalId, now: datebook_core::model::Rgb) -> Menu {
     let mut menu = Menu::new(w("Colour"));
@@ -675,7 +742,7 @@ pub fn calendar_colours(id: &CalId, now: datebook_core::model::Rgb) -> Menu {
         let c = EVENT_COLOURS[n - 1];
         menu = menu.item(w(COLOURS[n - 1]), format!("calendar-colour:{n}:{}", id.key())).english(COLOURS[n - 1]).swatch(colour_of(c)).checked(now == c);
     }
-    menu
+    if change::is_google(id) { menu } else { menu.separator().note(w("On this computer alone")) }
 }
 
 pub fn move_menu(v: &Main, h: &Happening) -> Menu {
@@ -754,7 +821,7 @@ fn more_menu(v: &Main, h: &Happening) -> Menu {
     let takes = |part: &str| status::takes(e.kind, part);
     add("Place", "edit:place", e.place.trim().is_empty() && takes("location"), rest);
     add("Guests", "edit:guests", true, guests && !e.more_guests);
-    add("Google Meet", "add-meet", e.video.is_none() && !e.meet_comes && takes("conferenceData"), rest);
+    add("Google Meet", "add-meet", e.video.is_none() && !e.meet_comes && takes("conferenceData") && change::is_google(&e.calendar), rest);
     add("Notes", "edit:notes", e.notes.trim().is_empty() && takes("description"), rest);
     if own && minutes(v, h).is_empty() {
         menu = menu.submenu(reminder_menu(v, h));

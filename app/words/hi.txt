@@ -148,6 +148,9 @@ New Set…
 Remove This Set
 यह सेट हटाएँ
 
+free
+खाली
+
 busy
 व्यस्त
 
@@ -175,18 +178,18 @@ Open Integrations
 sign in again and allow Calendar.
 फिर से लॉगिन करें और कैलेंडर की अनुमति दें।
 
-Google can’t be reached. Trying again in {n} minutes.
-one: Google से संपर्क नहीं हो रहा। {n} मिनट में फिर कोशिश होगी।
-other: Google से संपर्क नहीं हो रहा। {n} मिनट में फिर कोशिश होगी।
+{} can’t be reached. Trying again in {n} minutes.
+one: {} से संपर्क नहीं हो रहा। {n} मिनट में फिर कोशिश होगी।
+other: {} से संपर्क नहीं हो रहा। {n} मिनट में फिर कोशिश होगी।
 
 Try Now
 अभी कोशिश करें
 
-Google can’t be reached.
-Google से संपर्क नहीं हो रहा।
+{} can’t be reached.
+{} से संपर्क नहीं हो रहा।
 
-Google asked Datebook to wait.
-Google ने Datebook से थोड़ा रुकने को कहा है।
+{} asked Datebook to wait.
+{} ने Datebook से थोड़ा रुकने को कहा है।
 
 sign in again.
 फिर से लॉगिन करें।
@@ -197,15 +200,15 @@ Turn On…
 the Google Calendar API is off.
 Google Calendar API बंद है।
 
-Google refused: {}
-Google ने अस्वीकार किया: {}
+{} refused: {}
+{} ने अस्वीकार किया: {}
 
 Offline.
 ऑफ़लाइन।
 
-{n} changes go to Google when you’re back.
-one: नेटवर्क लौटने पर {n} बदलाव Google को जाएगा।
-other: नेटवर्क लौटने पर {n} बदलाव Google को जाएँगे।
+{n} changes go out when you’re back.
+one: नेटवर्क लौटने पर {n} बदलाव भेजा जाएगा।
+other: नेटवर्क लौटने पर {n} बदलाव भेजे जाएँगे।
 
 Last synced at {}.
 पिछला सिंक: {}।
@@ -219,9 +222,9 @@ Last synced at {}.
 “{}” has guests now. May they hear of your change?
 “{}” में अब अतिथि हैं। उन्हें अपने बदलाव के बारे में बताएँ?
 
-Google refused {n} changes.
-one: Google ने {n} बदलाव अस्वीकार किया।
-other: Google ने {n} बदलाव अस्वीकार किए।
+{n} changes were refused.
+one: {n} बदलाव अस्वीकार हुआ।
+other: {n} बदलाव अस्वीकार हुए।
 
 Discard…
 त्यागें…
@@ -233,8 +236,8 @@ other: Olo से हटाए गए खाते के {n} बदलाव �
 Reminders aren’t running.
 रिमाइंडर नहीं चल रहे।
 
-Getting your events from Google…
-Google से आपके इवेंट लाए जा रहे हैं…
+Getting your events…
+आपके इवेंट लाए जा रहे हैं…
 
 Read-only. Changes are off.
 केवल पढ़ने के लिए। बदलाव बंद हैं।
@@ -254,8 +257,8 @@ Open {}
 A newer Datebook made this copy
 यह प्रति Datebook के नए संस्करण ने बनाई है
 
-Install the newest release to open it again. Your calendars are safe at Google.
-इसे फिर खोलने के लिए सबसे नया संस्करण इंस्टॉल करें। आपके कैलेंडर Google पर सुरक्षित हैं।
+Install the newest release to open it again. Your calendars are safe in your accounts.
+इसे फिर खोलने के लिए सबसे नया संस्करण इंस्टॉल करें। आपके कैलेंडर आपके खातों में सुरक्षित हैं।
 
 Datebook needs some room for its copy of your calendars.
 आपके कैलेंडर की प्रति रखने के लिए Datebook को कुछ खाली जगह चाहिए।
@@ -383,8 +386,8 @@ These keys work while you aren’t typing.
 Single Keys
 अकेली कुंजियाँ
 
-A calendar on top of Google Calendar. Neither Google nor the makers of Olo made it.
-Google Calendar पर चलने वाला कैलेंडर। इसे न Google ने बनाया है, न Olo बनाने वालों ने।
+A calendar for Google, Fastmail and other CalDAV accounts. None of them, nor the makers of Olo, made it.
+Google, Fastmail और दूसरे CalDAV खातों के लिए कैलेंडर। इसे न इनमें से किसी ने बनाया है, न Olo बनाने वालों ने।
 
 Its calendars aren’t here yet
 इसके कैलेंडर अभी यहाँ नहीं हैं
@@ -523,11 +526,11 @@ Save Without Mail
 Discard Change
 बदलाव त्यागें
 
-Google refused your change: {}
-Google ने आपका बदलाव अस्वीकार किया: {}
+{} refused your change: {}
+{} ने आपका बदलाव अस्वीकार किया: {}
 
-This was changed elsewhere too. At Google it says now:
-इसमें कहीं और भी बदलाव हुआ है। Google पर अब यह है:
+This was changed elsewhere too. At {} it says now:
+इसमें कहीं और भी बदलाव हुआ है। {} पर अब यह है:
 
 no place
 कोई स्थान नहीं
@@ -538,8 +541,8 @@ other notes
 no repeat
 कोई दोहराव नहीं
 
-Keep Google’s
-Google वाला रखें
+Keep Theirs
+दूसरा वाला रखें
 
 Keep Mine
 मेरा रखें
@@ -698,6 +701,21 @@ People get this when their invitation is declined.
 As the Calendar Has Them
 कैलेंडर की सेटिंग के अनुसार
 
+This event has guests, or one of its days does, so it can’t go to another account.
+इस इवेंट में या इसके किसी एक दिन में अतिथि हैं, इसलिए यह दूसरे खाते में नहीं जा सकता।
+
+Standard Reminder
+सामान्य रिमाइंडर
+
+For new events
+नए इवेंट के लिए
+
+On this computer alone
+सिर्फ़ इस कंप्यूटर पर
+
+Datebook shows this name on this computer alone.
+Datebook यह नाम सिर्फ़ इस कंप्यूटर पर दिखाता है।
+
 No Reminder
 कोई रिमाइंडर नहीं
 
@@ -810,9 +828,6 @@ Everyone else is free
 
 Everyone is free
 सब खाली हैं
-
-Asking Google…
-Google से पूछा जा रहा है…
 
 No time in these two weeks.
 इन दो हफ़्तों में कोई समय नहीं मिला।
@@ -972,24 +987,24 @@ Delete and Tell
 “{}” repeats. Which of them do you answer?
 “{}” दोहराने वाला इवेंट है। इनमें से किसका जवाब देना है?
 
-Turn changes on? What you change here then changes at Google too.
-बदलाव चालू करें? फिर यहाँ किया गया हर बदलाव Google पर भी होगा।
+Turn changes on? What you change here then changes in your accounts too.
+बदलाव चालू करें? फिर यहाँ किया गया हर बदलाव आपके खातों में भी होगा।
 
-Google says: {}
-Google का जवाब: {}
+{} says: {}
+{} का जवाब: {}
 
 It was changed elsewhere too.
 इसमें कहीं और भी बदलाव हुआ है।
 
-“{}” isn’t changed at Google
-“{}” का बदलाव Google पर नहीं हुआ
+“{}” isn’t changed at {}
+“{}” का बदलाव {} पर नहीं हुआ
 
 Discard {n} changes?
 one: {n} बदलाव त्यागें?
 other: {n} बदलाव त्यागें?
 
-They were made for an account that left Olo, and never reached Google. Sign in to that account again under Integrations to send them.
-ये Olo से हटाए गए खाते के बदलाव हैं और Google तक नहीं पहुँचे। इन्हें भेजने के लिए “एकीकरण” में उस खाते से फिर लॉगिन करें।
+They were made for an account that left Olo, and were never sent. Sign in to that account again under Integrations to send them.
+ये Olo से हटाए गए खाते के बदलाव हैं और कभी भेजे नहीं गए। इन्हें भेजने के लिए “एकीकरण” में उस खाते से फिर लॉगिन करें।
 
 “{}” isn’t made yet.
 “{}” अभी बना नहीं है।
@@ -1185,14 +1200,14 @@ other: {n} कैलेंडर
 The Google Calendar API is off for this account.
 इस खाते के लिए Google Calendar API बंद है।
 
-Your Google calendars, side by side
-आपके Google कैलेंडर, साथ-साथ
+Your calendars, side by side
+आपके कैलेंडर, साथ-साथ
 
-Datebook uses the Google accounts you sign in to under Integrations. Sign in there and allow Calendar.
-Datebook वे Google खाते इस्तेमाल करता है जिनसे आप “एकीकरण” में लॉगिन करते हैं। वहाँ लॉगिन करें और कैलेंडर की अनुमति दें।
+Olo has no accounts with calendars yet. Add one under Integrations: Google, Fastmail or another CalDAV server.
+Olo में अभी कैलेंडर वाला कोई खाता नहीं है। “एकीकरण” में एक जोड़ें: Google, Fastmail या कोई और CalDAV सर्वर।
 
-Your Google accounts
-आपके Google खाते
+Your accounts
+आपके खाते
 
 Datebook uses the accounts you signed in to under Integrations. You don’t need to sign in again.
 Datebook वे खाते इस्तेमाल करता है जिनसे आपने “एकीकरण” में लॉगिन किया है। फिर से लॉगिन करने की ज़रूरत नहीं है।
@@ -1200,8 +1215,8 @@ Datebook वे खाते इस्तेमाल करता है जि
 Turn On… opens Google’s page for that account in your browser. Click Enable there. If Google asks for a project, choose “Olo Desktop”. Datebook checks again when you come back.
 “चालू करें…” आपके ब्राउज़र में उस खाते का Google पेज खोलता है। वहाँ “Enable” पर क्लिक करें। अगर Google प्रोजेक्ट पूछे, तो “Olo Desktop” चुनें। आपके लौटने पर Datebook फिर जाँच करता है।
 
-Olo’s Calendar reminds you of these accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
-Olo का कैलेंडर भी इन खातों के इवेंट की याद दिलाता है, इसलिए हर रिमाइंडर दो बार आएगा। “एकीकरण” में इन खातों के लिए “कैलेंडर” से निशान हटा दें, फिर केवल Datebook याद दिलाएगा।
+Olo’s Calendar reminds you of what is in your Google accounts too, so every reminder would come twice. Untick Calendar for them under Integrations, and Datebook does it alone.
+Olo का कैलेंडर भी आपके Google खातों के इवेंट की याद दिलाता है, इसलिए हर रिमाइंडर दो बार आएगा। “एकीकरण” में इन खातों के लिए “कैलेंडर” से निशान हटा दें, फिर केवल Datebook याद दिलाएगा।
 
 Changes are off. Datebook shows your calendars and changes nothing in them. You can turn this off in the Calendar menu.
 बदलाव बंद हैं। Datebook आपके कैलेंडर दिखाता है और उनमें कुछ नहीं बदलता। इसे “कैलेंडर” मेनू में बंद किया जा सकता है।
@@ -1334,8 +1349,8 @@ There are no events in “{}”.
 “{}” says that its event is cancelled. Nothing was changed in your calendars.
 “{}” के अनुसार इसका इवेंट रद्द हो गया है। आपके कैलेंडर में कुछ नहीं बदला गया।
 
-There are {} events in “{}”, too many to add one by one. On the web, Google Calendar can import them into a calendar of their own.
-“{1}” में {0} इवेंट हैं, जो एक-एक करके जोड़ने के लिए बहुत ज़्यादा हैं। वेब पर Google Calendar इन्हें एक अलग कैलेंडर में आयात कर सकता है।
+There are {} events in “{}”, too many to add one by one.
+“{1}” में {0} इवेंट हैं, जो एक-एक करके जोड़ने के लिए बहुत ज़्यादा हैं।
 
 Calendar Files
 कैलेंडर फ़ाइलें
@@ -1426,3 +1441,84 @@ the disk is full
 
 it couldn’t write to {}
 {} में लिखा नहीं जा सका
+
+On the web, Google Calendar can import them into a calendar of their own.
+वेब पर Google Calendar इन्हें एक अलग कैलेंडर में आयात कर सकता है।
+
+{} refused 1 change.
+{} ने 1 बदलाव अस्वीकार किया।
+
+None of your accounts can be reached.
+आपके किसी भी खाते से संपर्क नहीं हो रहा।
+
+{} doesn’t accept this password.
+{} यह पासवर्ड स्वीकार नहीं करता।
+
+This app password gives no access to calendars.
+यह ऐप पासवर्ड कैलेंडर की पहुँच नहीं देता।
+
+{} gives no access to calendars with this password.
+{} इस पासवर्ड से कैलेंडर की पहुँच नहीं देता।
+
+{} has no calendars for this account.
+{} पर इस खाते के कोई कैलेंडर नहीं हैं।
+
+The address of {} has no https.
+{} के पते में https नहीं है।
+
+Without https others could read your password on its way there, so Datebook doesn’t use such an address. You can change it under Integrations.
+https के बिना रास्ते में कोई और आपका पासवर्ड पढ़ सकता है, इसलिए Datebook ऐसा पता इस्तेमाल नहीं करता। इसे “एकीकरण” में बदला जा सकता है।
+
+Olo’s Calendar reminds you of what is at Fastmail, and Datebook stays quiet then. To have Datebook do it, untick Calendar for Fastmail under Integrations.
+Fastmail के इवेंट की याद Olo का कैलेंडर दिलाता है, और तब Datebook चुप रहता है। यह काम Datebook से कराने के लिए “एकीकरण” में Fastmail के लिए “कैलेंडर” से निशान हटा दें।
+
+Olo’s Calendar reminds you of what is at {}, and Datebook stays quiet then. To have Datebook do it, hide those calendars in Olo’s Calendar.
+{} के इवेंट की याद Olo का कैलेंडर दिलाता है, और तब Datebook चुप रहता है। यह काम Datebook से कराने के लिए Olo के कैलेंडर में उन कैलेंडरों को छिपा दें।
+
+{} doesn’t send invitations.
+{} आमंत्रण नहीं भेजता।
+
+{} only sends invitations from your own calendars.
+{} केवल आपके अपने कैलेंडर से आमंत्रण भेजता है।
+
+Datebook doesn’t know yet whether {} sends invitations.
+Datebook को अभी पता नहीं कि {} आमंत्रण भेजता है या नहीं।
+
+{} doesn’t tell guests about a change.
+{} अतिथियों को बदलाव की सूचना नहीं देता।
+
+{} only tells guests about a change in your own calendars.
+{} अतिथियों को केवल आपके अपने कैलेंडर के बदलावों की सूचना देता है।
+
+{} mails your guests when this is saved.
+सहेजने पर {} आपके अतिथियों को ईमेल भेजता है।
+
+Remove “{}” from your calendar and tell {} that you aren’t coming?
+“{}” को अपने कैलेंडर से हटाएँ और {} को बताएँ कि आप नहीं आ रहे?
+
+Remove Without Mail
+ईमेल के बिना हटाएँ
+
+Remove and Tell
+हटाएँ और बताएँ
+
+“{}” comes back, and {} invites its guests again.
+“{}” वापस आएगा, और {} इसके अतिथियों को फिर से आमंत्रित करेगा।
+
+“{}” comes back, and {} tells the organiser your answer again.
+“{}” वापस आएगा, और {} आयोजक को आपका जवाब फिर से बताएगा।
+
+not reached
+नहीं पहुँचा
+
+The server says that this address isn’t right.
+सर्वर के अनुसार यह पता सही नहीं है।
+
+The server doesn’t let you invite this address.
+सर्वर आपको यह पता आमंत्रित नहीं करने देता।
+
+The server couldn’t deliver mail to this address.
+सर्वर इस पते पर ईमेल नहीं पहुँचा सका।
+
+Asking {}…
+{} से पूछा जा रहा है…

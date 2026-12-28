@@ -1,21 +1,25 @@
-//! One round with Google for one account: the person's own changes go
-//! first, then its calendars are read, then what changed in each. A crash anywhere in it loses nothing, because each
-//! answer is stored together with the token for the next one.
+//! One round with whoever keeps an account's calendars: the person's own
+//! changes go first, then its calendars are read, then what changed in
+//! each. A crash anywhere in it loses nothing, because each answer is
+//! stored together with the token for the next one.
 //!
 //! When Google forgets a token, its guide says to empty the copy and read
-//! everything again. Here everything is read again beside the copy, and
-//! Google is asked about each thing that is missing. Only its word
-//! removes something.
+//! everything again. Here everything is read again beside the copy, and the
+//! server is asked about each thing that is missing. Only its word removes
+//! something.
+
+use std::collections::{HashMap, HashSet};
 
 use jiff::{Timestamp, ToSpan as _};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    model::{CalId, text},
-    net::{Api, Fault, escape},
+    model::CalId,
+    net::Fault,
     send::{self, Sender},
-    store::{Page, Store, Trouble},
+    server::{Ask, MAILS, Server},
+    store::{Store, Trouble},
 };
 
 /// Events asked about one by one in one round.
@@ -28,6 +32,8 @@ const SETTINGS_EVERY: i64 = 24 * 3600;
 /// at once.)
 const GOOGLES: &str = "@group.v.calendar.google.com";
 const GOOGLES_EVERY: i64 = 6 * 3600;
+/// A calendar that a server names and won't give is asked for this often.
+const CLOSED_EVERY: i64 = 3600;
 
 /// Without Google's word on how long to wait: this, then twice as long
 /// each time.
@@ -66,22 +72,21 @@ impl From<Fault> for Failure {
     }
 }
 
-impl From<send::Failure> for Failure {
-    fn from(f: send::Failure) -> Failure {
-        match f {
-            send::Failure::Net(f) => Failure::Net(f),
-            send::Failure::Store(t) => Failure::Store(t),
+impl Failure {
+    /// The same in words. `who` keeps the calendars.
+    pub fn by(&self, who: &str) -> String {
+        match self {
+            Failure::Busy => "another sync is running".into(),
+            Failure::Net(e) => e.by(who),
+            Failure::Store(e) => e.to_string(),
         }
     }
 }
 
+/// For whoever doesn't know which server it was.
 impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Failure::Busy => f.write_str("another sync is running"),
-            Failure::Net(e) => e.fmt(f),
-            Failure::Store(e) => e.fmt(f),
-        }
+        f.write_str(&self.by("the server"))
     }
 }
 
@@ -94,6 +99,10 @@ pub enum Why {
     SignIn,
     ApiOff,
     NotAllowed,
+    /// The server has no calendars for this account.
+    NoCalendars,
+    /// Its address has no `https`.
+    NoHttps,
     Refused,
 }
 
@@ -104,8 +113,12 @@ pub struct State {
     /// The last round that went well.
     pub synced: Option<i64>,
     pub why: Option<Why>,
-    /// Google's words, or the network's.
+    /// The server's words, or the network's.
     pub words: String,
+    /// What [`Server::mark`] was when the password was refused. Nothing is
+    /// asked while it still is that.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub mark: String,
     /// Nothing is asked before then.
     pub until: Option<i64>,
     /// The project of the account in Google's Cloud Console, while the API
@@ -119,18 +132,23 @@ impl State {
     }
 }
 
-/// A round for the account `api` is for, and its result written down. With `thorough`,
-/// calendars Google wouldn't give before are asked for again. `stop` is
-/// asked between requests.
-pub fn round(store: &Store, api: &Api, now: i64, thorough: bool, stop: &dyn Fn() -> bool) -> Result<Report, Failure> {
-    let address = &*api.address;
+/// A round for the account that `server` is for, and its result written
+/// down. With `thorough`, calendars that were refused before are asked for
+/// again. `stop` is asked between requests.
+pub fn round(store: &Store, server: &dyn Server, now: i64, thorough: bool, stop: &dyn Fn() -> bool) -> Result<Report, Failure> {
+    let address = server.account();
     let Some(_lock) = store.sync_lock(address)? else { return Err(Failure::Busy) };
     let (until, tries) = store.waits(address)?;
     if let Some(until) = until.filter(|u| *u > now) {
         return Err(Fault::Wait(Some(until - now)).into());
     }
     let was = store.news(i64::MAX)?.accounts.into_iter().find(|a| a.address == address).map(|a| State::read(&a.state)).unwrap_or_default();
-    let done = Round { store, api, address, now, stop }.run(thorough);
+    if !thorough && !was.mark.is_empty() && was.mark == server.mark() {
+        return Err(if was.why == Some(Why::NotAllowed) { Fault::NotAllowed } else { Fault::SignIn }.into());
+    }
+    // (From before the question: what the person does meanwhile counts.)
+    let mark = server.mark();
+    let done = Round { server, address, ask: Ask { store, now, stop } }.run(thorough);
     let state = match &done {
         Ok(_) => State { synced: Some(now), ..State::default() },
         // (Neither says anything about the account.)
@@ -140,6 +158,8 @@ pub fn round(store: &Store, api: &Api, now: i64, thorough: bool, stop: &dyn Fn()
                 Fault::SignIn => Why::SignIn,
                 Fault::ApiOff(_) => Why::ApiOff,
                 Fault::NotAllowed => Why::NotAllowed,
+                Fault::NoCalendars => Why::NoCalendars,
+                Fault::NoHttps => Why::NoHttps,
                 Fault::Wait(_) => Why::Wait,
                 Fault::Unreachable(_) | Fault::Server(_) => Why::Unreachable,
                 _ => Why::Refused,
@@ -150,7 +170,8 @@ pub fn round(store: &Store, api: &Api, now: i64, thorough: bool, stop: &dyn Fn()
                 _ => None,
             };
             let project = if let Fault::ApiOff(p) = f { p.clone() } else { String::new() };
-            State { synced: was.synced, why: Some(why), words: f.to_string(), until, project }
+            let mark = if matches!(why, Why::SignIn | Why::NotAllowed) { mark } else { String::new() };
+            State { synced: was.synced, why: Some(why), words: f.by(server.name()), until, project, mark }
         }
     };
     store.set_waits(address, state.until, if state.why == Some(Why::Wait) { tries + 1 } else { 0 })?;
@@ -159,35 +180,39 @@ pub fn round(store: &Store, api: &Api, now: i64, thorough: bool, stop: &dyn Fn()
 }
 
 struct Round<'a> {
-    store: &'a Store,
-    api: &'a Api,
+    server: &'a dyn Server,
     address: &'a str,
-    now: i64,
-    stop: &'a dyn Fn() -> bool,
-}
-
-/// A calendar's own refusal: the account is fine without it.
-fn own_refusal(f: &Fault) -> bool {
-    matches!(f, Fault::Unknown | Fault::Refused(400 | 403, _))
+    ask: Ask<'a>,
 }
 
 impl Round<'_> {
-    fn get(&self, path: &str) -> Result<Value, Fault> {
-        if (self.stop)() { Err(Fault::Stopped) } else { self.api.get(path) }
-    }
-
     fn run(&self, thorough: bool) -> Result<Report, Failure> {
-        let mut report = Report { sent: send::all(&Sender { store: self.store, api: self.api, now: self.now, stop: self.stop })?, ..Report::default() };
-        let listed = self.list()?;
+        let store = self.ask.store;
+        let mut report = Report { sent: send::all(&Sender { server: self.server, ask: Ask { stop: &|| false, ..self.ask }, stop: self.ask.stop })?, ..Report::default() };
+        let (listed, signs) = self.list()?;
         self.settings()?;
-        let all = self.store.calendars(self.address)?;
+        let all = store.calendars(self.address)?;
         report.calendars = all.len();
-        let mut read: Vec<_> = all.into_iter().filter(|c| !c.closed || thorough || listed).collect();
+        let mut read = Vec::new();
+        for c in all {
+            let theirs = signs.get(&*c.id.id);
+            let news = match theirs {
+                // (A list without a word on what is in each brings nothing new
+                // about a calendar that is closed.)
+                _ if thorough => true,
+                Some(_) if c.closed => self.again(&format!("closed {}", c.id.key()), CLOSED_EVERY)?,
+                Some(s) => c.token.as_ref().is_none_or(|t| !s.contains(t)),
+                None => !c.closed || listed,
+            };
+            if news {
+                read.push(c);
+            }
+        }
         // The first time, these weeks come before the years around them.
         if read.iter().any(|c| c.token.is_none()) {
             let mut open = Vec::new();
             for c in read {
-                if c.token.is_some() || self.guarded(&c.id, self.near(&c.id))? {
+                if c.token.is_some() || self.guarded(&c.id, self.near(&c.id, &mut report))? {
                     open.push(c);
                 }
             }
@@ -205,93 +230,85 @@ impl Round<'_> {
     fn guarded(&self, id: &CalId, done: Result<(), Failure>) -> Result<bool, Failure> {
         match done {
             Ok(()) => {
-                self.store.set_closed(id, None)?;
+                self.ask.store.set_closed(id, None)?;
                 Ok(true)
             }
-            Err(Failure::Net(f)) if own_refusal(&f) => {
+            Err(Failure::Net(f)) if f.of_one() => {
                 tracing::info!("a calendar can't be read: {f}");
-                self.store.set_closed(id, Some(&f.to_string()))?;
+                self.ask.store.set_closed(id, Some(&f.by(self.server.name())))?;
                 Ok(false)
             }
             Err(e) => Err(e),
         }
     }
 
-    /// The account's calendars. True when they were read as a whole.
-    fn list(&self) -> Result<bool, Failure> {
-        let mut token = self.store.list_token(self.address)?;
-        let (items, next) = loop {
-            match self.pages("users/me/calendarList?maxResults=250&showHidden=true", token.as_deref()) {
-                Err(Failure::Net(Fault::Expired)) if token.is_some() => token = None,
-                other => break other?,
-            }
-        };
-        self.store.keep_calendars(self.address, &items, Some(&next), token.is_none())?;
-        for id in self.store.unconfirmed_calendars(self.address)? {
-            match self.get(&format!("users/me/calendarList/{}", escape(&id.id))) {
-                Ok(v) => self.store.calendar_answered(&id, Some(&v))?,
-                Err(Fault::Unknown) => self.store.calendar_answered(&id, None)?,
-                Err(e) => return Err(e.into()),
-            }
+    /// Whether something was last done longer ago than this. It is written
+    /// down as done now then.
+    fn again(&self, key: &str, every: i64) -> Result<bool, Failure> {
+        let (store, now) = (self.ask.store, self.ask.now);
+        let soon = store.meta(key)?.and_then(|s| s.parse::<i64>().ok()).is_some_and(|t| (0..every).contains(&(now - t)));
+        if !soon {
+            store.set_meta(key, &now.to_string())?;
         }
-        Ok(token.is_none())
+        Ok(!soon)
     }
 
-    /// Every page of a short list, and the token for the next time.
-    fn pages(&self, path: &str, token: Option<&str>) -> Result<(Vec<Value>, String), Failure> {
-        let (mut items, mut page) = (Vec::new(), None::<String>);
-        loop {
-            let v = self.get(&with(path, token, page.as_deref()))?;
-            items.extend(v.get("items").and_then(Value::as_array).cloned().unwrap_or_default());
-            match next(&v)? {
-                Next::Page(p) => page = Some(p),
-                Next::End(t) => return Ok((items, t)),
+    /// The account's calendars: whether they were read as a whole, and the
+    /// signs of what is in each.
+    fn list(&self) -> Result<(bool, HashMap<String, Vec<String>>), Failure> {
+        let store = self.ask.store;
+        let token = store.list_token(self.address)?;
+        let all = match self.server.list(&self.ask, token.as_deref()) {
+            Err(Failure::Net(Fault::Expired)) if token.is_some() => self.server.list(&self.ask, None)?,
+            other => other?,
+        };
+        if let Some(m) = all.mails {
+            store.set_meta(&format!("{MAILS}{}", self.address), m.word())?;
+        }
+        store.keep_calendars(self.address, &all.items, all.token.as_deref(), all.whole)?;
+        for id in store.unconfirmed_calendars(self.address)? {
+            match self.server.calendar(&self.ask, &id) {
+                Ok(v) => store.calendar_answered(&id, Some(&v))?,
+                Err(Failure::Net(Fault::Unknown)) => store.calendar_answered(&id, None)?,
+                Err(e) => return Err(e),
             }
         }
+        Ok((all.whole, all.signs))
     }
 
     /// The first day of the week, 24 hours, the hours someone works and the
     /// like, once a day.
     fn settings(&self) -> Result<(), Failure> {
+        let (store, now) = (self.ask.store, self.ask.now);
         let key = format!("settings {}", self.address);
-        let old: Value = self.store.meta(&key)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-        if old.get("read").and_then(Value::as_i64).is_some_and(|r| (0..SETTINGS_EVERY).contains(&(self.now - r))) {
+        let old: Value = store.meta(&key)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        if old.get("read").and_then(Value::as_i64).is_some_and(|r| (0..SETTINGS_EVERY).contains(&(now - r))) {
             return Ok(());
         }
-        let v = self.get("users/me/settings?maxResults=250")?;
-        let mut said: serde_json::Map<String, Value> =
-            v.get("items").and_then(Value::as_array).into_iter().flatten().map(|s| (text(s, "id").to_owned(), s.get("value").cloned().unwrap_or_default())).collect();
-        match self.get(&format!("calendars/{}?fields=timeZone,workingHours", escape(self.address))) {
-            Ok(v) => _ = said.insert("main".into(), v),
-            Err(f) if own_refusal(&f) => {}
-            Err(f) => return Err(f.into()),
+        if let Some(mut said) = self.server.settings(&self.ask)? {
+            said.insert("read".into(), now.into());
+            store.set_meta(&key, &Value::Object(said).to_string())?;
         }
-        said.insert("read".into(), self.now.into());
-        Ok(self.store.set_meta(&key, &Value::Object(said).to_string())?)
+        Ok(())
     }
 
-    fn near(&self, id: &CalId) -> Result<(), Failure> {
-        let at = |days: i64| {
-            let t = Timestamp::from_second(self.now).unwrap_or_default().checked_add((days * 24).hours()).unwrap_or_default();
-            escape(&t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
-        };
-        let v = self.get(&format!("calendars/{}/events?maxResults=2500&timeMin={}&timeMax={}", escape(&id.id), at(-14), at(28)))?;
-        let events = v.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
-        Ok(self.store.keep_page(id, &Page { events: &events, full: None, token: None })?)
+    fn near(&self, id: &CalId, report: &mut Report) -> Result<(), Failure> {
+        let at = |days: i64| Timestamp::from_second(self.ask.now).unwrap_or_default().checked_add((days * 24).hours()).unwrap_or_default();
+        let part = self.server.between(&self.ask, id, at(-14), at(28))?;
+        // (Google sends these once more with all the others. What has a text
+        // of its own is here for good.)
+        report.events += part.texts.len();
+        Ok(self.ask.store.keep_part(id, &part, None)?)
     }
 
     /// What changed in a calendar, or all of it.
     fn events(&self, id: &CalId, token: Option<&str>, report: &mut Report) -> Result<(), Failure> {
         match self.read(id, token, report) {
             Err(Failure::Net(Fault::Expired)) if token.is_some() => {
-                if id.id.ends_with(GOOGLES) {
-                    let key = format!("whole {}", id.key());
-                    if self.store.meta(&key)?.and_then(|s| s.parse::<i64>().ok()).is_some_and(|t| (0..GOOGLES_EVERY).contains(&(self.now - t))) {
-                        return Ok(());
-                    }
-                    self.store.set_meta(&key, &self.now.to_string())?;
+                if id.id.ends_with(GOOGLES) && !self.again(&format!("whole {}", id.key()), GOOGLES_EVERY)? {
+                    return Ok(());
                 }
-                self.store.forget_token(id)?;
+                self.ask.store.forget_token(id)?;
                 self.read(id, None, report)
             }
             other => other,
@@ -299,64 +316,56 @@ impl Round<'_> {
     }
 
     fn read(&self, id: &CalId, token: Option<&str>, report: &mut Report) -> Result<(), Failure> {
-        let full = match token {
-            None => Some(self.store.begin(id)?),
+        let store = self.ask.store;
+        let full = match token.filter(|t| self.server.follows(t)) {
+            None => Some(store.begin(id)?),
             Some(_) => None,
         };
-        let path = format!("calendars/{}/events?maxResults=2500", escape(&id.id));
-        let mut page = None::<String>;
-        loop {
-            let v = self.get(&with(&path, token, page.as_deref()))?;
-            let events = v.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
-            report.events += events.len();
-            match next(&v)? {
-                Next::Page(p) => {
-                    self.store.keep_page(id, &Page { events: &events, full, token: None })?;
-                    page = Some(p);
-                }
-                Next::End(t) => {
-                    self.store.keep_page(id, &Page { events: &events, full, token: Some(&t) })?;
-                    report.whole += usize::from(full.is_some());
-                    return Ok(());
-                }
-            }
-        }
+        self.server.changes(&self.ask, id, token, &mut |part| {
+            report.events += part.news();
+            report.whole += usize::from(full.is_some() && part.token.is_some());
+            Ok(store.keep_part(id, &part, full)?)
+        })
     }
 
     /// What a full read left out is asked for, one by one.
     fn confirm(&self) -> Result<(), Failure> {
-        for (calendar, id) in self.store.unconfirmed(self.address, MOST_ASKED)? {
-            match self.get(&format!("calendars/{}/events/{}", escape(&calendar.id), escape(&id))) {
-                Ok(v) => self.store.answered(&calendar, &id, Some(&v))?,
-                Err(Fault::Unknown | Fault::Expired) => self.store.answered(&calendar, &id, None)?,
+        let store = self.ask.store;
+        let mut answers: HashMap<CalId, bool> = HashMap::new();
+        let mut done: HashSet<(CalId, String)> = HashSet::new();
+        for (calendar, id) in store.unconfirmed(self.address, MOST_ASKED)? {
+            // (A series and its changed days are one text there, and one
+            // question.)
+            let of = (calendar.clone(), id.split('_').next().unwrap_or(&id).to_owned());
+            if self.server.says_gone() && !done.insert(of) {
+                continue;
+            }
+            match self.server.event(&self.ask, &calendar, &id) {
+                Ok(p) if p.texts.is_empty() => store.answered(&calendar, &id, p.the(&id).as_ref())?,
+                Ok(p) => store.keep_part(&calendar, &p, None)?,
+                Err(Failure::Net(Fault::Unknown | Fault::Expired)) if self.server.says_gone() => {
+                    // (A server that is being repaired can say this to
+                    // everything. It counts once the calendar itself is there.)
+                    let there = match answers.get(&calendar) {
+                        Some(a) => *a,
+                        None => match self.server.calendar(&self.ask, &calendar) {
+                            Ok(_) => true,
+                            Err(Failure::Net(f)) if f.of_one() => false,
+                            Err(e) => return Err(e),
+                        },
+                    };
+                    answers.insert(calendar.clone(), there);
+                    if there {
+                        store.removed(&calendar, &id)?;
+                    }
+                }
+                Err(Failure::Net(Fault::Unknown | Fault::Expired)) => store.answered(&calendar, &id, None)?,
                 // (Not an answer to the question: asked again next round.)
-                Err(Fault::Refused(n, why)) => tracing::warn!("asking for a missing event: {n} {why}"),
-                Err(e) => return Err(e.into()),
+                Err(Failure::Net(Fault::Refused(n, why))) => tracing::warn!("asking for a missing event: {n} {why}"),
+                Err(Failure::Net(Fault::Server(n))) if self.server.says_gone() => tracing::warn!("asking for a missing event: {n}"),
+                Err(e) => return Err(e),
             }
         }
         Ok(())
     }
-}
-
-fn with(path: &str, token: Option<&str>, page: Option<&str>) -> String {
-    let mut path = path.to_owned();
-    if let Some(t) = token {
-        path.push_str(&format!("&syncToken={}", escape(t)));
-    }
-    if let Some(p) = page {
-        path.push_str(&format!("&pageToken={}", escape(p)));
-    }
-    path
-}
-
-enum Next {
-    Page(String),
-    End(String),
-}
-
-/// What follows a page. One of the two is always there: without either,
-/// what was read may not be all there is.
-fn next(v: &Value) -> Result<Next, Fault> {
-    let some = |k: &str| Some(text(v, k)).filter(|s| !s.is_empty()).map(str::to_owned);
-    some("nextPageToken").map(Next::Page).or_else(|| some("nextSyncToken").map(Next::End)).ok_or_else(|| Fault::Unreachable("an answer without its end".into()))
 }

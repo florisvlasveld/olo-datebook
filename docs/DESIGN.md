@@ -75,6 +75,8 @@ altered (“start and end of this event”) and what it was before.
 | A deletion | Waits 10 seconds, so undo can take it back before Google knows. Undone later, the event is set back at Google, or made anew when Google has forgotten it |
 | A copy | Has no guests, so nobody hears of it |
 | Refused | Stays with its event until Retry or Discard Change |
+| Someone else changes the same title, place, notes, time or repeat while the person types, or while their change waits for Send Changes | It counts what it was when they began. So the change says that it was that before, and the person is asked, instead of writing over what they never saw. With This and Following they aren't: that makes a new series, and the other change stays in the old one |
+| Someone else moves the event of the open card | The card goes along, with what was typed and not sent. When a whole series moved, that is to the one on the same date. An event that is gone takes the card with it, and the person is told |
 | Two edits of one field, neither sent | Joined into one |
 
 Changes that build on each other keep their order. When the first is refused, the
@@ -217,8 +219,8 @@ The service also tells of new invitations, with Yes, No and Show.
 
 ## 8a. Other people's time
 
-Find a Time and the colleagues beside your days ask Google two things, and neither
-changes anything, so both work with changes off.
+Find a Time, New Event and the colleagues beside your days ask Google two things, and
+neither changes anything, so all of them work with changes off.
 
 1. `POST freeBusy` with up to 50 addresses at once. It gives times and nothing else. The
    event's own account asks first, and each next account only for those the ones before
@@ -231,6 +233,8 @@ changes anything, so both work with changes off.
   it among their times, and it is taken out there.
 - An account that can't be reached is passed over, unless nobody is left who can answer.
   Then the window says so and offers nothing.
+- New Event asks for three weeks at once, so another time or day needs no new question. A
+  guest who is added is asked about alone.
 - What was heard is kept in memory only, never on the disk.
 
 Which times suit is worked out here (`people::suits`), in steps of a quarter of an hour.
@@ -460,12 +464,306 @@ real keyring and a real token can't reach a test. `HACKING.md` says how to use i
 
 Pictures come from the stand-in, in light and dark, at 1×, 1.25×, 1.5×, 1.75× and 2×.
 
-## 14. Other providers later
+## 14. Fastmail and other CalDAV servers
 
-The engine talks to a provider through one interface: list calendars, list what
-changed, send a change, ask who is free. Google is the only one for now. Olo's CalDAV
-code can be the second. Nothing else is prepared, because guesses about others would
-only cost time.
+Designed and built on 2026-12-28. What the windows say is in `UX.md`, section 15.
+
+CalDAV is the open standard for calendars on a server. Fastmail has it, and so do Nextcloud,
+iCloud and many others. Fastmail is a CalDAV server with a fixed address, so both are one piece of
+work.
+
+### 14a. Where the providers part
+
+Today `sync.rs`, `send.rs`, `net.rs` and `people.rs` ask Google directly. They get one interface
+between them and the server, with two behind it: Google, as it is now, and CalDAV.
+
+| The engine asks | Google | CalDAV |
+| --- | --- | --- |
+| Which calendars are there | `calendarList` | `PROPFIND` on the account's calendar home |
+| What changed in one | `events` with a sync token | `sync-collection` with a sync token, then `calendar-multiget` |
+| How is this event now | `GET` | `GET`, with its ETag |
+| Make, change or delete it | `POST`, `PATCH`, `DELETE` | `PUT` and `DELETE`, only over the version that was read |
+| Who is busy | `freeBusy` | `POST` to the scheduling outbox, where there is one |
+
+The rounds, the lock, waiting after an error, the queue and the question about a clash stay
+above the interface, and are the same for both. The first step is to put Google behind it with
+nothing else changed. Every test of today has to pass then, before any CalDAV is written.
+
+**One form inside.** The copy, the queue and the windows know an event as Google writes it. A
+CalDAV event is turned into that form when it is read (`engine/src/files.rs` does most of
+that for calendar files), and a change is written into the event's own iCalendar text.
+A form of our own for both would mean changing the 17 files of the engine that know Google's,
+and everything in people's copies, for windows that would show the same.
+
+| iCalendar | In the copy |
+| --- | --- |
+| `SUMMARY`, `LOCATION`, `DESCRIPTION`, `STATUS`, `TRANSP`, `CLASS` | The field of that name |
+| `DTSTART` with `DTEND` or `DURATION` | `start`, `end` |
+| `RRULE`, `RDATE`, `EXDATE` | `recurrence` |
+| A part with `RECURRENCE-ID` | A changed day: an event of its own, with the ID of its series |
+| `ORGANIZER`, `ATTENDEE` | `organizer`, `attendees` |
+| A `VALARM` so long before the start | A reminder. Others stay in the text, and Datebook doesn't ring them |
+| `ATTACH` and `URL` with `https` | A file. A meeting link among them is the video link |
+| `UID` | `iCalUID`, so that an invitation in a Google and a Fastmail account is drawn once |
+| `X-DATEBOOK-BUSY` | The number of a “Busy” block (section 8c) |
+
+**The text itself is kept too.** A table `texts` has the address, the ETag and the whole
+iCalendar text of each event. A change alters only its own lines in it, so what
+another program wrote there survives. The table is made when it is first needed, as `near` was. An
+older Datebook can then still open the copy, and passes over accounts that it doesn't know.
+
+**A client of our own.** Olo's `crates/calendar` has the reading and writing of iCalendar,
+the repeat rules and the guests, and Datebook uses those. It also has a CalDAV client, `dav.rs`,
+which Datebook doesn't use:
+
+- It sends each request itself, so the two guards couldn't look at it just before it leaves.
+- A 403 for one calendar and a wrong password are the same error in it.
+- It doesn't say how long a server asks to wait, nor which server mails its guests.
+- It can't ask who is busy.
+- It calls itself “Olo-Calendar”.
+
+Ours is a file beside `net.rs`. The XML reader it needs, `roxmltree`, is in Olo's lock file already.
+
+### 14b. Accounts and passwords
+
+| Kind | The list | The password |
+| --- | --- | --- |
+| Fastmail | `olo_fastmail::accounts()` | `olo_fastmail::password()`, an app password |
+| Other | `olo_calendar::account::own_accounts()` | `olo_calendar::account::secret()` |
+
+Both come from Integrations and are only read. **`olo_calendar::account::accounts()` is never
+called:** it can move old Fastmail entries to another list, and so writes to Olo's files and
+keyring.
+
+- A Fastmail account is used whether or not Calendar is ticked for it, as with Google. An app
+  password that was made for mail alone is refused by Fastmail, and the window says so.
+- In the copy, a Google account keeps its address as its key. The others are
+  `fastmail:ADDRESS` and `caldav:NAME@SERVER`, with `/` written as `%2F`. The same address can be an
+  account at Google and at Fastmail. Nothing that is in a copy today changes.
+- Which addresses are the person's own comes from the server (`calendar-user-address-set`). When it
+  names none for mail, it is the name they sign in with, if that is an address. If it isn't, guests
+  aren't offered. (Radicale names the person with a path that has an @ in it, `/ada@example.org/`.
+  That isn't an address for mail.)
+- The password lives in memory only, and prints as `(password)`. It goes in one header, over
+  `https` only. An account whose server has an `http` address isn't used, and the window says why.
+  Only a stand-in on 127.0.0.1 is let through.
+- A server may name another host for its calendars, as iCloud does. The password goes there too,
+  because that server had it already. A request that reads follows up to four redirects. One
+  that writes follows none.
+- After a refused password Datebook asks nothing more of that account until the list changes, or
+  someone presses Try Now. A server can lock an account after some wrong tries, and one a minute
+  would get there soon.
+- Datebook watches the three lists. After a change it asks a refused account again at once, and a
+  server that got another address is asked there from the next round. The key of the account
+  doesn't say that its address changed, so the list itself is compared.
+
+### 14c. The sync
+
+One request for each account gives all its calendars with their sync tokens. A calendar whose
+token is still ours isn't asked for anything. A round without news is therefore one request.
+
+| The server | What happens |
+| --- | --- |
+| Has sync tokens | It names what changed and what was removed. The changed events come fifty at a time |
+| Has none, or forgot ours | The ETags of all events are compared, and those that differ are read |
+| Stops halfway (507) | Asked again from the token it gave |
+| Says 429 or 503 | Wait as long as it asks, as with Google |
+
+A question that got no answer because the connection had ended is asked once more, on a new one.
+Radicale closes its connection after every answer without saying so, and about one round in ten
+failed on that. This is for reading alone: a change that got no answer goes by 14d.
+
+The first time, the events of the six weeks around today come first (`calendar-query`), then all.
+
+An event and its changed days are one text at the server. They are stored in one transaction, and a
+changed day that is no longer in the text goes with it.
+
+**What removes an event.** Only the server's word does, as with Google (section 4). What counts as
+that here was decided on 2026-12-28:
+
+| Answer | Result |
+| --- | --- |
+| The server names the event as removed, in its answer about changes | Removed |
+| The event isn't in a list of everything | Asked for by itself. Nothing is removed for this alone |
+| Asked for by itself: 404 or 410 | Removed |
+| Asked for by itself: anything else | Kept, and asked again in the next round |
+| The calendar isn't in the account's list, or answers 404 | The calendar is closed. Its events are kept, hidden |
+
+A 404 counts only when the calendar itself answered in the same round, so it is asked first. A
+server that is being repaired can say 404 to everything. A calendar that is closed is asked again
+once an hour, and comes back with its events when it answers. A removed event with a change that still waits keeps the
+change, and the person decides, as now.
+
+### 14d. Changes
+
+The queue is that of section 3. Sending an edit goes like this:
+
+1. Read the event with its ETag.
+2. Compare it with what it was before the edit. The same field changed elsewhere: ask.
+3. Write the changed lines into the text that was just read.
+4. `PUT` with `If-Match`. On 412, begin again, five times at most.
+5. Read it back, because a server may write it in its own way.
+
+- **A new event** goes to an address that Datebook chose, with `If-None-Match: *`. After a lost
+  answer it looks there first, so there is never a second one.
+- **An event's ID** is the name of its file when that has only small letters and digits, as in
+  those Datebook makes. For others it is 32 letters worked out from the address. A day of a
+  series has the ID that Google would give it. The engine counts on that form.
+- **One day of a series** is a part with `RECURRENCE-ID`. A day taken out is an `EXDATE` line.
+- **A series that moves or ends sooner.** Google drops its changed days by itself (section 5). A
+  CalDAV server leaves them, so Datebook takes them out, in the same `PUT`. The question to the
+  person and undo then mean the same in every account.
+- **Repeats go by the standard.** Google's own ways, such as no more than 730 days, are only for
+  Google's calendars (`as_google` in `book.rs`).
+- **Another calendar**, also in the same account, is a new event there and then a deletion here.
+  CalDAV has `MOVE`, but not every server lets it go between calendars. A series takes its changed
+  days and those that were taken out along, also between two Google accounts. With guests it isn't
+  offered, and a guest on one day of a series counts: the series and its days are one file there.
+- **Undo after a deletion** puts the event's text back at its old address. The copy keeps it for that.
+  A server that mails then invites the guests again, or tells the host the person's answer again, so
+  undo asks first.
+- **A time zone** goes along as `VTIMEZONE`, which the standard asks for. One with a name of its own
+  is worked out from its rules, as in calendar files.
+- **Notes** are plain text. A little HTML from a Google event becomes plain when the event moves.
+- **From a calendar file** an event keeps its `UID`. Its `ORGANIZER` and `ATTENDEE` lines are left
+  out, so nobody hears of it.
+- **A calendar's name and colour**, when changed here, are kept on this computer. At the server they
+  would change for everyone who shares it.
+
+### 14e. Who gets mail
+
+Google asks with each change whether to mail the guests. CalDAV doesn't. A server either sends
+nothing, or mails by itself whenever an event with guests is saved. Its answer to `OPTIONS` tells
+which: the second kind says `calendar-auto-schedule` (RFC 6638). Fastmail is of that kind.
+
+| | A server that mails | One that doesn't |
+| --- | --- | --- |
+| Inviting, or changing a meeting | Asks first. Then the server mails | Not offered |
+| Yes, Maybe, No | The server tells the host | Not offered |
+| Save Without Mail | Not offered | Not needed |
+| Deleting one's own meeting | Asks first. The guests get a cancellation | Deleted, and nobody hears of it |
+| Removing someone else's | Asks. Tells the host, or not, with `Schedule-Reply: F` | Removed |
+
+**Why there is no Save Without Mail.** The standard can keep a server quiet for one guest
+(`SCHEDULE-AGENT=NONE`). But when that is added to a guest who was invited before, the server has
+to send that guest a cancellation. So the quiet way would be the one that mails something false.
+
+**What Cyrus does.** The stand-in does the same (`engine/src/standin/dav.rs`), and
+`tools/caldav-servers` compares the mail of a real one with it.
+
+| Saved at Cyrus 3.12.4 | Mail |
+| --- | --- |
+| A new meeting, or other words or another time for one | An invitation to each guest |
+| One's own reminders, whether one is free, the same text again | None |
+| Someone is added or taken off | To that person alone |
+| A guest on one day of a series, whose series names no host | None, and no error either |
+| One day of a series is taken out | To its guests |
+| The meeting is deleted | A cancellation |
+| A deleted one is put back | An invitation again. For someone else's: the answer again, if there was one |
+| The person's answer | To the host. Also when it goes back to “not answered” |
+| Someone else's event is deleted | “Declined” to the host. With `Schedule-Reply: F` none |
+
+So a host goes on every part of a file as soon as someone is invited to one of its days. The kind
+of server is in the `DAV:` header of `OPTIONS`, which can come in several lines, and is read from
+the calendars' own folder: the server's front page doesn't say it.
+
+**When the kind is asked.** With the first list of calendars, then once a day, and for a server that
+never mails also right before each change of an event with guests. It is kept with the account
+(`mails ACCOUNT` in the table `meta`), because the windows have to know what to offer.
+
+**The guard.** Every change still says `all` or `none`. With `none`, a request to a server that
+mails passes only in these cases, and the guard finds that out from the request and the text it
+replaces:
+
+- Neither text has guests.
+- Nothing differs but the person's own reminders or, in someone else's event, whether they are
+  shown as free. By the standard a server sends nothing for those. The trial with Cyrus checks it.
+- It removes someone else's event with `Schedule-Reply: F`.
+
+Everything else is refused. A server whose kind isn't known yet counts as one that mails. The kinds
+of request that write are `PUT` and `DELETE` for a single event in a calendar the account has. A
+question about busy times is a `POST` to the outbox and changes nothing. The guard knows no other.
+With `all` nothing goes to a server that never mails: the guests would think that they were told.
+The builds for one calendar and between two accounts (`HACKING.md`) hold for CalDAV as well.
+
+**Other things about guests**
+
+- When a meeting gets another time, Datebook sets its guests to “not answered”, as Google does.
+- After a save, the server's `SCHEDULE-STATUS` tells for each guest whether the mail could go. A
+  number that begins with 3, 4 or 5 means that it couldn't, and the card says so.
+- A series and its days are one file, and the server looks at all of it. So a change of a day without
+  guests asks first too when another day has some (`told` in `book.rs`).
+- Removing someone else's event quietly is only for one that goes as a whole. A day that is taken
+  out of a series is a change of its text, and `Schedule-Reply` isn't for that.
+- A server is asked who is busy when it mails by itself, because both go through its outbox. Not
+  while its password is refused: each try could be the one that locks the account.
+- Guests are offered only in calendars that are the person's own. Fastmail sends nothing for a
+  calendar of someone else.
+- Whether an invitation from a mail gets into the calendar is up to the server. Fastmail does it
+  unless it is told not to. Datebook shows what is there.
+- `datebook --answer` is for a mail program that already mailed the answer. Here the server would
+  mail it a second time. So for such an account it changes nothing and ends with 4, until a trial
+  shows a way that doesn't.
+
+### 14f. Reminders
+
+- **Once, by themselves.** Olo's Calendar also reminds of these accounts. Fastmail has a tick to stop
+  that, and other CalDAV accounts have none. Olo writes down which event it reminds of and when
+  (`olo_protocol::calendar::Coming`, there since 2026.12.23 at least), with the event's address.
+  Before Datebook rings for one of these accounts, it reads that file. If Olo rings for the same
+  event at the same minute, Datebook doesn't.
+- When the file isn't from today, Olo's service isn't running, and Datebook rings.
+- It is read when a reminder is due, and at no other time.
+- **The standard reminder.** CalDAV has none that every program knows. Each such calendar gets one
+  in Datebook, 10 minutes before to begin with. It is written into each new event, so a phone
+  rings too. An event that is there already rings only for its own.
+
+### 14g. What is tested against
+
+| | What for |
+| --- | --- |
+| A stand-in CalDAV server, in `engine/src/standin` | Every test and picture. Invented accounts, one kind that mails and one that doesn't, the faults of section 12, and a list of the mail it would have sent |
+| Radicale, in a container | A real server that somebody else wrote |
+| Cyrus, in a container | The same, with scheduling. As far as is known it is what Fastmail runs |
+| An account at Fastmail | Later, if there is one. Reading first, then changes in a calendar its owner names |
+
+Fedora has both as packages, also for Arm. Their containers get no way out to the network, so no
+mail can leave.
+
+Both were tried on 2026-12-28, by `tools/caldav-servers` (`engine/tests/servers.rs`):
+
+- **Reading**: 125 events, a series with a day that moved and one taken out, a new, a changed and a
+  deleted event, a token the server doesn't know, and a refused password. What is there is put there
+  by requests of the test itself, not by Datebook.
+- **Changing**: a new event with odd characters, another time, a text with lines of another program,
+  one day of a series changed and one taken out, all of it undone, another calendar, a deletion and
+  its undo, and the same field changed in two places. After each, a second copy that begins empty
+  reads the same from the server.
+
+Cyrus gives an account a calendar of its own, and Radicale begins with none. Cyrus writes the words
+of `CATEGORIES:A,B` as two lines, so a text is compared by what it means there.
+
+- **Guests**: at Cyrus every row of the table in 14e, by the mail that it would send, which a small
+  program in the container writes down. Between two steps that mail stand those that shouldn't, so a
+  mail too many shows in the next one. Also when people are busy. At Radicale that nobody can be
+  invited, and that a meeting rings and goes.
+
+Olo has names for other lists and another server here too: `OLO_FASTMAIL_ACCOUNTS`,
+`OLO_FASTMAIL_SECRETS`, `OLO_CALENDAR_ACCOUNTS`, `OLO_CALENDAR_SECRETS` and
+`OLO_CALENDAR_SERVER`. They go together, like Google's three, and the server has to be on 127.0.0.1.
+A test that sets only Google's three has no other accounts: the real lists are never read then.
+
+New tests, beside those of section 13, which run for both providers where they can:
+
+| What would hurt | The test |
+| --- | --- |
+| Someone gets mail by accident | Every way to change an event with guests at a server that mails, then its list of mail |
+| What another program wrote gets lost | Change each field of a text with unknown lines, and compare the rest letter by letter |
+| An event disappears | A list leaves it out. A server says 404 to everything |
+| A wrong password locks the account | Count the requests after a 401 |
+| The password goes elsewhere | A redirect of a write, an `http` address, a search through logs and the copy |
+| A reminder comes twice, or not at all | Olo's file with the event, without it, and from yesterday |
+| Google's accounts change | All tests of today, unchanged |
 
 ## 15. The order of building
 
@@ -474,9 +772,12 @@ only cost time.
 | A | Accounts, sync, week, day, month, agenda, calendars and sets, the card for reading, Join, search, reminders | Reading only, after their owner agrees |
 | B | New Event, dragging, editing, repeats, guests and replies, Meet, undo, the key that works everywhere | Changes in one calendar that its owner names |
 | C | Finding a time, colleagues, focus time, invitations, year, the rest of section 6 in `UX.md` | The same |
+| D | The interface with Google behind it, then Fastmail and CalDAV for reading: accounts, sync, days, search, reminders, the first page, the texts | An account at Fastmail, when there is one: reading only, after its owner agrees |
+| E | Changes there without guests: New Event, dragging, editing, repeats, moving between accounts, blocks, calendar files, undo | The same, in one calendar that its owner names |
+| F | Guests, replies, busy times and Find a Time there. The README, the pictures and `NEWS.md` | Between accounts of that one person |
 
 Each ends with a report and pictures. A and B together are the first version to
-publish.
+publish. D, E and F were built on 2026-12-28. No account at Fastmail has been read yet.
 
 ## 16. What could go wrong
 
@@ -488,5 +789,11 @@ publish.
   The first window says what is wrong with an account, and the others go on without it.
 - **Very full calendars.** The first read may take a while. It shows progress, and the
   week in view comes first.
+- **CalDAV servers differ.** The standard leaves much to them, and each has faults of its own. Two
+  real ones in containers show some of it. Fastmail, iCloud and Nextcloud stay untried until
+  someone has an account there, and the README says which were tried.
+- **A server mails where it shouldn't.** The guard goes by the standard. `tools/caldav-servers`
+  runs against Cyrus with its mail caught, and compares each message with what was expected. Another
+  server can do it differently, Fastmail too, though it builds on Cyrus.
 - **The name.** A journal app for Mac is also called DateBook. For Olo that is probably
   no problem, but no trademark search was done.

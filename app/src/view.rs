@@ -3,6 +3,7 @@
 //! event's card over it.
 
 use datebook_core::{
+    account::{self, Keeper},
     book::Shown,
     queue::Held,
     store::Trouble,
@@ -53,8 +54,13 @@ pub fn copy(text: String) {
 
 /// A square button with a sign: quiet until the pointer is over it.
 pub fn tool(id: impl Into<SharedString>, name: impl Into<SharedString>, k: Mark, on_click: impl Fn(&ClickEvent, &mut WindowCx) + 'static) -> Control {
+    tool_of(24.0, id, name, k, on_click)
+}
+
+/// One that is less high, for a line with another close over it.
+pub fn tool_of(high: f32, id: impl Into<SharedString>, name: impl Into<SharedString>, k: Mark, on_click: impl Fn(&ClickEvent, &mut WindowCx) + 'static) -> Control {
     let name: SharedString = name.into();
-    control(id.into(), 24.0, 24.0, move |g, b, s: ControlState| {
+    control(id.into(), 24.0, high, move |g, b, s: ControlState| {
         let p = theme::palette();
         let b = style::snap(g, b);
         if s.pressed {
@@ -93,19 +99,25 @@ pub fn wrong(a: &Shown) -> Option<Foot> {
         Some(left.div_ceil(60).max(1) as usize)
     };
     let integrations = || vec![(w("Open Integrations"), "integrations")];
+    let (kind, who) = (account::keeper(&a.account.address), account::keeper_name(&a.account.address));
     if !a.account.allowed {
         return Some((w("sign in again and allow Calendar.").into(), integrations()));
     }
     Some(match a.state.why? {
         Why::Unreachable => match again() {
-            Some(n) => (count(n, "Google can’t be reached. Trying again in 1 minute.", "Google can’t be reached. Trying again in {n} minutes."), vec![(w("Try Now"), "sync")]),
-            None => (w("Google can’t be reached.").into(), vec![(w("Try Now"), "sync")]),
+            Some(n) => (words::fill(count(n, "{} can’t be reached. Trying again in 1 minute.", "{} can’t be reached. Trying again in {n} minutes.").into(), &[&who]), vec![(w("Try Now"), "sync")]),
+            None => (say!("{} can’t be reached.", who), vec![(w("Try Now"), "sync")]),
         },
-        Why::Wait => (w("Google asked Datebook to wait.").into(), Vec::new()),
+        Why::Wait => (say!("{} asked Datebook to wait.", who), Vec::new()),
+        Why::SignIn if kind != Keeper::Google => (say!("{} doesn’t accept this password.", who), integrations()),
         Why::SignIn => (w("sign in again.").into(), integrations()),
         Why::ApiOff => (w("the Google Calendar API is off.").into(), vec![(w("Turn On…"), "turn-on")]),
+        Why::NotAllowed if kind == Keeper::Fastmail => (w("This app password gives no access to calendars.").into(), integrations()),
+        Why::NotAllowed if kind == Keeper::Other => (say!("{} gives no access to calendars with this password.", who), integrations()),
         Why::NotAllowed => (w("sign in again and allow Calendar.").into(), integrations()),
-        Why::Refused => (say!("Google refused: {}", a.state.words), vec![(w("Try Now"), "sync")]),
+        Why::NoCalendars => (say!("{} has no calendars for this account.", who), vec![(w("Try Now"), "sync")]),
+        Why::NoHttps => (say!("The address of {} has no https.", who), integrations()),
+        Why::Refused => (say!("{} refused: {}", who, a.state.words), vec![(w("Try Now"), "sync")]),
     })
 }
 
@@ -120,12 +132,18 @@ fn state_line(v: &Main, offers: bool) -> Option<Foot> {
     }
     let all: Vec<&Shown> = v.book.accounts.iter().collect();
     let waits = v.book.waiting.iter().filter(|w| w.held == Held::Waits).count();
+    let keeper = |a: &str| account::keeper_name(a).to_owned();
     // (No network: every account says the same.)
     if !olo_net::online() || !all.is_empty() && all.iter().all(|a| a.state.why == Some(Why::Unreachable)) && all.len() > 1 {
         let last = all.iter().filter_map(|a| a.state.synced).min();
-        let said = if olo_net::online() { w("Google can’t be reached.") } else { w("Offline.") };
+        let first = all.first().map(|a| keeper(&a.account.address)).unwrap_or_default();
+        let said = match olo_net::online() {
+            false => w("Offline.").to_string(),
+            true if all.iter().all(|a| keeper(&a.account.address) == first) => say!("{} can’t be reached.", first),
+            true => w("None of your accounts can be reached.").into(),
+        };
         let more = match last {
-            _ if waits > 0 => count(waits, "1 change goes to Google when you’re back.", "{n} changes go to Google when you’re back."),
+            _ if waits > 0 => count(waits, "1 change goes out when you’re back.", "{n} changes go out when you’re back."),
             Some(t) => say!("Last synced at {}.", words::moment(t, &v.now)),
             None => String::new(),
         };
@@ -140,7 +158,8 @@ fn state_line(v: &Main, offers: bool) -> Option<Foot> {
             Held::Clash if more > 1 => say!("{} events were changed elsewhere too.", more),
             Held::Clash => say!("“{}” was changed elsewhere too.", title),
             Held::Asks => say!("“{}” has guests now. May they hear of your change?", title),
-            _ => count(more, "Google refused 1 change.", "Google refused {n} changes."),
+            _ if more == 1 => say!("{} refused 1 change.", keeper(&x.change.calendar.account)),
+            _ => count(more, "1 change was refused.", "{n} changes were refused."),
         };
         return Some((said, vec![(w("Show"), "held-show")]));
     }
@@ -158,7 +177,7 @@ fn state_line(v: &Main, offers: bool) -> Option<Foot> {
     // A calendar whose events are still on their way.
     let first = all.iter().any(|a| a.state.synced.is_none() && a.state.why.is_none());
     if first && v.running {
-        return Some((w("Getting your events from Google…").into(), Vec::new()));
+        return Some((w("Getting your events…").into(), Vec::new()));
     }
     if let Some(f) = update::foot(v, offers) {
         return Some(f);
@@ -166,13 +185,13 @@ fn state_line(v: &Main, offers: bool) -> Option<Foot> {
     if v.read_only() {
         return Some((w("Read-only. Changes are off.").into(), vec![(w("Turn Off…"), "read-only:no")]));
     }
-    // (This offer comes last.)
+    // (This offer comes last. Its buttons stand as those of an update.)
     let Where::Elsewhere(app) = &v.files else { return None };
     if !v.settings.ask_files || v.not_now || !offers {
         return None;
     }
     let said = app.as_ref().map_or_else(|| w("No app opens calendar files.").into(), |a| say!("Calendar files open in {}.", a));
-    Some((said, vec![(w("Use Datebook"), "calendar-files"), (w("Not Now"), "calendar-files-later"), (w("Don’t Ask Again"), "ask-files:no")]))
+    Some((said, vec![(w("Don’t Ask Again"), "ask-files:no"), (w("Not Now"), "calendar-files-later"), (w("Use Datebook"), "calendar-files")]))
 }
 
 fn foot_line(f: Foot, cx: &mut Cx<Main>) -> Element {
@@ -187,6 +206,8 @@ fn foot_line(f: Foot, cx: &mut Cx<Main>) -> Element {
     .inset_0();
     let mut row = div().relative().w_full().h(px(FOOT)).flex_shrink_0().px(px(m::WINDOW_INSET)).flex().flex_row().items_center().gap(px(m::SPACING)).child(line);
     row = row.child(div().flex_1().min_w_0().child(StringView::new(f.0).color(style::secondary_text(&p)).cut(true)));
+    // (Each has an ID of its own. By that Olo knows that Stop has just come in
+    // the place of Install, and lets the rest of a double click go by.)
     for (word, command) in f.1 {
         row = row.child(Button::new(word).id(format!("state-{command}")).small().beside(style::PLAIN_SIZE).on_click(does(cx, command)));
     }
@@ -524,7 +545,7 @@ fn meeting(v: &Main, room: f32, cx: &mut Cx<Main>) -> Option<Element> {
 /// Why the copy can't be used.
 fn trouble(t: &Trouble, cx: &mut Cx<Main>) -> Element {
     let e = match t {
-        Trouble::Newer => EmptyState::new(w("A newer Datebook made this copy")).detail(w("Install the newest release to open it again. Your calendars are safe at Google.")),
+        Trouble::Newer => EmptyState::new(w("A newer Datebook made this copy")).detail(w("Install the newest release to open it again. Your calendars are safe in your accounts.")),
         Trouble::DiskFull => EmptyState::new(w("The disk is full")).detail(w("Datebook needs some room for its copy of your calendars.")).action(w("Try Again"), does(cx, "sync")),
         Trouble::Other(why) => EmptyState::new(w("The copy on this computer can’t be used")).detail(why.clone()).action(w("Try Again"), does(cx, "sync")),
     };

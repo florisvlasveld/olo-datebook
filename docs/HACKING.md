@@ -47,10 +47,11 @@ The two variables keep the build tree small.
 
 | Command | What it checks |
 | --- | --- |
-| `tools/build TAG --test --clippy` | The engine against the stand-in Google, and the app's own rules |
+| `tools/build TAG --test --clippy` | The engine against the stand-ins, and the app's own rules |
 | `tools/app-test [--jobs N] [NAME...]` | The whole program on headless desktops, each test on its own |
-| `tools/ui-lint --review --screen 2560x1600 --scales 1,1.25,1.5,1.75,2` | The layout of 57 windows, light and dark |
+| `tools/ui-lint --review --screen 2560x1600 --scales 1,1.25,1.5,1.75,2` | The layout of 72 windows, light and dark |
 | `tools/ui-lint --tiles --screen 2560x1600 --scales 2` | The same in every tiling layout |
+| `tools/caldav-servers test [radicale] [cyrus]` | Reading, changing and inviting at two real CalDAV servers, in containers without a network |
 | `tools/pictures [FOLDER]` | Takes the pictures in `docs/pictures` |
 | `tools/desk start NAME`, `app`, `do`, `tree`, `shot`, `tell`, `stop` | A desktop to try something by hand |
 
@@ -84,7 +85,7 @@ back, whatever a window allows:
 
 | Variable | What it does |
 | --- | --- |
-| `DATEBOOK_ONLY_CALENDAR=ID` | Changes go to the calendar with that ID alone |
+| `DATEBOOK_ONLY_CALENDAR=ID` | Changes go to the calendar with that ID alone. At another server than Google's that is the account and the path: `"fastmail:ADDRESS /dav/…/"` |
 | `DATEBOOK_ONLY_BETWEEN=ID,ID` | Changes go to those calendars alone, and nobody is invited but the people they are of |
 | `DATEBOOK_READ_ONLY=1` | Changes are off until the person turns them on |
 
@@ -95,6 +96,9 @@ The first try with a real account is always built with one of the first two.
 `tools/first-look` reads the accounts of Olo's Integrations once with a release build:
 
     cd work/olo-v2026.12.23 && cargo build --release -p datebook-core --example first_look
+
+It reads Google's accounts. With `--elsewhere` it reads those at Fastmail and other CalDAV servers
+instead, and not Google's. `tools/first-changes` and `tools/first-guests` take Google's alone.
 
 It keeps nothing, opens no window and prints counts, kinds and repeat rules without
 dates. It also asks Google to work out half a year of repeats itself and compares every
@@ -182,7 +186,40 @@ A test tells it what goes wrong with a POST to `<api>/standin`:
 | `{"releases": […], "files": {NAME: PATH}}` | It is GitHub as well: these are the releases of Datebook |
 | `{"asked": true}` | Answers with every request so far |
 
-What it assumes about Google, to check when the first real account is read:
+### The one for Fastmail and CalDAV
+
+The same program is a CalDAV server too (`engine/src/standin/dav.rs`), with an account at Fastmail
+and one at cloud.example.org. `tools/desk start NAME --accounts ordinary+both` has them beside
+Google's, and `none+fastmail` has only that one. Five variables point a program at it:
+`OLO_FASTMAIL_ACCOUNTS`, `OLO_FASTMAIL_SECRETS`, `OLO_CALENDAR_ACCOUNTS`, `OLO_CALENDAR_SECRETS` and
+`OLO_CALENDAR_SERVER`. They go together, and the server has to be on 127.0.0.1. With Google's three
+alone there are no other accounts.
+
+A test tells it something with a POST to `<server>standin`, and `tools/desk dav NAME JSON` does the
+same by hand. A calendar is named by its path, an event by its file.
+
+| JSON | What happens |
+| --- | --- |
+| `{"put": {"account": …, "calendar": …, "file": …, "text": …}}` | Somebody makes or changes an event |
+| `{"remove": …}`, `{"vanish": …}`, `{"unlist": …}` | One is deleted, is gone without a word, or is left out of every list |
+| `{"forget": {"account": …, "calendar": …}}` | Its sync tokens are too old |
+| `{"calendar": …}`, `{"away": …}` | A calendar is made or changed, or is gone |
+| `{"password": {"account": …, "password": …}}` | The app password is another one from now on |
+| `{"unnamed": ACCOUNT}` | The server knows no mail address of the person, as Radicale |
+| `{"fault": …}`, `{"clear": true}` | As with Google. `path` can be a method too, such as `REPORT` |
+| `{"asked": true}`, `{"page": 10}` | Every request so far, and how many changes come at once |
+| `{"files": {"account": …, "calendar": …}}`, `{"text": {…, "file": …}}` | Answers with the names of a calendar's events, and with one as it is now |
+| `{"mail": true}` | Answers with the mail that it would have sent, as Cyrus does it (`DESIGN.md`, section 14e). None can go to `@nowhere.example` |
+| `{"busy": {"account": …, "address": …, "times": [[FROM, TO]…]}}` | When someone else is busy, in UTC (`20270113T090000Z`) |
+| `{"mails": ACCOUNT}` | This server mails guests by itself from now on |
+
+`tools/caldav-servers run radicale` (or `cyrus`) keeps a real one running and says where it is. Its
+image is made once from Fedora's packages (`localhost/datebook-dav`), and the container and its
+files are gone when it stops. The mail that Cyrus would send is in a file, whose name it says too.
+
+### What it assumes about Google
+
+To check when the first real account is read:
 
 - An all-day event has only the reminders of its own. Google keeps the standard ones
   for such events out of its API, so Datebook can't ring them.
@@ -209,6 +246,9 @@ What it assumes about Google, to check when the first real account is read:
 - What stands beside the days can be at their left (the sidebar, Find a Time) or at their
   right (a list while the sidebar is hidden). Where the days begin is `Main::origin`, which
   counts only the left; how wide they are is `main_width`, which counts both.
+- Why something can't be done shows as a hint, and a hint isn't in the tree that `tools/app-test`
+  reads. There, `do` answers `"ok": false`, which `t.do(…, ok=False)` lets through. What it says takes a
+  picture.
 - With Read-only on, nothing is written: `with-changes-off-nothing-is-written` runs
   every command of every menu to check it.
 - A default button also takes Return from a text field in its window. A field that
@@ -223,6 +263,8 @@ What it assumes about Google, to check when the first real account is read:
   passes that way without testing anything.
 - `tip::show_now` with the key of a tip that shows does nothing, also when the text is
   another one. `tip::retext` changes it. A tip never moves.
+- The lint passes over words that end in “…”: it takes that for meant. Whether a text fits in
+  another language takes a picture. (The Russian line about an app password didn't, and wraps now.)
 - The kit takes ⌃⌘N for ⌘N while a window of the app is in front.
 - Not every key reaches an app. Olo keeps ⌃1 to ⌃9 for its workspaces. ⌘ with an arrow comes
   as Home or End, and ⌘[ and ⌘] as Alt with an arrow, but for apps whose ID begins with
@@ -315,7 +357,8 @@ it stands there.
 desktop entry and icon, the installer and the licences. `.github/workflows/build.yml` does the same
 for each Olo release, on both kinds of computer, after every test of the windows passed on Olo's
 own published programs. The top part of `NEWS.md` goes into the notes of the release, where
-What’s New leads: write there what changed before a release with changes of our own.
+What’s New leads: write there what changed before a release with changes of our own. That is
+the first `##` and all under it, so one release has one, with a `###` for each of its parts.
 
 A finished archive can be tried on another Olo than the one it was built for. Make a folder
 with links to everything in `work/olo-TAG`, but with a copy of its `tools` and a

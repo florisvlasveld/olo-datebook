@@ -9,8 +9,10 @@ use jiff::{Timestamp, ToSpan as _, Zoned, civil::Date, tz::TimeZone};
 use serde_json::{Value, json};
 
 use crate::{
-    model::{CalId, Event, Kind, Reply, Status, text, yes},
-    net::{Api, Fault, escape},
+    account,
+    model::{Event, Kind, Reply, Status, text, yes},
+    net::Fault,
+    server::Server,
 };
 
 /// From when to when, in seconds.
@@ -144,27 +146,35 @@ pub struct Own {
     pub with: Vec<String>,
 }
 
+/// The same, with accounts by their keys.
+pub fn ask_from(accounts: &[String], who: &[String], within: Span, own: Option<&Own>) -> Result<Vec<Person>, (String, Fault)> {
+    let all: Vec<_> = accounts.iter().map(|a| account::connect(a)).collect();
+    ask(&all.iter().map(|s| &**s).collect::<Vec<_>>(), who, within, own)
+}
+
 /// Asks when people are busy. The first account asks for everyone, and each
 /// next one for those that the ones before it can't see. An account that
-/// can't be reached is passed over, unless that leaves nobody who can.
-pub fn ask(apis: &[Api], who: &[String], (from, to): Span, own: Option<&Own>) -> Result<Vec<Person>, Fault> {
+/// can't be reached is passed over, unless that leaves nobody who can. Then
+/// the answer is what went wrong, and at whose server.
+pub fn ask(servers: &[&dyn Server], who: &[String], within: Span, own: Option<&Own>) -> Result<Vec<Person>, (String, Fault)> {
     let mut found: Vec<Option<(usize, Vec<Span>)>> = vec![None; who.len()];
     let mut fault = None;
     let mut answered = false;
-    for (n, api) in apis.iter().enumerate() {
+    for (n, server) in servers.iter().enumerate() {
         let left: Vec<usize> = (0..who.len()).filter(|i| found[*i].is_none()).collect();
         for part in left.chunks(AT_ONCE) {
             let names: Vec<&str> = part.iter().map(|i| who[*i].as_str()).collect();
-            match api.free(from, to, &names) {
-                Ok(said) => {
+            match server.busy(&names, within) {
+                Ok(None) => break,
+                Ok(Some(said)) => {
                     answered = true;
-                    for i in part {
-                        found[*i] = times_of(&said, &who[*i]).map(|t| (n, t));
+                    for (i, times) in part.iter().zip(said) {
+                        found[*i] = times.map(|t| (n, t));
                     }
                 }
                 Err(e) => {
                     tracing::info!("when people are busy: {e}");
-                    fault = fault.or(Some(e));
+                    fault = fault.or(Some((server.name().to_owned(), e)));
                 }
             }
         }
@@ -179,7 +189,7 @@ pub fn ask(apis: &[Api], who: &[String], (from, to): Span, own: Option<&Own>) ->
         for part in work.chunks_mut(each) {
             s.spawn(move || {
                 for (p, n, times) in part {
-                    look_closer(&apis[*n], p, times, (from, to), own);
+                    servers[*n].closer(p, times, within, own);
                 }
             });
         }
@@ -187,39 +197,10 @@ pub fn ask(apis: &[Api], who: &[String], (from, to): Span, own: Option<&Own>) ->
     Ok(out)
 }
 
-/// What someone has, and the hours they work, where they let that be
-/// seen.
-fn look_closer(api: &Api, p: &mut Person, times: &[Span], (from, to): Span, own: Option<&Own>) {
-    let calendar = format!("calendars/{}", escape(&p.address));
-    p.hours = api.get(&format!("{calendar}?fields=timeZone,workingHours")).ok().as_ref().and_then(Hours::read);
-    let stamp = |t: i64| escape(&Timestamp::from_second(t).unwrap_or_default().to_string());
-    // (Two hundred and fifty are weeks of anyone's time. What isn't among
-    // them is there as busy.)
-    let said = api.get(&format!("{calendar}/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin={}&timeMax={}", stamp(from), stamp(to)));
-    let id = CalId::new(&api.address, &p.address);
-    let events: Vec<Event> = said.as_ref().ok().and_then(|v| v.get("items")).and_then(Value::as_array).into_iter().flatten().filter_map(|v| Event::read(&id, v, None)).collect();
-    let details = events.iter().any(|e| !e.title.is_empty());
-    let home = said.as_ref().ok().and_then(|v| olo_calendar::event::zone(text(v, "timeZone")).filter(|_| !text(v, "timeZone").is_empty()));
-    p.sees = if details { Sees::Details } else { Sees::Busy };
-    let own = own.filter(|o| o.with.iter().any(|a| a.eq_ignore_ascii_case(&p.address)));
-    p.busy = lay_over(times, &events, home.as_ref().unwrap_or(&TimeZone::UTC), own);
-}
-
-/// What Google's answer has about one person. None: they can't be seen.
-fn times_of(said: &Value, address: &str) -> Option<Vec<Span>> {
-    // (Google may write an address in small letters.)
-    let of = said.get("calendars")?.as_object()?.iter().find(|(k, _)| k.eq_ignore_ascii_case(address))?.1;
-    if of.get("errors").and_then(Value::as_array).is_some_and(|e| !e.is_empty()) {
-        return None;
-    }
-    let at = |v: &Value, k: &str| text(v, k).parse::<Timestamp>().ok().map(|t| t.as_second());
-    Some(together(of.get("busy")?.as_array()?.iter().filter_map(|b| Some((at(b, "start")?, at(b, "end")?))).collect()))
-}
-
 /// Someone's busy times with the names of what is in them. The times are
 /// what counts: an event outside them takes no time, and time without an
 /// event is busy all the same.
-fn lay_over(times: &[Span], events: &[Event], home: &TimeZone, own: Option<&Own>) -> Vec<Busy> {
+pub(crate) fn lay_over(times: &[Span], events: &[Event], home: &TimeZone, own: Option<&Own>) -> Vec<Busy> {
     let mut out: Vec<Busy> = Vec::new();
     let mut named: Vec<Span> = Vec::new();
     for e in events {
@@ -342,6 +323,7 @@ pub(crate) fn question((from, to): Span, who: &[&str]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::CalId;
 
     const H: i64 = 3600;
 
