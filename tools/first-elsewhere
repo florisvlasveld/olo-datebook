@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Tries an account at Fastmail or another CalDAV server, and says where the
+# server does something else than Datebook expects.
+# engine/examples/first_elsewhere.rs has the rest.
+#
+#   tools/first-elsewhere where NAME FILE   finds the calendar NAME and writes
+#                                           what a build calls it to FILE
+#   tools/first-elsewhere                   the trial, and all of it deleted
+#   tools/first-elsewhere "a series"        one part of it
+#   tools/first-elsewhere --clean           only delete what an earlier one left
+#
+# Build it first, in the tree of an Olo release. For `where` any build will do.
+# For events without guests, in that calendar alone:
+#   DATEBOOK_ONLY_CALENDAR="$(cat FILE)" cargo build --release -p datebook-core --example first_elsewhere
+# For invitations between that account and one at Google of the same person:
+#   DATEBOOK_ONLY_BETWEEN="GOOGLE,$(cat FILE)" cargo build …
+#
+# With DATEBOOK_BY_HAND=1 it waits until the person answers the mail that they
+# get at Google. That is for an account there that adds an invitation to the
+# calendar only after an answer.
+#
+# An agent may run it only with the account and the calendar that their owner
+# named. FILE has an address in it: it stays out of the repository. With the
+# variables of tools/desk it uses a stand-in, for a trial.
+set -euo pipefail
+umask 077
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+TREE=${OLO_TREE:-$(ls -d "$REPO"/work/olo-v* | sort -V | tail -1)}
+BIN=${FIRST_ELSEWHERE:-$TREE/target/release/examples/first_elsewhere}
+[ -x "$BIN" ] || { echo "first-elsewhere: build it first (see the top of this file)" >&2; exit 2; }
+folder=$(mktemp -d /var/tmp/datebook-first-elsewhere.XXXXXX)
+trap 'rm -rf "$folder"' EXIT
+"$BIN" "$folder" "$@"

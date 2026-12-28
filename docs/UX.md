@@ -170,6 +170,11 @@ as the week has it over its end, and in Day it stands in the panel at the right.
 week stays bright and usable: clicking another event shows that one in the card.
 Escape, the cross or a click on an empty place closes it.
 
+You move the card by its bar at the top, to see what is under it. It stays within the window, and
+stays where you put it for as long as it is open, also when you go to the next of its series. The
+card of another event stands beside that one again. Escape while you move it, or a double-click on
+the bar, puts it back. (Asked on 2026-12-28.)
+
 Only lines with something in them show. A plus at the foot of the list adds Place,
 Guests, Video, Reminder, Repeat or Notes. A click on a line edits it there. Files can
 be seen and opened, not added: that takes access to Google Drive.

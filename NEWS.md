@@ -3,6 +3,13 @@
 The newest first. The top part also stands with each release, where What’s New in
 Datebook leads.
 
+## The card can be moved
+
+- You can move the card of an event by its bar at the top, to see what is under it before you
+  answer. It stays there until you close it, and a double-click on the bar puts it back.
+- Datebook was tried with an account at Fastmail. Reading, changes, guests and answers all work
+  there, also between Fastmail and Google.
+
 ## Fastmail, other CalDAV servers and your guests' day
 
 ### Fastmail and other CalDAV servers

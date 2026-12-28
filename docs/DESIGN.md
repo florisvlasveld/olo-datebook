@@ -699,8 +699,9 @@ The builds for one calendar and between two accounts (`HACKING.md`) hold for Cal
   while its password is refused: each try could be the one that locks the account.
 - Guests are offered only in calendars that are the person's own. Fastmail sends nothing for a
   calendar of someone else.
-- Whether an invitation from a mail gets into the calendar is up to the server. Fastmail does it
-  unless it is told not to. Datebook shows what is there.
+- Whether an invitation from a mail gets into the calendar is up to the server. At Fastmail the
+  person sets from whom (anyone, or only their contacts) and in which calendar. Google can be set to
+  wait for an answer to the mail. Datebook shows what is there.
 - `datebook --answer` is for a mail program that already mailed the answer. Here the server would
   mail it a second time. So for such an account it changes nothing and ends with 4, until a trial
   shows a way that doesn't.
@@ -725,7 +726,7 @@ The builds for one calendar and between two accounts (`HACKING.md`) hold for Cal
 | A stand-in CalDAV server, in `engine/src/standin` | Every test and picture. Invented accounts, one kind that mails and one that doesn't, the faults of section 12, and a list of the mail it would have sent |
 | Radicale, in a container | A real server that somebody else wrote |
 | Cyrus, in a container | The same, with scheduling. As far as is known it is what Fastmail runs |
-| An account at Fastmail | Later, if there is one. Reading first, then changes in a calendar its owner names |
+| An account at Fastmail | Since 2026-12-28, with `tools/first-elsewhere`: reading first, then changes in a calendar its owner names, then invitations between their own accounts |
 
 Fedora has both as packages, also for Arm. Their containers get no way out to the network, so no
 mail can leave.
@@ -777,7 +778,7 @@ New tests, beside those of section 13, which run for both providers where they c
 | F | Guests, replies, busy times and Find a Time there. The README, the pictures and `NEWS.md` | Between accounts of that one person |
 
 Each ends with a report and pictures. A and B together are the first version to
-publish. D, E and F were built on 2026-12-28. No account at Fastmail has been read yet.
+publish. D, E and F were built on 2026-12-28, and that day an account at Fastmail was read too.
 
 ## 16. What could go wrong
 
@@ -790,8 +791,8 @@ publish. D, E and F were built on 2026-12-28. No account at Fastmail has been re
 - **Very full calendars.** The first read may take a while. It shows progress, and the
   week in view comes first.
 - **CalDAV servers differ.** The standard leaves much to them, and each has faults of its own. Two
-  real ones in containers show some of it. Fastmail, iCloud and Nextcloud stay untried until
-  someone has an account there, and the README says which were tried.
+  real ones in containers show some of it. iCloud and Nextcloud stay untried until
+  someone has an account there, and the README says which were tried. (Fastmail was, on 2026-12-28.)
 - **A server mails where it shouldn't.** The guard goes by the standard. `tools/caldav-servers`
   runs against Cyrus with its mail caught, and compares each message with what was expected. Another
   server can do it differently, Fastmail too, though it builds on Cyrus.

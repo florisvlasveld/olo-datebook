@@ -98,7 +98,8 @@ The first try with a real account is always built with one of the first two.
     cd work/olo-v2026.12.23 && cargo build --release -p datebook-core --example first_look
 
 It reads Google's accounts. With `--elsewhere` it reads those at Fastmail and other CalDAV servers
-instead, and not Google's. `tools/first-changes` and `tools/first-guests` take Google's alone.
+instead, and not Google's. `tools/first-changes` and `tools/first-guests` take Google's alone;
+`tools/first-elsewhere` is for the others.
 
 It keeps nothing, opens no window and prints counts, kinds and repeat rules without
 dates. It also asks Google to work out half a year of repeats itself and compares every
@@ -164,6 +165,38 @@ On 2026-12-25 it ran between two real accounts, with every part. What it taught 
 
 Not tried with a real account: moving an event to another calendar or account, and a “Busy”
 block in one account for an event in another.
+
+## The first changes at Fastmail or another server
+
+`tools/first-elsewhere` does both for such an account. First it finds the calendar that its owner
+named, reading only, and writes what a build calls it to a file. That has the account's address,
+so the file stays out of the repository:
+
+    cd work/olo-v2026.12.25 && cargo build --release -p datebook-core --example first_elsewhere
+    tools/first-elsewhere where "Datebook test" FILE
+
+Then it is built again, for that calendar alone, and makes, changes and deletes events without
+guests:
+
+    DATEBOOK_ONLY_CALENDAR="$(cat FILE)" cargo build --release -p datebook-core --example first_elsewhere
+    tools/first-elsewhere
+
+Built with `DATEBOOK_ONLY_BETWEEN="GOOGLE,$(cat FILE)"` it invites the owner's account at Google
+from there, and the other way round. An invitation that the server puts in another calendar than
+the named one is only looked at. After every step it compares its copy with one that begins anew,
+and at the end it deletes its events and checks that all others in the calendar are the version
+they were. `--clean` only deletes what a trial that was cut off left.
+
+On 2026-12-28 it ran at Fastmail. Every part without guests went as expected. Fastmail mailed an
+invitation, another time and a cancellation, each once, and nothing about a reminder. It says
+“Service unavailable” (5.1) when it is asked when the person themselves is busy. At first neither
+side put the other's invitation in the calendar by itself: Google waited for an answer to the mail
+(`DATEBOOK_BY_HAND=1` waits for that), and at Fastmail its owner sets whose invitations it adds, and
+in which calendar. With that set, answers, other times and cancellations went both ways in 5 to 16
+seconds, and nothing went wrong.
+
+Rehearse a change of the trial against the stand-in first (`ordinary+fastmail`): no mail arrives
+there, and it knows no busy times that it wasn't told, so those lines go wrong.
 
 ## The stand-in Google
 

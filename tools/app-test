@@ -409,6 +409,29 @@ class T:
         c = self.place(w)
         self.ts("drag", c["x"] + a[0], c["y"] + a[1], c["x"] + b[0], c["y"] + b[1])
 
+    def twice(self, x, y, again):
+        """A double click there, on the screen. Two clicks within 0.4 seconds
+        are one to Olo. On a busy computer the compositor passes the second
+        one on later than it was sent. Then `again` puts back what a single
+        one did, and it is tried once more. False: it never came to that."""
+        click = json.dumps({"type": "synthetic", "events": [{"type": "button", "button": 0x110, "pressed": on} for on in (True, False)]})
+        def presses():
+            """When the program heard of each, in seconds."""
+            heard = re.findall(r"\[(\d+):(\d+):([\d.]+)\] .*wl_pointer.*\.button\(\d+, \d+, 272, 1\)", (self.d.dir / "datebook.log").read_text())
+            return [int(h) * 3600 + int(m) * 60 + float(s) for h, m, s in heard]
+        for _ in range(8):
+            self.ts("move", x, y)
+            before = len(presses())
+            self.ts("ipc", click)
+            time.sleep(0.12)
+            self.ts("ipc", click)
+            first, second = self.wait("both clicks", lambda: len(p := presses()[before:]) == 2 and p)
+            if (second - first) % 86400 < 0.38:
+                return True
+            again()
+        print("note: no two clicks came within 0.4 s of each other here, so that wasn't tried")
+        return False
+
     def notifications(self):
         """Starts Olo's notification server here."""
         bus = self.d.own()["DBUS_SESSION_BUS_ADDRESS"]
@@ -1223,6 +1246,84 @@ def a_card_comes_from_the_side_of_its_event():
 
 
 @test
+def the_card_is_moved_by_its_bar():
+    t = yield T("bar")
+    own = t.env
+    t.env = lambda: {**own(), "WAYLAND_DEBUG": "1"}
+    t.app()
+    card = lambda: t.node("Dialog", "", "Datebook")
+    still = lambda: (lambda n: (n["x"], n["y"]))(t.still("the card", card))
+    near = lambda a, b: abs(a[0] - b[0]) <= 1 and abs(a[1] - b[1]) <= 1
+    t.do("event:" + t.key_of("Dentist"))
+    n = t.still("the card", card)
+    first = still()
+    c = t.place(t.d.window("Datebook"))
+    name = next(x for x in t.nodes() if x["role"] == "Button" and n["x"] < x["x"] < n["x"] + 40 and abs(x["y"] - n["y"]) < 4)
+    free = lambda at: ((name["x"] + name["width"] + n["x"] + n["width"] - 64) / 2 - first[0] + at[0], at[1] + 16)
+    was = t.slab("Dentist")
+    # By the bar, as far as the pointer goes.
+    a = free(first)
+    t.pull(a, (a[0] - 150, a[1] + 60))
+    put = (first[0] - 150, first[1] + 60)
+    t.wait("the card where it was put", lambda: near(still(), put))
+    assert t.slab("Dentist") == was, "the event moved"
+    # A field that is open stays open, with the keyboard.
+    t.do("edit:title")
+    t.wait("the title's field", lambda: (f := t.node("TextInput", "Title")) and f.get("focused"))
+    t.pull(free(put), (free(put)[0] + 40, free(put)[1] + 10))
+    put = (put[0] + 40, put[1] + 10)
+    t.wait("the card there", lambda: near(still(), put))
+    assert t.node("TextInput", "Title").get("focused"), "the field lost the keyboard"
+    t.key(ESC)
+    t.wait("no field", lambda: not t.node("TextInput", "Title"))
+    # By the calendar's name, which isn't a click on it then.
+    a = (put[0] + 40, put[1] + 16)
+    t.pull(a, (a[0] + 60, a[1] - 40))
+    put = (put[0] + 60, put[1] - 40)
+    t.wait("the card there", lambda: near(still(), put))
+    assert not t.menu(), "its menu opened"
+    t.ts("click", c["x"] + put[0] + 40, c["y"] + put[1] + 16)
+    t.wait("the menu with calendars", lambda: t.menu())
+    t.key(ESC)
+    t.wait("no menu", lambda: not t.menu())
+    assert near(still(), put)
+    # Not out of the window.
+    a = free(put)
+    t.pull(a, (a[0] + 3000, a[1] + 3000))
+    right, low = still()
+    assert 0 < c["width"] - right - n["width"] <= 9 and 0 < c["height"] - low - card()["height"] <= 9, (right, low, c)
+    # Escape puts it back where it was, also with the pointer still down.
+    a = free((right, low))
+    t.ts("down", c["x"] + a[0], c["y"] + a[1])
+    t.ts("move", c["x"] + a[0] - 100, c["y"] + a[1] - 100)
+    t.wait("the card under the pointer", lambda: near(still(), (right - 100, low - 100)))
+    t.key(ESC)
+    t.wait("the card back", lambda: near(still(), (right, low)))
+    t.ts("move", c["x"] + a[0] - 50, c["y"] + a[1] - 50)
+    t.ts("up", c["x"] + a[0] - 50, c["y"] + a[1] - 50)
+    assert near(still(), (right, low))
+    # Twice on the bar: beside its event again.
+    if t.twice(c["x"] + a[0], c["y"] + a[1], lambda: None):
+        t.wait("the card beside its event", lambda: near(still(), first))
+    t.pull(free(still()), (free(still())[0] - 90, free(still())[1] + 30))
+    # The card of another event is beside that one.
+    t.do("close-card")
+    t.wait("no card", lambda: not card())
+    t.do("event:" + t.key_of("Dentist"))
+    t.wait("the card beside its event", lambda: near(still(), first))
+    # The next of its series stays under the pointer.
+    t.do("event:" + t.key_of("Stand-up", "14"))
+    t.wait("its card", lambda: t.node("Dialog", "Stand-up"))
+    a = still()
+    t.pull(free(a), (free(a)[0] - 70, free(a)[1] + 50))
+    put = (a[0] - 70, a[1] + 50)
+    t.wait("the card there", lambda: near(still(), put))
+    t.do("occurrence:next")
+    t.sees("Friday, 15 January, 09:30 to 09:45")
+    assert near(still(), put)
+
+
+@test
 def the_card_goes_along_to_the_time_that_was_found():
     """It stood where the event was, over the event itself."""
     t = yield T("along", now=clock("13:52"), motion=0)
@@ -1466,29 +1567,11 @@ def one_day_keeps_its_hours_free_of_the_card():
     # The card comes under the pointer. A second click opens the title, and
     # presses nothing on the card.
     x = at["x"] + c["x"] + 80
-    twice = json.dumps({"type": "synthetic", "events": [{"type": "button", "button": 0x110, "pressed": on} for on in (True, False)]})
     def closed():
         t.do("close-card", ok=False)
         time.sleep(0.5)
         return not card()
-    def presses():
-        """When the program heard of each, in seconds. Two within 0.4 are a
-        double click to Olo. On a busy computer the compositor passes the
-        second one on later than it was sent."""
-        heard = re.findall(r"\[(\d+):(\d+):([\d.]+)\] .*wl_pointer.*\.button\(\d+, \d+, 272, 1\)", (t.d.dir / "datebook.log").read_text())
-        return [int(h) * 3600 + int(m) * 60 + float(s) for h, m, s in heard]
-    for _ in range(8):
-        t.ts("move", x, y)
-        before = len(presses())
-        t.ts("ipc", twice)
-        time.sleep(0.12)
-        t.ts("ipc", twice)
-        first, second = t.wait("both clicks", lambda: len(p := presses()[before:]) == 2 and p)
-        if (second - first) % 86400 < 0.38:
-            break
-        t.wait("no card", closed)
-    else:
-        print("note: no two clicks came within 0.4 s of each other here, so that wasn't tried")
+    if not t.twice(x, y, lambda: t.wait("no card", closed)):
         t.do("event:" + t.key_of("Dentist"))
         t.do("edit:title")
     t.wait("the title's field", lambda: t.node("TextInput", "Title"))

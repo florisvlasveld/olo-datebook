@@ -1098,9 +1098,11 @@ impl Main {
             self.light_up(&key, cx);
             return true;
         }
+        let held = self.card.as_ref().and_then(|c| c.held);
         let did = self.open_lit(&key, cx);
         if let Some(c) = &mut self.card {
             c.stands();
+            c.held = held;
         }
         did
     }
@@ -1388,7 +1390,7 @@ impl Main {
     // Keys and commands.
 
     fn escape(&mut self, cx: &mut Cx<Self>) -> bool {
-        if drag::cancel(self, cx) {
+        if drag::cancel(self, cx) || card::put_back(self, cx) {
             return true;
         }
         if self.plan.is_some() {

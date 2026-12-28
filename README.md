@@ -171,8 +171,9 @@ datebook --update                   the same, and installs it
 - Datebook is new. It was tried with two real accounts, also with invitations and
   replies between them. Moving an event to another account and a “Busy” block for
   an event in another account were only tried with a stand-in server.
-- CalDAV was tried with two servers, Radicale and Cyrus, and not yet with an account at
-  Fastmail. If something goes wrong there, please say so.
+- CalDAV was tried with an account at Fastmail, also with invitations and replies between it and
+  Google, and with two servers, Radicale and Cyrus. If something goes wrong at another one, please
+  say so.
 
 ## What is kept, and who is told
 

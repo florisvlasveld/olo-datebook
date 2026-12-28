@@ -22,7 +22,7 @@ pub const DRAWN: &str = "drawn";
 /// Times go in steps of so many minutes.
 const STEP: i32 = 15;
 /// A press that moves less than this is a click.
-const STILL: f64 = 5.0;
+pub const STILL: f64 = 5.0;
 /// This near to the top or bottom, what is under the pointer scrolls.
 const NEAR: f32 = 22.0;
 const TICK: Duration = Duration::from_millis(16);

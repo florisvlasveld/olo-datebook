@@ -15,8 +15,8 @@ use datebook_core::{
     remind,
 };
 use olo_kit::{
-    Bounds, Cx, CursorStyle, Element, FontWeight, InteractiveElement as _, IntoElement as _, Menu, MouseButton, MouseDownEvent, ParentElement as _, Pixels, ScrollHandle, SharedString, Styled as _,
-    TextRun, UnderlineStyle, agent, canvas, div, menu::BAR_HEIGHT,
+    Bounds, Cx, CursorStyle, Element, FontWeight, InteractiveElement as _, IntoElement as _, Menu, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, ScrollHandle,
+    SharedString, Size, Styled as _, TextRun, UnderlineStyle, agent, canvas, div, menu::BAR_HEIGHT,
     para::Para,
     person, point, px, style, theme,
     widgets::{Button, ScrollView, button_width, control},
@@ -28,9 +28,10 @@ use serde_json::Value;
 pub use crate::fields::{Edit, What, commit, edit, type_in};
 use crate::{
     acts::{self, Touch},
+    drag,
     draw::{self, Sure},
     fields,
-    filled::{Size, filled},
+    filled::{self, filled},
     marks::{self, Mark, SIGN},
     motion::{self, Drift},
     plan, say,
@@ -59,6 +60,15 @@ const COMES: f32 = 8.0;
 
 /// Where the card is, and for what room that was worked out.
 type Placed = (Bounds<Pixels>, (f32, f32));
+
+/// The person has the card by its bar.
+struct Pull {
+    press: Point<Pixels>,
+    /// Where the card was then, and whether they had put it there.
+    from: Point<Pixels>,
+    was: Option<Point<Pixels>>,
+    started: bool,
+}
 
 /// An event that isn't made yet.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -108,6 +118,11 @@ pub struct Card {
     scroll: ScrollHandle,
     /// Where it was put. It stays there while the hours under it scroll.
     at: Cell<Option<Placed>>,
+    /// Where the person put it, for as long as it is open.
+    pub held: Option<Point<Pixels>>,
+    pull: Option<Pull>,
+    /// The press that ends now moved it, and is no click.
+    slid: bool,
     /// On its way from the side of its event, and from how far to the right
     /// of its place.
     came: Option<Drift>,
@@ -116,7 +131,7 @@ pub struct Card {
 
 impl Card {
     pub fn new(item: Item) -> Card {
-        Card { item, parts: Parts::new(), first: Parts::new(), which: None, fresh: None, edit: None, note: String::new(), crosses: Vec::new(), around: (false, false), all: false, scroll: ScrollHandle::new(), at: Cell::new(None), came: motion::moves().then(|| Drift::from(0.0)), from: Cell::new(0.0) }
+        Card { item, parts: Parts::new(), first: Parts::new(), which: None, fresh: None, edit: None, note: String::new(), crosses: Vec::new(), around: (false, false), all: false, scroll: ScrollHandle::new(), at: Cell::new(None), held: None, pull: None, slid: false, came: motion::moves().then(|| Drift::from(0.0)), from: Cell::new(0.0) }
     }
 
     pub fn fresh(item: Item, f: Fresh) -> Card {
@@ -169,9 +184,10 @@ impl Card {
     }
 
     /// It comes up beside its event once more, which went somewhere else.
+    /// Where the person put it, it is there at once.
     pub fn again(&mut self) {
         self.at.set(None);
-        self.came = motion::moves().then(|| Drift::from(0.0));
+        self.came = (motion::moves() && self.held.is_none()).then(|| Drift::from(0.0));
     }
 
     /// Goes a step on with it. False: it is where it stands.
@@ -763,6 +779,67 @@ fn place(v: &Main, c: &Card, (wide, high): (f32, f32), (w, h): (f32, f32)) -> Bo
     Bounds { origin: point(px(x.min(wide - AWAY - w).max(AWAY).round()), px(y.round())), size: olo_kit::size(px(w), px(h)) }
 }
 
+/// A press on its bar, `free` of the buttons at the end. Twice puts it back
+/// beside its event.
+fn grab(v: &mut Main, e: &MouseDownEvent, free: f32, cx: &mut Cx<Main>) {
+    let Some(c) = &mut v.card else { return };
+    c.slid = false;
+    let Some(b) = c.bounds().filter(|b| e.position.x < b.left() + px(free)) else { return };
+    // (A field that is open stays open while the card moves.)
+    cx.stop_propagation();
+    if e.click_count == 2 && c.held.take().is_some() {
+        c.again();
+        cx.invalidate();
+    } else {
+        c.pull = Some(Pull { press: e.position, from: b.origin, was: c.held, started: false });
+    }
+}
+
+fn pulled(v: &mut Main, e: &MouseMoveEvent, cx: &mut Cx<Main>) {
+    let Some(c) = &mut v.card else { return };
+    let Some(p) = &mut c.pull else { return };
+    let by = e.position - p.press;
+    if !p.started && f64::from(f32::from(by.x)).hypot(f64::from(f32::from(by.y))) < drag::STILL {
+        return;
+    }
+    p.started = true;
+    c.held = Some(p.from + by);
+    c.came = None;
+    cx.invalidate();
+}
+
+/// As near to there as the window has room for all of it.
+fn inside(at: Point<Pixels>, size: Size<Pixels>, (wide, high): (f32, f32), scale: f32) -> Bounds<Pixels> {
+    let within = |at: Pixels, long: Pixels, all: f32| px((f32::from(at).min(all - AWAY - f32::from(long)).max(AWAY) * scale).round() / scale);
+    Bounds { origin: point(within(at.x, size.width, wide), within(at.y, size.height, high)), size }
+}
+
+/// It stays where the pointer leaves it. A press that didn't move is a click
+/// on it.
+fn let_go(v: &mut Main, e: &MouseUpEvent, cx: &mut Cx<Main>) {
+    let Some(p) = v.card.as_mut().and_then(|c| c.pull.take()) else { return };
+    if !p.started {
+        return commit(v, cx);
+    }
+    if let Some(c) = &mut v.card {
+        c.slid = true;
+        // (The last moves needn't have been drawn yet.)
+        c.held = c.at.get().map(|(b, window)| inside(p.from + (e.position - p.press), b.size, window, cx.scale_factor()).origin);
+        cx.invalidate();
+    }
+}
+
+/// Escape while the person has it: back to where it was. False: they don't.
+pub fn put_back(v: &mut Main, cx: &mut Cx<Main>) -> bool {
+    let Some(c) = &mut v.card else { return false };
+    let Some(p) = c.pull.take_if(|p| p.started) else { return false };
+    c.slid = true;
+    c.held = p.was;
+    c.at.set(None);
+    cx.invalidate();
+    true
+}
+
 /// Whether it fills a window this wide.
 pub fn fills(wide: f32) -> bool {
     wide < SEVEN
@@ -793,7 +870,7 @@ fn foot(v: &Main, c: &Card, cx: &mut Cx<Main>) -> Option<Element> {
     let e = &c.item.h.event;
     if let Some((said, command, _)) = last(v) {
         let mails = command == "send:mail";
-        let main = filled(if mails { "card-send" } else { "card-add-event" }, said, Size::Beside, 0.0, does(cx, command)).into_element();
+        let main = filled(if mails { "card-send" } else { "card-add-event" }, said, filled::Size::Beside, 0.0, does(cx, command)).into_element();
         let itself = v.mails_itself().filter(|_| mails);
         let main = match &itself {
             Some(who) => olo_kit::tip::on(main, "mails-itself", say!("{} mails your guests when this is saved.", who)),
@@ -876,6 +953,7 @@ pub fn view(v: &mut Main, wide: f32, high: f32, cx: &mut Cx<Main>) -> Element {
     let at = match c.at.get() {
         _ if fills => Bounds { origin: point(px(0.0), px(0.0)), size: olo_kit::size(px(wide), px(high)) },
         _ if docked => Bounds { origin: point(px(wide - w_), px(crate::view::HEADER)), size },
+        _ if c.held.is_some() => inside(c.held.unwrap_or_default(), size, (wide, high), cx.scale_factor()),
         Some((b, window)) if window == (wide, high) && b.size == size => b,
         // (It grows where it stands.)
         Some((b, window)) if window == (wide, high) && b.size.width == size.width => Bounds { origin: point(b.left(), b.top().min(px(high - AWAY - h)).max(px(AWAY))), size },
@@ -902,7 +980,11 @@ pub fn view(v: &mut Main, wide: f32, high: f32, cx: &mut Cx<Main>) -> Element {
     let moves = v.may(&c.item.h, Touch::Rest);
     let said = style::key((&name, &account, colour, sized().text(), moves));
     let whole = say!("{}, {}", name, account);
-    let whose = control("card-calendar", w_ - LEFT - 6.0 - 2.0 * (24.0 + olo_kit::metrics::TIGHT), HEAD, move |g, b, s| {
+    // (No wider than its words: beside them the bar is free.)
+    let bar = w_ - LEFT - 6.0 - 2.0 * (24.0 + olo_kit::metrics::TIGHT);
+    let long = |s: &str| style::text_width_app(s, sized().plain(), &marks::plain()).ceil();
+    let words = 17.0 + long(&name) + if account != name { 7.0 + long(&account) } else { 0.0 } + if moves { 18.0 } else { 1.0 };
+    let whose = control("card-calendar", words.min(bar), HEAD, move |g, b, s| {
         let p = theme::palette();
         olo_kit::review::own_grid(g, b);
         let (cy, points) = (b.center().y, sized().plain());
@@ -922,8 +1004,18 @@ pub fn view(v: &mut Main, wide: f32, high: f32, cx: &mut Cx<Main>) -> Element {
     .look(said)
     .shrinks()
     .agent(if moves { "Button" } else { "Label" }, whole, None);
-    let whose = if moves { whose.focusable().on_click(cx.listener(|v: &mut Main, e: &olo_kit::ClickEvent, cx| _ = fields::menu(v, "calendar", e.position(), cx))) } else { whose };
-    let whose = div().flex_1().min_w_0().h_full().child(whose);
+    let whose = if moves {
+        whose.focusable().on_click(cx.listener(|v: &mut Main, e: &olo_kit::ClickEvent, cx| {
+            // (It was a handle, and not a button.)
+            let slid = v.card.as_mut().is_some_and(|c| std::mem::take(&mut c.slid));
+            if !slid || e.mouse_position().is_none() {
+                fields::menu(v, "calendar", e.position(), cx);
+            }
+        }))
+    } else {
+        whose
+    };
+    let whose = div().flex_1().min_w_0().h_full().child(whose.into_element().keeps_focus());
     let more = tool(
         "card-more",
         w("More"),
@@ -958,7 +1050,17 @@ pub fn view(v: &mut Main, wide: f32, high: f32, cx: &mut Cx<Main>) -> Element {
         .flex_row()
         .items_center()
         .gap(px(olo_kit::metrics::TIGHT))
-        .child(line(false))
+        .child(line(false));
+    let head = if fills || docked {
+        head
+    } else {
+        head.keeps_focus()
+            .on_mouse_down(MouseButton::Left, cx.listener(move |v: &mut Main, e: &MouseDownEvent, cx| grab(v, e, LEFT + bar, cx)))
+            .on_drag_move(cx.listener(pulled))
+            .on_mouse_up(MouseButton::Left, cx.listener(let_go))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(let_go))
+    };
+    let head = head
         .child(whose)
         .children((!new).then_some(more))
         .child(tool("card-close", w("Close"), Mark::Cross, does(cx, "close-card")));
@@ -1178,5 +1280,20 @@ mod tests {
     fn a_place_becomes_a_search_on_the_map() {
         assert_eq!(map("Café Noord & Co,\nKade 12"), "https://www.google.com/maps/search/?api=1&query=Caf%C3%A9%20Noord%20%26%20Co%2C%20Kade%2012");
         assert_eq!(map(" https://maps.example/x?y=1 "), "https://maps.example/x?y=1");
+    }
+
+    /// All of a card stays in the window, on whole device pixels. One that
+    /// is too big for it still shows its bar.
+    #[test]
+    fn a_card_stays_in_the_window() {
+        let at = |x: f32, y: f32, high: f32, scale| {
+            let b = inside(point(px(x), px(y)), olo_kit::size(px(336.0), px(high)), (1000.0, 700.0), scale);
+            (f32::from(b.origin.x), f32::from(b.origin.y))
+        };
+        assert_eq!(at(100.0, 50.0, 300.0, 2.0), (100.0, 50.0));
+        assert_eq!(at(-900.0, -900.0, 300.0, 1.0), (AWAY, AWAY));
+        assert_eq!(at(3000.0, 3000.0, 300.0, 1.0), (1000.0 - AWAY - 336.0, 700.0 - AWAY - 300.0));
+        assert_eq!(at(100.3, 50.2, 300.0, 2.0), (100.5, 50.0));
+        assert_eq!(at(100.0, 50.0, 900.0, 1.0), (100.0, AWAY));
     }
 }

@@ -14,8 +14,10 @@ use crate::{
     people::{Own, Person, Span},
     store::Store,
     sync::Failure,
-    texts::Text,
 };
+
+/// What is at one address of such a server.
+pub use crate::texts::Text;
 
 /// What a round has while it asks.
 pub struct Ask<'a> {
