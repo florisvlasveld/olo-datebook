@@ -204,7 +204,9 @@ sleeps on one alarm for whichever comes first. A shown reminder is written down 
 it is shown, so a restart doesn't repeat it.
 
 - Reminders are those of the event, or else the calendar's standard ones. Google sends
-  the ones by mail itself.
+  the ones by mail itself, and those stay when the person changes the others.
+- From hours to whole days, each reminder of an event's own goes to 9:00 as many days before, and
+  one at least (`remind::for_days`), and back to as many whole days before the start.
 - An event in two calendars rings once.
 - After sleep, missed reminders for events that haven't ended come as one.
 - If the service has stopped, the window starts it again.
@@ -273,6 +275,98 @@ about that event. It ties the two together on every computer with Datebook, with
 list of our own. A change of the first event queues one for the block in the same step,
 and undo takes both back. When another program moved the event, nothing is put right
 behind the person's back: the card says so and has a button.
+
+### A whole calendar
+
+Built on 2026-12-29, in `whole.rs` and `shape.rs`. What one sees is in `UX.md`, section 6.
+
+With one event, somebody is looking. Here Datebook writes in a calendar that colleagues see while
+nobody is. So the rule is: **it only touches blocks it made for this choice, and when in doubt it
+leaves things as they are.**
+
+**The choice** says from which calendar, into which, and whether only in working hours. It is kept in
+`meta`, on this computer alone, as sets and templates are.
+
+**The marks.** A block has `datebookBusy` as above and a second property, `datebookWhole`. (At a
+CalDAV server both are lines of the event.) Only a block with both is ever moved or taken away by
+itself. One that the person made for a single event has the first alone. An older Datebook knows the
+first, so for it these are ordinary blocks.
+
+**The work** is one function without side effects: from the two calendars as they are here, it says
+which blocks there should be, and what differs. It runs after a round in which one of the two
+calendars changed, once at every start, and once a day over everything. At rest it asks a server nothing.
+
+It does nothing unless all of this is so:
+
+- Changes are on, and the choice's own lock is free. So the window and the service never do it both.
+- The last round of both accounts went well, less than ten minutes ago, and both calendars were read whole.
+- The event has no change that still waits to be sent.
+
+At most 20 changes go in a round, the nearest first, so what the person does in the meantime never
+waits long. They go through the queue as any other change, with `none` for mail, and no block has guests.
+
+| The event | Its block |
+| --- | --- |
+| Is new, or takes time from now on | Is made |
+| Has another time or another repeat | Changes in place. A series keeps its block, with the days that differ |
+| One day of a series is moved, declined or taken out | That day alone |
+| Is cancelled, on the server's word. Is declined, set to free, or out of working hours | Goes, from today on |
+| Moves to a calendar without this choice | Goes |
+| Isn't here any more, and no server said why: an account that left, a calendar that can't be read, No Longer in Google | **Stays** |
+| Is over | Stays |
+
+**What was done is written down**, in a table `shown`: the event's number, the block, and the time and
+repeat it was given. That tells three cases apart:
+
+| Found | Then |
+| --- | --- |
+| The event changed since | The block follows |
+| Only the block changed, by somebody else | It is left alone, and the card says so, as now |
+| The person moved the event and its block in a window, and the event came back another way | The block follows. A window that takes a block along asks for another look |
+| The block was deleted, not from here, while its event still needed it | “Not this one”: it isn't made again. (A second computer that took it away for a good reason isn't the person's wish) |
+
+The table is made when it is first needed, as `near` was. When it is lost, the blocks are found by
+their marks, and nothing is made twice.
+
+**No second block.** Two computers can have the same choice.
+
+- The block's ID is worked out from the event's (two hashes, 32 letters), so both would make the
+  same one. The queue already takes “it exists” for done.
+- Google says that it can't promise to notice an ID that is there already. So when two blocks with
+  both marks stand for one event, the later one goes.
+- A block that is there already, also one made by hand, is taken for the event's own.
+- Colleagues who may read the calendar perhaps see the ID of a private event. Only who has the ID of
+  the first event, as a guest of it does, could tell that the two belong together.
+
+**A day too many.** One computer moves a day of a block while another lets the series begin after that
+day. Then the block can keep a day that is no day of it any more. Each look finds such days by the
+rule of the block, and takes them out. When the series begins later first, Google answers “not found”
+for the day (seen on 2026-12-29). The next look at the block takes that change back and does
+what is needed instead.
+
+**No circle.** With both directions on, blocks would call for blocks without end. Ours never do. Another
+program that does the same (Fantastical, Reclaim, OneCal) makes events that look like any other. An
+event at the very time of one that already takes time there needs no block, and that ends such a
+circle. The limit of 50 in a day is what is left when all of this fails. The start doesn't count,
+because the person saw that number.
+
+**From today.** `make` copies a series with its first day, so today's block for one event also fills the
+months behind it (seen in the stand-in). Both will begin at the first day that isn't over, as This and
+Following does.
+
+**A refusal** is held with its event as any other, and isn't sent again by itself. Too many requests wait
+as in section 4.
+
+**What it can't do.** Nothing runs while the computer is off. The choice doesn't travel to another
+computer. The person's phone shows both the event and its “Busy”, because no other program
+knows that they are one.
+
+**Tests.** The function by itself, with each row of the tables above. Against the stand-ins of both kinds:
+two computers at once, an answer that is lost, a server that refuses, one that notices no double ID,
+an account that disappears, another program that mirrors back, and a thousand random changes in
+both calendars, after which the blocks are exactly those that should be there and nothing else was touched.
+In the whole program: start, stop, Keep Blocks, Undo, one event left out, and the service alone.
+And once for real, on 2026-12-29, from Fastmail into Google (`HACKING.md`).
 
 ## 8d. Tasks from Tickbox
 
@@ -781,6 +875,7 @@ New tests, beside those of section 13, which run for both providers where they c
 | D | The interface with Google behind it, then Fastmail and CalDAV for reading: accounts, sync, days, search, reminders, the first page, the texts | An account at Fastmail, when there is one: reading only, after its owner agrees |
 | E | Changes there without guests: New Event, dragging, editing, repeats, moving between accounts, blocks, calendar files, undo | The same, in one calendar that its owner names |
 | F | Guests, replies, busy times and Find a Time there. The README, the pictures and `NEWS.md` | Between accounts of that one person |
+| G | A whole calendar as busy (section 8c) | From a calendar with only a trial's own events into one that its owner names |
 
 Each ends with a report and pictures. A and B together are the first version to
 publish. D, E and F were built on 2026-12-28, and that day an account at Fastmail was read too.

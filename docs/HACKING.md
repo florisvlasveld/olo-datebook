@@ -22,7 +22,8 @@ pointer, `quick.rs` the New Event window and `keys.rs` the keys that work everyw
 invitations and `tasks.rs` Tickbox's tasks.
 
 In the engine, `people.rs` asks who is busy, `status.rs` has focus time and its like,
-`busy.rs` the blocks in another calendar and `tasks.rs` reads Tickbox's copy.
+`busy.rs` the blocks in another calendar and `tasks.rs` reads Tickbox's copy. `whole.rs` says which
+blocks a whole calendar needs, and `shape.rs` at what times each is. Their window is `shows.rs`.
 `change.rs` says what a change is, `queue.rs` keeps it, `send.rs` brings
 it to Google and `net.rs` has the two guards.
 
@@ -53,11 +54,15 @@ refs/tags/TAG:refs/tags/TAG`) and build: most of what is built already is used a
 | --- | --- |
 | `tools/build TAG --test --clippy` | The engine against the stand-ins, and the app's own rules |
 | `tools/app-test [--jobs N] [NAME...]` | The whole program on headless desktops, each test on its own |
-| `tools/ui-lint --review --screen 2560x1600 --scales 1,1.25,1.5,1.75,2` | The layout of 72 windows, light and dark |
+| `tools/ui-lint --review --screen 2560x1600 --scales 1,1.25,1.5,1.75,2` | The layout of 81 windows, light and dark |
 | `tools/ui-lint --tiles --screen 2560x1600 --scales 2` | The same in every tiling layout |
 | `tools/caldav-servers test [radicale] [cyrus]` | Reading, changing and inviting at two real CalDAV servers, in containers without a network |
 | `tools/pictures [FOLDER]` | Takes the pictures in `docs/pictures` |
 | `tools/desk start NAME`, `app`, `do`, `tree`, `shot`, `tell`, `stop` | A desktop to try something by hand |
+
+`engine/tests/whole.rs` changes both calendars at random, and then the blocks have to be exactly those
+that should be there. `DATEBOOK_SEEDS=100` before it gives twelve other runs, `200` twelve more. What
+fails says its number and its steps, and fails the same way again.
 
 `tools/desk start NAME --tickbox` gives the desktop a made-up copy of Tickbox with nine
 tasks. No test reads the real one.
@@ -167,8 +172,9 @@ an event back. An agent runs it only between accounts whose owner named them.
 On 2026-12-25 it ran between two real accounts, with every part. What it taught is in
 `DESIGN.md`, section 5. Google brings what one account does to the other in 2 to 12 seconds.
 
-Not tried with a real account: moving an event to another calendar or account, and a “Busy”
-block in one account for an event in another.
+Not tried with a real account: moving an event to another calendar or account, and a “Busy” block that
+is made for a single event. Those of a whole calendar were (see “A whole calendar as busy between two
+accounts”).
 
 ## The first changes at Fastmail or another server
 
@@ -201,6 +207,36 @@ seconds, and nothing went wrong.
 
 Rehearse a change of the trial against the stand-in first (`ordinary+fastmail`): no mail arrives
 there, and it knows no busy times that it wasn't told, so those lines go wrong.
+
+## A whole calendar as busy between two accounts
+
+`tools/first-whole` tries that from a calendar at Fastmail or another server into the main calendar
+of an account at Google. `where` finds the first, as above, and the build is for those two alone:
+
+    DATEBOOK_ONLY_BETWEEN="GOOGLE,$(cat FILE)" cargo build --release -p datebook-core --example first_whole
+    tools/first-whole
+
+Every event of the first calendar would get a block. So those that are there already are taken out of
+the trial's own copy before it begins: they stay at the server as they are, and get none. The program
+stops when a block is about to go out for an event that it didn't make. Its events are in 2028 and
+have no guests. It turns the choice on, changes, frees and deletes events from both sides, deletes a
+block at Google, and stops with and without keeping the blocks. At the end it deletes all of it, and
+looks whether any block of a whole calendar is left in the calendar at Google. `--clean` only does
+that last part.
+
+On 2026-12-29 it ran from Fastmail into Google, and nothing went wrong. The blocks were there two rounds
+after the choice, which took 7 seconds, and a change at Fastmail reached its block in as many. An event
+and its block that change in one step, as in a window, took 5. Stopping took 6. What Google does:
+
+- A day that the series doesn't have is “not found”, to read and to change. The stand-in made such a day
+  until then, and now says the same.
+- It notices when a block with the same ID is made twice, and says that it is there already.
+- A block that is deleted at Google keeps its ID, and can be brought back by it.
+
+Not seen there: two computers with the same choice, and a day that was changed before its series began
+later.
+
+Rehearse it first against the stand-in (`ordinary+fastmail`), with a debug build for its two calendars.
 
 ## The stand-in Google
 
@@ -274,6 +310,9 @@ To check when the first real account is read:
 - `freeBusy` has an event among the times of everyone who was invited and didn't decline.
 - A status event in another calendar than a main one, or with guests, is refused with 400.
   Which words Google uses for it isn't known.
+- An event from an email (`fromGmail`) takes only its reminders, colour, visibility, status and
+  extended properties, isn't moved and can't be made: so say Google's pages. What it answers to
+  anything else wasn't tried, and the stand-in says 400 `invalid`.
 
 ## What to know
 
@@ -288,6 +327,8 @@ To check when the first real account is read:
   picture.
 - With Read-only on, nothing is written: `with-changes-off-nothing-is-written` runs
   every command of every menu to check it.
+- An event that a test invents with `T.put` needs its `organizer` with `self`, or the stand-in
+  refuses every change to it, as Google does. `mine` in `tools/app-test` writes one.
 - A default button also takes Return from a text field in its window. A field that
   should keep Return for itself has to catch it with `capture_key_down`, or an
   invitation goes out too early.

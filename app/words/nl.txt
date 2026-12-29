@@ -914,6 +914,9 @@ Verjaardagen komen uit uw contacten.
 Google keeps this event as it is.
 Google laat deze afspraak niet wijzigen.
 
+Google made this event from an email, and keeps it as it is. You can change a duplicate.
+Google heeft deze afspraak van een e-mail gemaakt en laat die niet wijzigen. Een duplicaat kunt u wel wijzigen.
+
 Only {} can move this.
 Alleen {} kan dit verplaatsen.
 
@@ -1519,3 +1522,33 @@ De server kon geen e-mail bij dit adres bezorgen.
 
 Asking {}…
 {} wordt gevraagd…
+
+Colleagues see a private “Busy” in {} at the times of “{}”, and nothing else of its events.
+Collega’s zien in {} een privéblok ‘Bezet’ op de tijden van ‘{}’, en verder niets van de afspraken.
+
+Keep Blocks
+Blokken bewaren
+
+Only in my working hours
+Alleen tijdens mijn werkuren
+
+Stop…
+Stoppen…
+
+{} to {}, {}
+{} t/m {}, {}
+
+“{}” will no longer show you as busy in {}. Its blocks from today on go too, unless you keep them.
+‘{}’ toont u niet meer als bezet in {}. De blokken vanaf vandaag verdwijnen ook, tenzij u ze bewaart.
+
+{n} events from today on, and each new one. Nobody gets mail.
+one: {n} afspraak vanaf vandaag, en elke nieuwe. Niemand krijgt e-mail.
+other: {n} afspraken vanaf vandaag, en elke nieuwe. Niemand krijgt e-mail.
+
+{} refused {n} “Busy” blocks in {}.
+one: {} weigerde {n} blok ‘Bezet’ in {}.
+other: {} weigerde {n} blokken ‘Bezet’ in {}.
+
+“{}” would change {n} “Busy” blocks in {}.
+one: ‘{}’ zou {n} blok ‘Bezet’ in {} wijzigen.
+other: ‘{}’ zou {n} blokken ‘Bezet’ in {} wijzigen.

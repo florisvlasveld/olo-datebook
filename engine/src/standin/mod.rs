@@ -70,6 +70,8 @@ struct Trouble {
     account: Option<String>,
     /// Only for paths with this in them.
     path: Option<String>,
+    /// Only for this kind of request, such as "POST".
+    method: Option<String>,
     /// It stays, and isn't used up by the first request it spoils.
     always: bool,
 }
@@ -84,7 +86,7 @@ impl Trouble {
             _ => Fault::Status(f["status"].as_u64().unwrap_or(500) as u16, text(f, "reason").into()),
         };
         let some = |k: &str| Some(text(f, k).to_owned()).filter(|s| !s.is_empty());
-        Trouble { fault, account: some("account"), path: some("path"), always: yes(f, "always") }
+        Trouble { fault, account: some("account"), path: some("path"), method: some("method"), always: yes(f, "always") }
     }
 }
 
@@ -230,13 +232,13 @@ impl Standin {
 
     /// The next request goes wrong.
     pub fn fault(&self, fault: Fault) {
-        self.state.lock().unwrap().troubles.push(Trouble { fault, account: None, path: None, always: false });
+        self.state.lock().unwrap().troubles.push(Trouble { fault, account: None, path: None, method: None, always: false });
     }
 
     /// Every request of this account whose path has `path` in it goes
     /// wrong.
     pub fn always(&self, account: &str, path: &str, fault: Fault) {
-        self.state.lock().unwrap().troubles.push(Trouble { fault, account: Some(account.into()), path: Some(path.into()), always: true });
+        self.state.lock().unwrap().troubles.push(Trouble { fault, account: Some(account.into()), path: Some(path.into()), method: None, always: true });
     }
 
     pub fn clear_faults(&self) {
@@ -400,7 +402,7 @@ fn serve(stream: TcpStream, state: &Mutex<State>, stop: &AtomicBool) {
         drop(s);
         return say(401, &refusal(401, "authError"), false);
     }
-    let hit = s.troubles.iter().position(|t| t.account.as_ref().is_none_or(|a| *a == whose) && t.path.as_ref().is_none_or(|p| path.contains(p.as_str())));
+    let hit = s.troubles.iter().position(|t| t.account.as_ref().is_none_or(|a| *a == whose) && t.path.as_ref().is_none_or(|p| path.contains(p.as_str())) && t.method.as_ref().is_none_or(|m| *m == method));
     let fault = hit.map(|i| if s.troubles[i].always || s.troubles[i].fault == Fault::Hang { s.troubles[i].fault.clone() } else { s.troubles.remove(i).fault });
     match &fault {
         Some(Fault::Status(n, reason)) => {
@@ -454,7 +456,7 @@ impl State {
 
     /// What a script tells the server. `account` and `calendar` say where.
     ///
-    /// - `{"fault": {"status": 500, "reason": "", "account", "path", "always"}}`
+    /// - `{"fault": {"status": 500, "reason": "", "account", "path", "method", "always"}}`
     ///   or `{"fault": {"kind": "cut"|"drop"|"hang", …}}`, and
     ///   `{"clear": true}`.
     /// - `{"put": {"account", "calendar", "event": {…}}}`: made or changed

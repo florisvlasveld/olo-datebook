@@ -928,6 +928,9 @@ Birthdays come from your contacts.
 Google keeps this event as it is.
 Google не позволяет менять это событие.
 
+Google made this event from an email, and keeps it as it is. You can change a duplicate.
+Google создал это событие из письма и не позволяет его менять. Изменить можно его дубликат.
+
 Only {} can move this.
 Перенести это может только {}.
 
@@ -1557,3 +1560,36 @@ The server couldn’t deliver mail to this address.
 
 Asking {}…
 Запрос к {}…
+
+Colleagues see a private “Busy” in {} at the times of “{}”, and nothing else of its events.
+В календаре «{}» коллеги видят личное «Занято» во время событий из «{}» и больше ничего о них.
+
+Keep Blocks
+Оставить блоки
+
+Only in my working hours
+Только в мои рабочие часы
+
+Stop…
+Остановить…
+
+{} to {}, {}
+{} - {}, {}
+
+“{}” will no longer show you as busy in {}. Its blocks from today on go too, unless you keep them.
+«{}» больше не будет показывать вас как «Занято» в календаре «{}». Его блоки начиная с сегодняшнего дня тоже исчезнут, если вы их не оставите.
+
+{n} events from today on, and each new one. Nobody gets mail.
+one: {n} событие начиная с сегодняшнего дня и каждое новое. Писем никто не получит.
+few: {n} события начиная с сегодняшнего дня и каждое новое. Писем никто не получит.
+many: {n} событий начиная с сегодняшнего дня и каждое новое. Писем никто не получит.
+
+{} refused {n} “Busy” blocks in {}.
+one: {}: отклонён {n} блок «Занято» в календаре «{}».
+few: {}: отклонены {n} блока «Занято» в календаре «{}».
+many: {}: отклонено {n} блоков «Занято» в календаре «{}».
+
+“{}” would change {n} “Busy” blocks in {}.
+one: «{}» изменит {n} блок «Занято» в календаре «{}».
+few: «{}» изменит {n} блока «Занято» в календаре «{}».
+many: «{}» изменит {n} блоков «Занято» в календаре «{}».

@@ -49,6 +49,9 @@ fn merge(into: &mut Value, patch: &Value) {
     }
 }
 
+/// All that Google lets anybody change about an event it made from an email.
+const FROM_EMAIL: [&str; 5] = ["reminders", "colorId", "visibility", "status", "extendedProperties"];
+
 /// Why Google doesn't take focus time, an absence or where someone works
 /// as it is written here, in its own words of 2026-12-25 (its pages don't
 /// say it). `was`: the event before a change. The private account has none
@@ -113,8 +116,28 @@ pub(super) fn mail_of(v: &Value) -> String {
     text(v, "email").to_lowercase()
 }
 
+fn plain(v: &Value) -> Option<event::Event> {
+    Some(event::Event::new(text(v, "id"), "", when(v.get("start"), None)?, when(v.get("end"), None)?))
+}
+
+/// An event as its days are worked out from.
+fn repeating(v: &Value) -> Option<event::Event> {
+    let mut e = plain(v)?;
+    let lines = v.get("recurrence").and_then(Value::as_array);
+    e.repeats = lines.is_some();
+    for l in lines.into_iter().flatten().filter_map(|l| Line::parse(l.as_str()?)) {
+        match &*l.name {
+            "RRULE" => e.rule = Rule::parse(&l.value).map(|r| as_google(r, &e.start)),
+            "EXDATE" => e.exdates.extend(When::read(&l)),
+            _ => {}
+        }
+    }
+    Some(e)
+}
+
 impl Cal {
-    /// An event, or a day of a series that never was one by itself.
+    /// An event, or a day of a series that never was one by itself. Google
+    /// doesn't know a day that its series doesn't have (2026-12-29).
     pub(super) fn find(&self, id: &str) -> Option<Value> {
         if let Some((v, _)) = self.events.get(id) {
             return Some(v.clone());
@@ -129,6 +152,12 @@ impl Cal {
             olo_calendar::event::When::Zoned(z) => olo_calendar::event::When::Zoned(original.with_time_zone(z.time_zone().clone())),
             other => other.at(at),
         };
+        let first = original.moment(&TimeZone::UTC).timestamp().as_second();
+        let (utc, at) = (TimeZone::UTC, |s: i64| jiff::Timestamp::from_second(s).unwrap_or_default().to_zoned(TimeZone::UTC));
+        let same = |w: &event::When| w.moment(&utc).timestamp().as_second() == first;
+        if !event::occurrences(&repeating(of)?, &[], &at(first - 1), &at(first + 1), &utc).iter().any(|o| o.id.as_ref().is_some_and(same)) {
+            return None;
+        }
         let mut v = day_of(of, &written(&original));
         v["id"] = json!(id);
         v["etag"] = of["etag"].clone();
@@ -139,30 +168,21 @@ impl Cal {
     pub(super) fn each_day(&self, min: i64, max: i64) -> Vec<Value> {
         let utc = TimeZone::UTC;
         let at = |s: i64| jiff::Timestamp::from_second(s).unwrap_or_default().to_zoned(utc.clone());
-        let read = |v: &Value| Some(event::Event::new(text(v, "id"), "", when(v.get("start"), None)?, when(v.get("end"), None)?));
         let mut out = Vec::new();
         for (v, _) in self.events.values().filter(|(v, _)| text(v, "status") != "cancelled") {
-            let Some(mut e) = read(v) else { continue };
-            let Some(lines) = v.get("recurrence").and_then(Value::as_array) else {
+            let Some(e) = repeating(v) else { continue };
+            if v.get("recurrence").and_then(Value::as_array).is_none() {
                 if e.start.moment(&utc).timestamp().as_second() < max && e.end.moment(&utc).timestamp().as_second() > min {
                     out.push(v.clone());
                 }
                 continue;
-            };
-            e.repeats = true;
-            for l in lines.iter().filter_map(|l| Line::parse(l.as_str()?)) {
-                match &*l.name {
-                    "RRULE" => e.rule = Rule::parse(&l.value).map(|r| as_google(r, &e.start)),
-                    "EXDATE" => e.exdates.extend(When::read(&l)),
-                    _ => {}
-                }
             }
             let own: Vec<event::Event> = self
                 .events
                 .values()
                 .filter(|(d, _)| text(d, "recurringEventId") == text(v, "id"))
                 .filter_map(|(d, _)| {
-                    let mut o = read(d).or_else(|| read(v))?;
+                    let mut o = plain(d).or_else(|| plain(v))?;
                     o.recurrence_id = when(d.get("originalStartTime"), None);
                     Some(o)
                 })
@@ -330,6 +350,9 @@ impl State {
         if let Some(why) = refused(&v, None, whose, calendar) {
             return no(400, why);
         }
+        if text(&v, "eventType") == crate::change::FROM_EMAIL {
+            return no(400, "invalid");
+        }
         self.meet(&mut v, q);
         let v = self.keep(whose, calendar, &v);
         self.post(&v, whose, "invitation", q);
@@ -356,6 +379,9 @@ impl State {
         let body = &body;
         if !organiser && !yes(&now, "guestsCanModify") && SHARED.iter().any(|k| body.get(k).is_some_and(|v| v != &now[*k])) {
             return no(403, "forbiddenForNonOrganizer");
+        }
+        if text(&now, "eventType") == crate::change::FROM_EMAIL && body.as_object().into_iter().flatten().any(|(k, _)| !FROM_EMAIL.contains(&k.as_str())) {
+            return no(400, "invalid");
         }
         let mut v = now.clone();
         if yes(body, "attendeesOmitted") {

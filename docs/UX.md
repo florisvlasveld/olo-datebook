@@ -184,12 +184,19 @@ be seen and opened, not added: that takes access to Google Drive.
 | Calendar | Moves the event to another calendar, also in another account |
 | Time | The date field from New Event: type “fri 9-10:30”, or use the small month |
 | Overlap | Appears when another shown event is at the same time, in any account |
-| Video | Join, and a button that copies the link. Finds Meet, Zoom, Teams and Webex, also in the place or notes |
+| Video | Join, and a button that copies the link. Finds Meet, Zoom, Teams, Webex, GoTo Meeting and huddles in Slack, also in the place or notes, inside the link of a mail filter, and without `https://` |
 | Place | A click edits it. The button beside it opens the browser's map |
 | Guests | Name, reply and the note they sent. Type a name to add one |
-| Reminder | As many as Google allows. “10 minutes before”, “1 day before at 9:00” |
-| Repeat | Every Day, Weekday, Week, Month, Year, or Custom…. Its two arrows go to the one before and the one after |
+| Reminder | As many as Google allows. “10 minutes before”, “1 day before at 9:00”. When an event becomes a whole day, each comes at 9:00 as many days before, and one at least |
+| Repeat | Every Day, Weekday, Week, Month, Year, or Custom…. For a month that is the same day or weekday, or the last. It offers no day 31 and no fifth Friday, because not every month has them. Its two arrows go to the one before and the one after |
 | Notes | Links work. A click edits, and Return makes a new line |
+
+**All day.** An event that becomes a whole day here and gets hours again has the old ones, with its
+old reminders. One that never had hours begins at the next half hour and keeps its days.
+
+**From an email.** What Google made from an email in Gmail, such as a flight, can't be moved or
+rewritten: Google refuses that. Its colour, reminders and Private can change, it can be deleted, and
+a duplicate is an event as any other.
 
 **Replying.** Yes, Maybe and No are at the foot, only for an event you are invited
 to. Add a note sends a few words with the reply. A reply goes from the account that
@@ -364,6 +371,57 @@ title, place or guests of the event. It goes along when you move, change or dele
 event here, and a series has one block for the whole series. In your own window the two
 are one event. When another program moved only one of them, the card says so and has a
 button that puts the block right.
+
+### A whole calendar shown as busy
+
+![A calendar's menu](pictures/shows-busy-menu.png)
+![The question before it starts](pictures/shows-busy.png)
+
+A right click on a calendar in the sidebar has Show as Busy In too, with the same calendars: the main
+ones of your other accounts. A tick there is for all its events, also those you make on your phone
+next week. Datebook asks first:
+
+> Colleagues see a private “Busy” in sam@harbour.example at the times of “Main calendar”, and
+> nothing else of its events.
+> ☑ Only in my working hours (Monday to Friday, 09:00 to 18:00)
+> 2 events from today on, and each new one. Nobody gets mail.
+> Cancel, **Show as Busy**
+
+The number follows the box: without it, that is 5 events here. The hours are those Google has for you, as in Find a Time.
+
+| Gets a block | Gets none |
+| --- | --- |
+| What takes your time | What shows as free, as most whole days do |
+| Your own events, and invitations you answered with Yes or Maybe | Invitations you answered with No, or not yet |
+| From today on, however far ahead. A series has one block, that begins at its first day to come | What is over |
+| With the box ticked: what is in your working hours for a part at least. Of a series by the month or the year all days count as soon as one does | Evenings and weekends |
+| | An event that the other calendar has itself, or that is at the very time of one that already takes your time there, for a year ahead |
+| | Focus time, absences, working locations, and blocks |
+
+The block goes along with its event, wherever that changes: moved, made shorter, repeated otherwise,
+declined, set to free, deleted. It does so within a few minutes, as long as this computer is on.
+**While it is off nothing happens**, and Datebook catches up later. In your own window an event and
+its block are one, as they are now.
+
+**Not this one.** Untick Show as Busy In for one event, or delete its block in the other calendar. It
+stays away, also when the event changes later. The tick brings it back. So does an event that needed
+no block for a while, because it was free or out of your working hours, and needs one again.
+
+**Stopping.** Untick the calendar. Datebook asks whether the blocks from today on go too, with
+Cancel, Keep Blocks and **Stop**. Those of the past stay.
+
+**Undo** takes back the start, with all its blocks, and the stop. What follows by itself later is no
+step of Undo: ⌘Z only takes back what you did.
+
+**When something is wrong.** The line at the foot of the window says it once, not once for each event:
+
+| State | Line |
+| --- | --- |
+| The other calendar refuses blocks | “Google refused 3 “Busy” blocks in sam@harbour.example.” with Show, which says why and has Discard and Retry. None is tried again before its event changes or you choose Retry |
+| More than 50 blocks in a day would come, move or go by themselves | ““Main calendar” would change 63 “Busy” blocks in sam@harbour.example.” with Stop… and Continue. Until then nothing happens |
+| One of the two accounts can't be reached, or has left Integrations | No line of its own. The blocks stay as they are |
+
+Both directions can be on at once, one for each calendar. A block never gets a block.
 
 ### Templates and the booking page
 

@@ -752,10 +752,14 @@ fn lay_in(e: &mut Sheet, now_is: &Value, to: &Map<String, Value>, stay: &[When],
             },
             "status" => e.put(Line::new("STATUS", if words == "tentative" { "TENTATIVE" } else { "CONFIRMED" })),
             "reminders" => remind(e, now_is, v),
-            "extendedProperties" => match busy::read(&json!({ "extendedProperties": v })) {
-                Some(n) => e.put(Line::new(texts::BUSY, format!("{n:016x}"))),
-                None => e.drop(texts::BUSY),
-            },
+            "extendedProperties" => {
+                let marked = json!({ "extendedProperties": v });
+                match busy::read(&marked) {
+                    Some(n) => e.put(Line::new(texts::BUSY, format!("{n:016x}"))),
+                    None => e.drop(texts::BUSY),
+                }
+                if busy::is_whole(&marked) { e.put(Line::new(texts::WHOLE, "1")) } else { e.drop(texts::WHOLE) }
+            }
             _ => {}
         }
     }
@@ -1116,6 +1120,7 @@ END:VCALENDAR
             (json!({ "visibility": "private" }), &[], &["CLASS:PRIVATE"]),
             (json!({ "recurrence": ["RRULE:FREQ=WEEKLY"] }), &[], &["RRULE:FREQ=WEEKLY"]),
             (json!({ "extendedProperties": { "private": { "datebookBusy": "00000000000000ff" } } }), &[], &["X-DATEBOOK-BUSY:00000000000000ff"]),
+            (json!({ "extendedProperties": { "private": { "datebookBusy": "00000000000000ff", "datebookWhole": "1" } } }), &[], &["X-DATEBOOK-BUSY:00000000000000ff", "X-DATEBOOK-WHOLE:1"]),
             // The one that mails isn't Datebook's.
             (json!({ "reminders": reminders(Some(&[15, 60])) }), &[], &["BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Lunch\\, with Eva", "TRIGGER:-PT1H", "END:VALARM"]),
             (json!({ "reminders": reminders(Some(&[])) }), &["ACTION:DISPLAY", "TRIGGER:-PT15M", "X-WHO:me", "END:VALARM", "BEGIN:VALARM"], &[]),

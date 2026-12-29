@@ -15,6 +15,16 @@ use crate::{
 
 /// Small letters without accents, so that "cafe" finds "Café".
 pub fn fold(s: &str) -> String {
+    letters(s, false)
+}
+
+/// The same for a search, where a hyphen or a dash is a space, whichever of
+/// them it is: "kick-off" finds "Kick off", and the other way round.
+fn loose(s: &str) -> String {
+    letters(s, true)
+}
+
+fn letters(s: &str, loose: bool) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars().flat_map(char::to_lowercase) {
         let plain = match c {
@@ -43,8 +53,16 @@ pub fn fold(s: &str) -> String {
                 'e'
             }
             '’' | '‘' => '\'',
+            // (One that says where a word may break is no part of it.)
+            '\u{ad}' if loose => continue,
+            '“' | '”' | '„' if loose => '"',
+            '-' | '\u{2010}'..='\u{2015}' | '\u{2212}' if loose => ' ',
+            c if loose && c.is_whitespace() => ' ',
             c => c,
         };
+        if loose && plain == ' ' && out.ends_with(' ') {
+            continue;
+        }
         out.push(plain);
     }
     out
@@ -53,11 +71,11 @@ pub fn fold(s: &str) -> String {
 /// How well an event has these words: less is better. None: one of them
 /// isn't in it.
 fn score(e: &Event, words: &[String]) -> Option<u32> {
-    let title = fold(&e.title);
+    let title = loose(&e.title);
     let mut rest = String::new();
     for s in std::iter::once(&e.place).chain(e.guests.iter().filter(|g| !g.me).flat_map(|g| [&g.name, &g.address])) {
         rest.push('\n');
-        rest.push_str(&fold(s));
+        rest.push_str(&loose(s));
     }
     let mut notes = None::<String>;
     let mut raw = None::<String>;
@@ -69,9 +87,10 @@ fn score(e: &Event, words: &[String]) -> Option<u32> {
             Some(_) => 3,
             None if rest.contains(w.as_str()) => 4,
             // (The notes are taken apart only when the word is somewhere
-            // in them, tags and all.)
-            None if !e.notes.is_empty() && (raw.get_or_insert_with(|| fold(&e.notes)).contains(w.as_str()) || e.notes.contains('&')) => {
-                notes.get_or_insert_with(|| fold(&notes::plain(&e.notes))).contains(w.as_str()).then_some(8)?
+            // in them, tags and all. A tag can stand between two parts of
+            // one.)
+            None if !e.notes.is_empty() && (raw.get_or_insert_with(|| loose(&e.notes)).contains(w.as_str()) || e.notes.contains('&') || w.contains(' ')) => {
+                notes.get_or_insert_with(|| loose(&notes::plain(&e.notes))).contains(w.as_str()).then_some(8)?
             }
             None => return None,
         };
@@ -92,7 +111,7 @@ pub struct Hits {
 
 /// Events with all these words, `most` of what is to come and of what was.
 pub fn find(book: &Book, words: &str, now: &Zoned, most: usize) -> Hits {
-    let words: Vec<String> = fold(words).split_whitespace().map(str::to_owned).collect();
+    let words: Vec<String> = words.split_whitespace().map(|w| loose(w).trim().to_owned()).filter(|w| !w.is_empty()).collect();
     let (mut to_come, mut were) = (Vec::<(u32, Happening)>::new(), Vec::<(u32, Happening)>::new());
     if words.is_empty() {
         return Hits::default();

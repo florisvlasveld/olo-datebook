@@ -900,6 +900,9 @@ Birthdays come from your contacts.
 Google keeps this event as it is.
 Google 不允許變更此行程。
 
+Google made this event from an email, and keeps it as it is. You can change a duplicate.
+此行程由 Google 根據郵件建立，不允許變更。您可以變更它的副本。
+
 Only {} can move this.
 只有 {} 可以移動它。
 
@@ -1475,3 +1478,30 @@ The server couldn’t deliver mail to this address.
 
 Asking {}…
 正在詢問 {}…
+
+Colleagues see a private “Busy” in {} at the times of “{}”, and nothing else of its events.
+同事會在 {} 中看到「{}」各行程時間的私人「忙碌」，看不到行程的其他內容。
+
+Keep Blocks
+保留忙碌時段
+
+Only in my working hours
+僅限我的工作時間
+
+Stop…
+停止…
+
+{} to {}, {}
+{}至{}，{}
+
+“{}” will no longer show you as busy in {}. Its blocks from today on go too, unless you keep them.
+「{}」將不再在 {} 中把您顯示為忙碌。從今天起的忙碌時段也會移除，除非您保留它們。
+
+{n} events from today on, and each new one. Nobody gets mail.
+other: 從今天起的 {n} 個行程，以及每個新行程。不會寄郵件給任何人。
+
+{} refused {n} “Busy” blocks in {}.
+other: {0} 拒絕了 {1} 中的 {n} 個「忙碌」時段。
+
+“{}” would change {n} “Busy” blocks in {}.
+other: 「{0}」會變更 {1} 中的 {n} 個「忙碌」時段。

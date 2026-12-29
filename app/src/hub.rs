@@ -17,7 +17,7 @@ use std::{
 };
 
 use datebook_core::{
-    Book, Store,
+    Book, CalId, Store,
     account::{self, Account},
     change::{Act, DELETE_WAIT, No},
     clock,
@@ -26,10 +26,12 @@ use datebook_core::{
     store::Trouble,
     sync::{self, Failure},
     tasks,
+    whole::{self, Turn},
 };
+use jiff::civil::Date;
 use olo_sync::{Condvar, Mutex};
 
-use crate::tasks::Beside;
+use crate::{tasks::Beside, words::w};
 
 /// With a window in front.
 const IN_FRONT: Duration = Duration::from_secs(60);
@@ -112,6 +114,9 @@ struct Desk {
     book: Book,
     watch: Option<olo_kit::watch::Watch>,
     tasks: Tasks,
+    /// The day on which the blocks of whole calendars were right, if nothing
+    /// changed since.
+    right: Option<Date>,
 }
 
 /// What the store's thread knows of Tickbox's copy.
@@ -155,7 +160,7 @@ pub fn hub() -> &'static Hub {
         std::thread::Builder::new()
             .name("datebook-store".into())
             .spawn(move || {
-                let mut desk = Desk { store: None, book: Book::default(), watch: None, tasks: Tasks::default() };
+                let mut desk = Desk { store: None, book: Book::default(), watch: None, tasks: Tasks::default(), right: None };
                 while let Ok(job) = inbox.recv() {
                     job(&mut desk);
                 }
@@ -338,6 +343,7 @@ impl Hub {
 
     /// Takes a step back. What `then` gets does it again.
     pub fn undo(&'static self, done: Done, then: impl FnOnce(Result<Option<Done>, No>) + Send + 'static) {
+        let turns = done.turn.is_some();
         self.change(
             move |s| {
                 let mode = Mode::of(s)?;
@@ -348,10 +354,54 @@ impl Hub {
             },
             then,
         );
+        if turns {
+            self.job(|desk| hub().blocks(desk));
+        }
+    }
+
+    /// A whole calendar shows as busy in another from now on, or no longer.
+    pub fn turn(&'static self, turn: Turn, then: impl FnOnce(Result<Option<Done>, No>) + Send + 'static) {
+        self.change(move |s| if Mode::of(s)?.takes(&turn.into) { Ok(Some(whole::turn(s, &turn)?)) } else { Err(No::Off) }, then);
+        self.job(|desk| hub().blocks(desk));
+    }
+
+    /// The person agrees to more changes of blocks than go by themselves.
+    pub fn go_on(&'static self, from: CalId, into: CalId) {
+        self.write(move |s| whole::go_on(s, &from, &into));
+        self.job(|desk| hub().blocks(desk));
+    }
+
+    /// Brings the blocks of whole calendars up to date, when something
+    /// changed since they were.
+    fn blocks(&'static self, desk: &mut Desk) {
+        if self.quiet.load(Ordering::Relaxed) {
+            return;
+        }
+        // (Each time it lets go of something it has to look again.)
+        for _ in 0..8 {
+            let now = clock::now();
+            let Some(store) = desk.store.as_ref().filter(|_| desk.right != Some(now.date())) else { return };
+            match whole::run(store, &desk.book, &w("Busy"), &now) {
+                Ok(ran) => {
+                    desk.right = (!ran.did && !ran.more && !ran.later).then(|| now.date());
+                    if !ran.did && !ran.more {
+                        return;
+                    }
+                    self.read(desk);
+                    if !ran.more {
+                        return;
+                    }
+                }
+                Err(e) => return tracing::warn!("the blocks of whole calendars: {e}"),
+            }
+        }
     }
 
     /// Does a step again that was taken back.
     pub fn redo(&'static self, done: Done, then: impl FnOnce(Result<Option<Done>, No>) + Send + 'static) {
+        if let Some(t) = done.turn {
+            return self.turn(t, then);
+        }
         let mut act = done.act;
         // (A deletion can be taken back for as long as the first time.)
         for c in act.iter_mut().filter(|c| c.after > 0) {
@@ -386,7 +436,10 @@ impl Hub {
         let (was, accounts, meta) = (desk.book.read_to(), desk.book.accounts.clone(), desk.book.meta.clone());
         match desk.book.refresh(store, account::all()) {
             Ok(()) if desk.book.read_to() == was && desk.book.accounts == accounts && desk.book.meta == meta => {}
-            Ok(()) => self.publish(desk),
+            Ok(()) => {
+                desk.right = None;
+                self.publish(desk);
+            }
             Err(e) => tracing::warn!("reading the copy: {e}"),
         }
     }
@@ -602,7 +655,10 @@ impl Hub {
             };
             self.refresh();
             if done.is_ok() {
-                self.job(|desk| hub().keep(desk));
+                self.job(|desk| {
+                    hub().blocks(desk);
+                    hub().keep(desk);
+                });
             }
             {
                 let mut s = self.shared.lock().unwrap();

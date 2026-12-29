@@ -53,6 +53,30 @@ pub fn minutes(book: &Book, h: &Happening) -> Vec<i64> {
     all
 }
 
+const DAY: i64 = 24 * 60;
+/// When a reminder of a whole day comes: at nine in the morning.
+const NINE: i64 = 9 * 60;
+
+/// The reminders of an event that goes from hours to whole days. Ten minutes
+/// before those is ten to twelve at night, so each comes in the morning, as
+/// many days before as it did, and one at least.
+pub fn for_days(minutes: &[i64]) -> Vec<i64> {
+    each(minutes, |m| (m / DAY).max(1) * DAY - NINE)
+}
+
+/// And of one that goes from whole days to hours: as many days before, at the
+/// time it begins.
+pub fn for_hours(minutes: &[i64]) -> Vec<i64> {
+    each(minutes, |m| (m + DAY - 1) / DAY * DAY)
+}
+
+fn each(minutes: &[i64], to: impl Fn(i64) -> i64) -> Vec<i64> {
+    let mut all: Vec<i64> = minutes.iter().map(|m| to(*m)).collect();
+    all.sort_unstable();
+    all.dedup();
+    all
+}
+
 /// `rang` is what was shown before, and until when it is put off. What
 /// should have rung before `since` stays quiet: that was before Datebook
 /// was there. An event that is over is not reminded of.
@@ -102,4 +126,21 @@ pub fn elsewhere(coming: &Coming, r: &Ring, address: impl Fn(&Event) -> Option<S
 /// A key's event and start, whichever of its reminders it is.
 pub fn event_of(key: &str) -> &str {
     key.rsplit_once(' ').map_or(key, |(e, _)| e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reminder_follows_from_hours_to_whole_days_and_back() {
+        // The day before at nine, that and a week before, and nothing.
+        assert_eq!(for_days(&[0, 10, 30, 60]), [15 * 60]);
+        assert_eq!(for_days(&[10, DAY, 2 * DAY, 7 * DAY]), [15 * 60, 39 * 60, 6 * DAY + 15 * 60]);
+        assert_eq!(for_days(&[]), [0_i64; 0]);
+        // (The most that Google takes stays under it.)
+        assert!(for_days(&[LONGEST * DAY])[0] < LONGEST * DAY);
+        assert_eq!(for_hours(&[7 * 60, 15 * 60, 39 * 60, 6 * DAY + 15 * 60]), [DAY, 2 * DAY, 7 * DAY]);
+        assert_eq!(for_hours(&[0, DAY]), [0, DAY]);
+    }
 }

@@ -14,11 +14,13 @@ use datebook_core::{
     days::{Pick, between, midnight, unanswered},
     files, find,
     store::{Page, Store},
+    whole,
 };
 use jiff::ToSpan as _;
 use serde_json::{Value, json};
 
 const ME: &str = "sam@example.com";
+const WORK: &str = "sam@harbour.example";
 const CALENDARS: usize = 20;
 
 fn event(n: usize, first: &jiff::Zoned) -> Value {
@@ -64,7 +66,7 @@ fn main() {
     let many: usize = args.next().map_or(120_000, |n| n.parse().expect("a number"));
     let store = Store::open(folder.as_ref()).expect("the folder can be used");
     let z = now();
-    let account = || vec![Account { address: ME.into(), allowed: true, ticked: false }];
+    let account = || [ME, WORK].map(|a| Account { address: a.into(), allowed: true, ticked: false }).to_vec();
     if store.news(0).expect("it can be read").calendars.is_empty() {
         let t = Instant::now();
         let ids: Vec<String> = (0..CALENDARS).map(|c| if c == 0 { ME.to_owned() } else { format!("made{c}@group.calendar.google.com") }).collect();
@@ -76,6 +78,9 @@ fn main() {
             let events: Vec<Value> = (0..many / CALENDARS).map(|n| event(c * (many / CALENDARS) + n, &first)).collect();
             store.keep_page(&CalId::new(ME, id), &Page { events: &events, full: None, token: Some("token") }).expect("room on the disk");
         }
+        let work = json!({ "id": WORK, "summary": WORK, "primary": true, "selected": true, "accessRole": "owner", "timeZone": "Europe/Amsterdam" });
+        store.keep_calendars(WORK, &[work], Some("token"), true).expect("room on the disk");
+        store.keep_page(&CalId::new(WORK, WORK), &Page { events: &[], full: None, token: Some("token") }).expect("room on the disk");
         println!("{many} events written in {} ms; run it again to measure", t.elapsed().as_millis());
         return;
     }
@@ -114,6 +119,12 @@ fn main() {
     let t = Instant::now();
     let n = files::known(&store, &account(), &events, &z).expect("it can be read").iter().flatten().count();
     println!("  {n} of the {} events in a file found: {} ms", events.len(), t.elapsed().as_millis());
+    // One of the calendars shows as busy in the other account.
+    for hours in [true, false] {
+        let t = Instant::now();
+        let n = whole::count(&book, &CalId::new(ME, ME), &CalId::new(WORK, WORK), hours, &z);
+        println!("  {n} events would show as busy{}: {} ms", if hours { " in the working hours" } else { "" }, t.elapsed().as_millis());
+    }
     // One change, while a window holds the same copy.
     let window = book.clone();
     let mut e = event(5, &z);

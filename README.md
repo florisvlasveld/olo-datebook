@@ -79,7 +79,8 @@ then shows your calendars and sends no change to them.
 ## Use
 
 - Click an event to open its card beside it. You read and change it there. The
-  week stays usable: a click on another event shows that one.
+  week stays usable: a click on another event shows that one. Drag the card by its bar to see
+  what is under it.
 - New Event (N) reads what you type: `Lunch with Mona thu 12:30 at De Kas
   /private alert 30 min`. It knows dates in English, Dutch, German and Spanish.
   Calendar ▸ New Event from Anywhere gives it keys that work in every program.
@@ -92,7 +93,7 @@ then shows your calendars and sends no change to them.
 - Events at the same time lie over each other as long as you can read both
   titles, and stand side by side when you couldn't.
 - The next meeting stands in the header from 10 minutes before, with Join when it
-  has a video link: Meet, Zoom, Teams or Webex.
+  has a video link: Meet, Zoom, Teams, Webex, GoTo Meeting or a huddle in Slack.
 - Nobody gets mail by accident. With guests, Datebook asks before it sends an
   invitation, a change or a cancellation. Google can also save without mail. A CalDAV
   server mails your guests itself or never does, and Datebook offers only what the
@@ -104,6 +105,9 @@ then shows your calendars and sends no change to them.
 - View ▸ Colleague… shows when somebody is busy, beside your own days.
 - Event ▸ Show as Busy In puts a private “Busy” in another calendar of yours, such
   as your work calendar. It goes along when you move the event.
+- A right click on a calendar in the sidebar has Show as Busy In for all its events, also those
+  you make on your phone. Your colleagues then see that you are taken, and not by what. You choose
+  whether it is only for your working hours, and one event can be left out.
 - Sets are named choices of calendars, such as Work or Private. ⌥⌘1 to ⌥⌘9 switch
   between them, and so does the name of the set in the header while the sidebar is
   hidden.
@@ -164,13 +168,18 @@ datebook --update                   the same, and installs it
 - Files from Google Drive can be opened from an event, and not added to one.
 - Google has no way for a program to make a booking page. You can keep the links
   of the ones you made on the web.
+- The “Busy” blocks of a whole calendar follow within a few minutes, and only while your computer is
+  on. The choice stays on that computer. Your phone shows both the event and its block.
+- An event that Google made from an email, such as a flight, can't be moved or rewritten, because
+  Google refuses that. You can change a duplicate.
 - Focus time, out of office and working locations need an account of an
   organisation. Google gives them to no one else.
 - A whole-day event rings only for reminders you added to it. Google tells no
   other program about the standard ones that its own apps use.
 - Datebook is new. It was tried with two real accounts, also with invitations and
-  replies between them. Moving an event to another account and a “Busy” block for
-  an event in another account were only tried with a stand-in server.
+  replies between them. A whole calendar as busy was tried from Fastmail into Google.
+  The other directions, a “Busy” block for a single event, and moving an event to
+  another account were only tried with a stand-in server.
 - CalDAV was tried with an account at Fastmail, also with invitations and replies between it and
   Google, and with two servers, Radicale and Cyrus. If something goes wrong at another one, please
   say so.

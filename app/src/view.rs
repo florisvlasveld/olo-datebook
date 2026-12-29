@@ -5,7 +5,7 @@
 use datebook_core::{
     account::{self, Keeper},
     book::Shown,
-    queue::Held,
+    queue::{Held, Waiting},
     store::Trouble,
     sync::Why,
 };
@@ -21,7 +21,7 @@ use crate::{
     marks::{self, Mark},
     month,
     opens::Where,
-    plan, say, side,
+    plan, say, shows, side,
     sizes::sized,
     strip, update, week, welcome, year,
     win::{Kind, Main, Msg, SEVEN, Shape, WIDE},
@@ -151,9 +151,11 @@ fn state_line(v: &Main, offers: bool) -> Option<Foot> {
         return Some((said, olo_net::online().then(|| (w("Try Now"), "sync")).into_iter().collect()));
     }
     // What the person has to say something about.
-    if let Some(x) = v.book.waiting.iter().find(|w| w.held != Held::Waits) {
+    // (Of blocks that it made by itself it speaks once, further on.)
+    let own = |w: &&Waiting| w.held != Held::Waits && !w.change.own;
+    if let Some(x) = v.book.waiting.iter().find(own) {
         let title = v.about_change(&x.change);
-        let more = v.book.waiting.iter().filter(|w| w.held == x.held).count();
+        let more = v.book.waiting.iter().filter(own).filter(|w| w.held == x.held).count();
         let said = match x.held {
             Held::Clash if more > 1 => say!("{} events were changed elsewhere too.", more),
             Held::Clash => say!("“{}” was changed elsewhere too.", title),
@@ -166,6 +168,9 @@ fn state_line(v: &Main, offers: bool) -> Option<Foot> {
     let gone = v.gone().len();
     if gone > 0 {
         return Some((count(gone, "1 change waits for an account that left Olo.", "{n} changes wait for an account that left Olo."), vec![(w("Discard…"), "gone-drop")]));
+    }
+    if let Some(f) = shows::foot(v) {
+        return Some(f);
     }
     let bad = all.iter().find_map(|a| Some((a, wrong(a)?)));
     if let Some((a, (said, act))) = bad {

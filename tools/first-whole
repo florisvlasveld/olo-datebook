@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Tries a whole calendar shown as busy between two real accounts of one person,
+# from Fastmail or another CalDAV server into Google.
+# engine/examples/first_whole.rs has the rest.
+#
+#   tools/first-whole           the trial, and all of it deleted
+#   tools/first-whole --clean   only delete what an earlier one left
+#
+# Build it first, in the tree of an Olo release, for those two calendars alone.
+# `tools/first-elsewhere where NAME FILE` writes what a build calls the first:
+#   DATEBOOK_ONLY_BETWEEN="GOOGLE,$(cat FILE)" cargo build --release -p datebook-core --example first_whole
+#
+# Events of somebody else in the calendar at the server get no block: they are
+# taken out of the trial's copy, and stay as they are. An agent may run it only between calendars that their owner
+# named for it. With the variables of tools/desk it uses the stand-ins, for a
+# rehearsal.
+set -euo pipefail
+umask 077
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+TREE=${OLO_TREE:-$(ls -d "$REPO"/work/olo-v* | sort -V | tail -1)}
+BIN=${FIRST_WHOLE:-$TREE/target/release/examples/first_whole}
+[ -x "$BIN" ] || { echo "first-whole: build it first (see the top of this file)" >&2; exit 2; }
+folder=$(mktemp -d /var/tmp/datebook-first-whole.XXXXXX)
+trap 'rm -rf "$folder"' EXIT
+"$BIN" "$folder" "$@"

@@ -987,7 +987,7 @@ fn a_copy_is_an_event_of_its_own() {
     d.elsewhere(&garden(), "odd.ics", &odd_text("odd", "Prune the roses", &hour(8, 9), &hour(8, 10), "URL:https://example.org/roses\r\n"));
     d.round(CLOUD_KEY).unwrap();
     for into in [garden(), personal()] {
-        let done = d.put(change::copy(&d.store, &d.spot("Prune the roses"), Some(change::span(&hour(10, 9), &hour(10, 10))), &into));
+        let done = d.put(change::copy(&d.store, &d.spot("Prune the roses"), &to("when", change::span(&hour(10, 9), &hour(10, 10))), &into));
         let id = done.act[0].event.clone();
         for key in [CLOUD_KEY, FASTMAIL_KEY] {
             d.goes(key);
@@ -1002,7 +1002,7 @@ fn a_copy_is_an_event_of_its_own() {
         assert_eq!(d.find("Prune the roses").len(), 1);
     }
     // One day of a series.
-    let done = d.put(change::copy(&d.store, &d.at("Water the beds", 1), None, &personal()));
+    let done = d.put(change::copy(&d.store, &d.at("Water the beds", 1), &Parts::new(), &personal()));
     d.go(FASTMAIL_KEY);
     let there = d.text(&personal(), &format!("{}.ics", done.act[0].event)).unwrap();
     assert!(!there.contains("RRULE:FREQ=WEEKLY") && there.contains("SUMMARY:Water the beds\r\n"));
@@ -1162,8 +1162,7 @@ fn blocks_go_both_ways() {
     let b = Both::new();
     for (from, title, into) in [(private(), "Dentist", garden()), (garden(), "Compost delivery", private()), (personal(), "Physio", garden())] {
         let spot = Spot::of(&b.find(title)[0]);
-        let today = clock::now().date();
-        let done = b.d.put(busy::make(&b.d.store, &spot, &into, "Busy", today));
+        let done = b.d.put(busy::make(&b.d.store, &spot, &into, "Busy", clock::seconds()));
         b.all_go();
         let blocks = |b: &Both| {
             let book = b.book();

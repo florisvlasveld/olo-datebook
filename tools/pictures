@@ -1,6 +1,6 @@
 #!/bin/bash
 # Datebook's own pictures, from the program itself on headless desktops with
-# the stand-in Google: docs/pictures/*.png. Eight desktops at once.
+# the stand-in Google: docs/pictures/*.png. Nine desktops at once.
 #
 #   tools/pictures [FOLDER]
 #
@@ -122,8 +122,24 @@ elsewhere() {
     $desk stop p9 > /dev/null
 }
 
+# A whole calendar shown as busy: its menu in the sidebar, and what is asked first.
+shown() {
+    begin p10 --light
+    $desk do p10 tab:calendars > /dev/null
+    sleep 0.6
+    $desk click p10 125 340 right > /dev/null
+    sleep 0.6
+    # (Up from the end of the menu to the fourth of its items, and into it.)
+    for key in 108 108 108 108 106; do $desk key p10 $key > /dev/null; done
+    crop="48 0 500 500" shot p10 shows-busy-menu
+    for key in 1 1; do $desk key p10 $key > /dev/null; done
+    sleep 0.6
+    crop="440 86 420 260" shot p10 shows-busy $'shows:sam@example.com/sam@example.com\nsam@harbour.example/sam@harbour.example'
+    $desk stop p10 > /dev/null
+}
+
 parts=()
-for part in light changes dark sizes together beside others elsewhere; do
+for part in light changes dark sizes together beside others elsewhere shown; do
     $part &
     parts+=($!)
 done

@@ -5,19 +5,24 @@
 
 use std::sync::Arc;
 
-use jiff::{ToSpan as _, civil::Date};
+use jiff::{ToSpan as _, tz::TimeZone};
+use olo_calendar::event;
 use serde_json::{Value, json};
 
 use crate::{
     book::Book,
-    change::{self, Act, Change, Day, Do, No, Parts, Spot, Which, own_days, part},
+    change::{self, Act, Change, Do, No, Parts, Spot, Which, own_days},
     days::{Happening, Pick, between},
     model::{CalId, Event, Id, Kind, Status, text, uid, when},
+    shape,
     store::Store,
 };
 
 /// The private property at Google that has the number.
 const NAME: &str = "datebookBusy";
+/// The one that says that it was made for a whole calendar ([`crate::whole`]).
+/// Only a block with both changes by itself.
+const WHOLE: &str = "datebookWhole";
 
 /// The number for an event, the same in every version of Datebook: the
 /// FNV-1a hash of its ID.
@@ -30,14 +35,27 @@ pub(crate) fn read(event: &Value) -> Option<u64> {
     u64::from_str_radix(event.pointer("/extendedProperties/private")?.get(NAME)?.as_str()?, 16).ok()
 }
 
+/// Whether a block was made for a whole calendar.
+pub(crate) fn is_whole(event: &Value) -> bool {
+    event.pointer("/extendedProperties/private").is_some_and(|p| p.get(WHOLE).is_some())
+}
+
+pub(crate) fn marks(number: u64, whole: bool) -> Value {
+    let mut all = json!({ NAME: format!("{number:016x}") });
+    if whole {
+        all[WHOLE] = json!("1");
+    }
+    json!({ "private": all })
+}
+
 fn property(uid: &str) -> Value {
-    json!({ "private": { NAME: format!("{:016x}", sign(uid)) } })
+    marks(sign(uid), false)
 }
 
 /// The number as a calendar at another server has it, in a line of its own.
-pub(crate) fn write(event: &mut Value, number: &str) {
+pub(crate) fn write(event: &mut Value, number: &str, whole: bool) {
     if let Ok(n) = u64::from_str_radix(number, 16) {
-        event["extendedProperties"] = json!({ "private": { NAME: format!("{n:016x}") } });
+        event["extendedProperties"] = marks(n, whole);
     }
 }
 
@@ -45,6 +63,7 @@ pub(crate) fn write(event: &mut Value, number: &str) {
 pub(crate) fn plain(event: &mut Value) {
     if let Some(p) = event.pointer_mut("/extendedProperties/private").and_then(Value::as_object_mut) {
         p.remove(NAME);
+        p.remove(WHOLE);
     }
 }
 
@@ -61,7 +80,14 @@ pub fn blocks(book: &Book, e: &Event) -> Vec<Block> {
         return Vec::new();
     }
     let n = sign(&e.uid);
-    let of = |c: &CalId| book.events(c).into_iter().flat_map(|e| e.blocks(n)).map(|id| Block { calendar: c.clone(), id: id.clone() }).collect::<Vec<_>>();
+    // (A day without its series here, of which there can be more: only the
+    // block at its own time is its own.)
+    let alone = e.series.is_some() && book.events(&e.calendar).is_some_and(|all| all.alone(e));
+    let its = |b: &Event| !alone || event::same(&b.start, &e.start, &TimeZone::UTC) && event::same(&b.end, &e.end, &TimeZone::UTC);
+    let of = |c: &CalId| {
+        let all = book.events(c).into_iter().flat_map(|e| e.blocks(n).filter(|id| e.all.get(*id).is_some_and(|b| its(b))));
+        all.map(|id| Block { calendar: c.clone(), id: id.clone() }).collect::<Vec<_>>()
+    };
     book.calendars().filter(|c| c.id != e.calendar).flat_map(|c| of(&c.id)).collect()
 }
 
@@ -111,35 +137,18 @@ pub fn stands(book: &Book, block: &Happening) -> Stands {
 }
 
 /// A block for an event, of the whole series when it repeats. `title` is
-/// all that it says. What was changed about days before `today` is left
-/// out.
-pub fn make(store: &Store, spot: &Spot, into: &CalId, title: &str, today: Date) -> Result<Act, No> {
-    let (event, days) = match spot.series(store)? {
-        Some((_, series, _)) => {
-            let days = own_days(store, &spot.calendar, &series)?;
-            (series, days)
-        }
-        None => (spot.read(store)?, Vec::new()),
+/// all that it says. That of a series begins at its first day that isn't
+/// over: what was before is nobody's business.
+pub fn make(store: &Store, spot: &Spot, into: &CalId, title: &str, now: i64) -> Result<Act, No> {
+    let event = match spot.series(store)? {
+        Some((_, series, _)) => series,
+        None => spot.read(store)?,
     };
-    let id = change::new_id();
-    let mut v = json!({
-        "id": id, "status": "confirmed", "summary": title, "start": event["start"], "end": event["end"], "eventType": "default",
-        "visibility": "private", "transparency": "opaque", "reminders": change::reminders(Some(&[])), "extendedProperties": property(&uid(&event)),
-    });
-    if event.get("recurrence").is_some_and(|r| r.as_array().is_some_and(|r| !r.is_empty())) {
-        v["recurrence"] = change::with_lines(&event, change::kept_out(&event, days.iter()))["recurrence"].clone();
-    }
-    let mut act = change::make(into, v, None);
-    for d in days.iter().filter(|d| text(d, "status") != "cancelled") {
-        let Some(original) = when(d.get("originalStartTime"), None) else { continue };
-        let to = part(d, "when");
-        if original.local().date() < today.saturating_sub(1.day()) || change::is_done(&change::day_of(&event, &d["originalStartTime"]), "when", &to) {
-            continue;
-        }
-        let what = Do::Edit { to: Parts::from_iter([("when".to_owned(), to)]), was: Parts::new(), day: Some(Day { series: id.clone(), original: d["originalStartTime"].clone() }), lost: Vec::new() };
-        act.push(Change { calendar: into.clone(), event: change::day_id(&id, &original), what, mail: None, after: 0, needs: Some(0) });
-    }
-    Ok(act)
+    let viewer = TimeZone::system();
+    let times = shape::series_of(store, &spot.calendar, &event)?.and_then(|s| shape::plain(&s, &viewer)).ok_or(No::Gone)?;
+    // (One that is over is shown as it was: the person asked for it.)
+    let shape = times.from(now, &viewer).or_else(|| times.from(i64::MIN / 2, &viewer)).ok_or(No::Gone)?;
+    Ok(shape::made(into, &change::new_id(), property(&uid(&event)), title, &shape))
 }
 
 /// The place in a block that goes with one in its event. None: they differ
@@ -161,6 +170,19 @@ fn behind(act: &mut Act, more: Act) {
     act.extend(more.into_iter().map(|c| Change { needs: Some(c.needs.map_or(0, |of| of + n)), ..c }));
 }
 
+/// How a series will be once an act is done that changes all of it.
+fn after(store: &Store, act: &Act, spot: &Spot) -> Result<Option<shape::Times>, No> {
+    let (Some((id, mut v, _)), Some(c)) = (spot.series(store)?, act.first()) else { return Ok(None) };
+    let Do::Edit { to, day: None, lost, .. } = &c.what else { return Ok(None) };
+    if *c.event != *id {
+        return Ok(None);
+    }
+    let gone = |d: &Value| lost.iter().any(|l| l["id"] == d["id"]);
+    let days: Vec<Value> = own_days(store, &spot.calendar, &v)?.into_iter().filter(|d| !gone(d)).collect();
+    to.iter().for_each(|(k, x)| change::lay(&mut v, k, x));
+    Ok(shape::series(&spot.calendar, &v, &days).and_then(|s| shape::plain(&s, &TimeZone::system())))
+}
+
 /// Lets the blocks go along with a change of their event.
 pub fn follow(store: &Store, mut act: Act, spot: &Spot, blocks: &[Block], parts: &Parts, which: Which) -> Result<Act, No> {
     let to: Parts = parts.iter().filter(|(k, _)| matches!(k.as_str(), "when" | "recurrence")).map(|(k, v)| (k.clone(), v.clone())).collect();
@@ -168,18 +190,34 @@ pub fn follow(store: &Store, mut act: Act, spot: &Spot, blocks: &[Block], parts:
         return Ok(act);
     }
     // (“This and following” makes a new event, which has an ID of its own.)
-    let new = act.iter().find_map(|c| if let Do::Make { event } = &c.what { Some(property(&uid(event))) } else { None });
+    let new = act.iter().find_map(|c| if let Do::Make { event } = &c.what { Some(uid(event)) } else { None });
+    // (Another repeat is said from the first day of the event, and a block
+    // begins at another one.)
+    let all = if which == Which::All && to.contains_key("recurrence") { after(store, &act, spot)? } else { None };
     for b in blocks {
-        let Some(at) = beside(store, spot, b)? else { continue };
-        let mut more = match change::alter(store, &at, to.clone(), which, None) {
+        let more = match (&all, beside(store, spot, b)?) {
+            (Some(times), _) => shape::follow(store, &b.calendar, &b.id, times, crate::clock::seconds(), &TimeZone::system()),
+            (None, Some(at)) => change::alter(store, &at, to.clone(), which, None),
+            (None, None) => continue,
+        };
+        crate::whole::look_again(store, b)?;
+        let mut more = match more {
             Ok(more) => more,
             Err(No::Store(e)) => return Err(No::Store(e)),
             // (Its card says that it is at another time.)
             Err(_) => continue,
         };
         for c in &mut more {
-            if let (Do::Make { event }, Some(p)) = (&mut c.what, &new) {
-                event["extendedProperties"] = p.clone();
+            if let (Do::Make { event }, Some(uid)) = (&mut c.what, &new) {
+                let whole = is_whole(event);
+                event["extendedProperties"] = marks(sign(uid), whole);
+                if whole {
+                    c.event = crate::whole::id_of(uid, None);
+                    event["id"] = json!(c.event);
+                    if event.get("iCalUID").is_some() {
+                        event["iCalUID"] = json!(c.event);
+                    }
+                }
             }
         }
         behind(&mut act, more);
@@ -191,6 +229,7 @@ pub fn follow(store: &Store, mut act: Act, spot: &Spot, blocks: &[Block], parts:
 pub fn away(store: &Store, mut act: Act, spot: &Spot, blocks: &[Block], which: Which, now: i64) -> Result<Act, No> {
     for b in blocks {
         if let Some(at) = beside(store, spot, b)? {
+            crate::whole::look_again(store, b)?;
             behind(&mut act, change::delete(store, &at, which, None, now)?);
         }
     }
@@ -202,9 +241,12 @@ pub fn away(store: &Store, mut act: Act, spot: &Spot, blocks: &[Block], which: W
 pub fn moved(store: &Store, mut act: Act, blocks: &[Block], to: &CalId, now: i64) -> Result<Act, No> {
     let new = act.iter().find_map(|c| if let Do::Make { event } = &c.what { Some(property(&uid(event))) } else { None });
     for b in blocks {
-        if b.calendar == *to {
+        let Some(v) = store.event(&b.calendar, &b.id)? else { continue };
+        // (Nor is one of a whole calendar that the event is no longer in. The
+        // calendar it goes to can have its own.)
+        if b.calendar == *to || new.is_some() && is_whole(&v) {
             behind(&mut act, remove(store, b, now)?);
-        } else if let (Some(p), Some(v)) = (&new, store.event(&b.calendar, &b.id)?) {
+        } else if let Some(p) = &new {
             behind(&mut act, vec![change::edit(&b.calendar, &v, Parts::from_iter([("extendedProperties".to_owned(), p.clone())]), None, None)]);
         }
     }
@@ -219,12 +261,14 @@ pub fn remove(store: &Store, b: &Block, now: i64) -> Result<Act, No> {
 }
 
 /// Puts a block at the time of its event again.
-pub fn correct(store: &Store, spot: &Spot, b: &Block, title: &str, today: Date, now: i64) -> Result<Act, No> {
-    if let Some(at) = beside(store, spot, b)?.filter(|at| at.day.is_none()) {
-        return change::alter(store, &at, Parts::from_iter([("when".to_owned(), part(&spot.read(store)?, "when"))]), Which::This, None);
-    }
-    // (Of a series more can differ than its time.)
-    let mut act = make(store, spot, &b.calendar, title, today)?;
-    behind(&mut act, remove(store, b, now)?);
-    Ok(act)
+pub fn correct(store: &Store, spot: &Spot, b: &Block, now: i64) -> Result<Act, No> {
+    let event = match spot.series(store)? {
+        Some((_, series, _)) => series,
+        None => spot.read(store)?,
+    };
+    let viewer = TimeZone::system();
+    let times = shape::series_of(store, &spot.calendar, &event)?.and_then(|s| shape::plain(&s, &viewer)).ok_or(No::Gone)?;
+    // (Which of its days count is looked at again after this.)
+    crate::whole::look_again(store, b)?;
+    shape::follow(store, &b.calendar, &b.id, &times, now, &viewer)
 }

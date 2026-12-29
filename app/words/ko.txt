@@ -187,7 +187,7 @@ Try Now
 {}에 연결할 수 없습니다.
 
 {} asked Datebook to wait.
-{}에서 잠시 기다려 달라고 요청했습니다.
+{}에서 Datebook에 잠시 기다려 달라고 요청했습니다.
 
 sign in again.
 다시 로그인하세요.
@@ -256,7 +256,7 @@ Install the newest release to open it again. Your calendars are safe in your acc
 다시 열려면 최신 버전을 설치하세요. 캘린더는 계정에 안전하게 있습니다.
 
 Datebook needs some room for its copy of your calendars.
-캘린더 사본을 저장하려면 여유 공간이 필요합니다.
+Datebook이 캘린더 사본을 저장하려면 여유 공간이 필요합니다.
 
 The disk is full
 디스크가 가득 찼습니다
@@ -900,6 +900,9 @@ Birthdays come from your contacts.
 Google keeps this event as it is.
 Google에서 변경을 제한한 일정입니다.
 
+Google made this event from an email, and keeps it as it is. You can change a duplicate.
+Google이 이메일에서 만든 일정이라 변경할 수 없습니다. 복제한 일정은 변경할 수 있습니다.
+
 Only {} can move this.
 주최자({})만 옮길 수 있습니다.
 
@@ -1375,7 +1378,7 @@ Datebook {} is made for it. Datebook can’t tell, because your Olo was built fr
 Datebook {}은(는) 그 릴리스용입니다. 사용 중인 Olo는 소스에서 빌드되어 Datebook이 알 수 없습니다. 그 릴리스가 없으면 Datebook이 제대로 작동하지 않을 수 있습니다.
 
 Datebook couldn’t look for a new version: {}.
-새 버전을 검사할 수 없습니다: {}.
+Datebook의 새 버전을 검사할 수 없습니다: {}.
 
 GitHub couldn’t be reached
 GitHub에 연결할 수 없습니다
@@ -1475,3 +1478,30 @@ The server couldn’t deliver mail to this address.
 
 Asking {}…
 {}에 확인하는 중…
+
+Colleagues see a private “Busy” in {} at the times of “{}”, and nothing else of its events.
+동료에게는 ‘{1}’의 일정 시간에 {0}에서 비공개 ‘바쁨’만 보이고, 일정의 다른 내용은 보이지 않습니다.
+
+Keep Blocks
+블록 유지
+
+Only in my working hours
+내 근무 시간에만
+
+Stop…
+중지…
+
+{} to {}, {}
+{}~{}, {}
+
+“{}” will no longer show you as busy in {}. Its blocks from today on go too, unless you keep them.
+‘{0}’의 일정이 더 이상 {1}에서 바쁨으로 표시되지 않습니다. 유지하지 않으면 오늘부터의 블록도 삭제됩니다.
+
+{n} events from today on, and each new one. Nobody gets mail.
+other: 오늘부터 일정 {n}개와 새로 생기는 일정. 아무에게도 메일이 가지 않습니다.
+
+{} refused {n} “Busy” blocks in {}.
+other: {0}에서 {1}의 ‘바쁨’ 블록 {n}개를 거부했습니다.
+
+“{}” would change {n} “Busy” blocks in {}.
+other: ‘{0}’ 때문에 {1}의 ‘바쁨’ 블록 {n}개가 변경됩니다.

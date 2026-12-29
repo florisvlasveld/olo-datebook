@@ -21,6 +21,7 @@ mod others;
 mod plan;
 mod quick;
 mod service;
+mod shows;
 mod side;
 mod sizes;
 mod strip;

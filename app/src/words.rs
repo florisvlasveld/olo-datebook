@@ -148,7 +148,7 @@ pub fn away(d: Date, today: Date) -> i32 {
     d.since((jiff::Unit::Day, today)).map_or(i32::MAX, |s| s.get_days())
 }
 
-fn weekday_name(d: Weekday, short: bool) -> String {
+pub fn weekday_name(d: Weekday, short: bool) -> String {
     alike(clock::weekday_name(d.to_monday_zero_offset() as u8, short), clock::weekday_name(2, false))
 }
 
@@ -721,6 +721,25 @@ mod tests {
             missing.extend(counted.iter().filter(|p| !own.contains_key(p.as_str())).map(|p| format!("{code}, counted: {p}")));
         }
         assert!(missing.is_empty(), "{}", missing.join("\n"));
+    }
+
+    /// The app's name is Datebook in every language (asked on 2026-12-29).
+    /// Olo looks its name up as well, for the menu, so it can't have a word
+    /// for it either.
+    #[test]
+    fn the_name_of_the_app_is_never_translated() {
+        let mut other = Vec::new();
+        for (code, text) in CATALOGS {
+            let own = read(text);
+            assert!(own.keys().filter(|e| e.contains("Datebook")).count() > 20, "{code}: the search found too few");
+            for (english, forms) in own {
+                let names = english.matches("Datebook").count();
+                other.extend(forms.iter().filter(|f| f.matches("Datebook").count() < names.min(1)).map(|f| format!("{code}: {f}")));
+            }
+            let olo = std::fs::read_to_string(format!("{}/../../data/words/{code}.txt", env!("CARGO_MANIFEST_DIR"))).expect("Olo's catalog");
+            other.extend(read(olo.leak()).get("Datebook").map(|f| format!("{code}, Olo's: {f:?}")));
+        }
+        assert!(other.is_empty(), "{}", other.join("\n"));
     }
 
     /// A sentence that loses the name in it, or has one form of a count

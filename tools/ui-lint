@@ -29,6 +29,8 @@ desk = importlib.util.module_from_spec(importlib.util.spec_from_loader("desk", i
 desk.__spec__.loader.exec_module(desk)
 
 PERSONAL = "fastmail:sam@example.org//dav/calendars/user/sam%40example.org/Default/"
+# (Two calendars, with the end of a line between them.)
+SHOWS = "shows:sam@example.com/sam@example.com\nsam@harbour.example/sam@harbour.example"
 # Whose accounts, and what is done in the window before it is looked at.
 ENTRIES = {
     "Week": ("ordinary", []),
@@ -60,6 +62,7 @@ ENTRIES = {
     "Save as Template": ("ordinary", ["event:Dentist", "template-save"]),
     "Booking Page": ("ordinary", ["booking"]),
     "Shown as Busy": ("ordinary", ["event:Dentist", "busy:sam@harbour.example/sam@harbour.example"]),
+    "Show a Calendar as Busy": ("ordinary", [SHOWS]),
     "Tasks": ("ordinary", ["tasks"]),
     "Tasks in a Month": ("ordinary", ["tasks", "view:month"]),
     "Year": ("ordinary", ["view:year"]),
@@ -115,7 +118,7 @@ ENTRIES = {
 # The hour of an event, or beside the days.
 HOUR = r"“(午前|午後|오전 |오후 |上午|下午)?\d{1,2}([:.]\d\d)?( [AP]M)?[ ”]"
 # These open a window of their own.
-WINDOWS = {"go-to", "zone", "new-set", "letters", "about", "delete", "colleague", "check-updates", f"rename-calendar:{PERSONAL}"}
+WINDOWS = {"go-to", "zone", "new-set", "letters", "about", "delete", "colleague", "check-updates", f"rename-calendar:{PERSONAL}", SHOWS}
 # Narrower windows show the card alone (`fills` in app/src/card.rs).
 CARD_FILLS = 640
 WORK = Path(tempfile.mkdtemp(prefix="ui-lint-", dir=desk.DESKS))

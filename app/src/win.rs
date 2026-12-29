@@ -20,6 +20,7 @@ use datebook_core::{
     sets::Sets,
     store::Trouble,
     templates::{self, Templates},
+    whole::Turn,
 };
 use jiff::{ToSpan as _, Zoned, civil::Date, tz::TimeZone};
 use olo_kit::{
@@ -41,7 +42,7 @@ use crate::{
     keys, month,
     motion::{self, Here},
     opens::{self, Where},
-    others, plan, quick, say, side,
+    others, plan, quick, say, shows, side,
     sizes::{self, Sizes, Spacing, sized},
     strip, tasks,
     update::{self, Update},
@@ -240,6 +241,8 @@ pub enum Msg {
     Acted(Box<Acted>),
     /// A name for a calendar.
     NameCalendar(CalId, String),
+    /// A whole calendar shows as busy in another from now on.
+    Shows(Turn),
     /// The New Event window: what it has so far, or what to add.
     Typed(Box<quick::Told2Main>),
     /// When the guests of the event that is planned are busy.
@@ -1755,6 +1758,9 @@ impl Main {
         if let Some(did) = update::act(self, name, cx) {
             return did;
         }
+        if let Some(did) = shows::act(self, name, &rest, cx) {
+            return did;
+        }
         match name {
             "new-event" => return quick::open(self, &rest, cx),
             "new-status" => return quick::open_kind(self, &rest, cx),
@@ -2198,6 +2204,10 @@ impl Main {
             .checked(self.new_calendar(Some(&c.id.account)).is_some_and(|n| n == c.id))
             .enabled(self.takes(&c));
         let menu = if google { menu } else { menu.submenu(fields::standard_reminder(&c).enabled(self.takes(&c))) };
+        let menu = match shows::menu(self, &c) {
+            Some(m) => menu.submenu(m),
+            None => menu,
+        };
         let menu = menu
             .separator()
             .item(w("Rename…"), format!("rename-calendar:{key}"))
@@ -2324,6 +2334,7 @@ impl View for Main {
                 self.go_on(cx);
             }
             Msg::NameCalendar(id, name) => self.change_calendar("Rename Calendar", &id, one("summaryOverride", serde_json::json!(name)), cx),
+            Msg::Shows(t) => self.turn_to("Show as Busy", t, cx),
             Msg::Acted(a) => self.acted(*a, cx),
             Msg::Planned(run, said) => plan::heard(self, run, said, cx),
             Msg::Others(run, said) => others::heard(self, run, said, cx),

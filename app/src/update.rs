@@ -6,7 +6,10 @@ use std::{sync::LazyLock, time::Duration};
 
 use datebook_core::clock::seconds;
 use olo_app_update::{Answer, App, Fault, Offer, Release, Step, Stop, Updates};
-use olo_kit::{Cx, SharedString, widgets::open_alert};
+use olo_kit::{
+    Cx, LocalWindow, SharedString,
+    widgets::{Alert, open_alert},
+};
 
 use crate::{
     APP_ID, say, service,
@@ -86,6 +89,8 @@ pub struct Update {
     work: Option<Stop>,
     /// What the alert is about, for its What’s New.
     about: Option<Release>,
+    /// The question of `sure`, which can be closed by now.
+    asks: Option<LocalWindow<Alert>>,
 }
 
 /// It ends with the window.
@@ -183,10 +188,14 @@ fn install(v: &mut Main, cx: &mut Cx<Main>) -> bool {
 /// the person knows. With another one it may not work, so what isn't an
 /// answer is Cancel.
 fn sure(v: &mut Main, r: Release, cx: &mut Cx<Main>) -> bool {
+    // (A second click on Install, as in a double click, gives it its keys back.)
+    if v.update.about == Some(r) && v.update.asks.as_ref().is_some_and(|a| a.with(cx, |cx| cx.activate_window()).is_some()) {
+        return true;
+    }
     v.update.about = Some(r);
     let why = say!("Datebook {} is made for it. Datebook can’t tell, because your Olo was built from source. Without that release, Datebook may not work properly.", r);
     // (Olo knows by the English that Escape is Cancel.)
-    alert(&format!("{}\n\n{why}", say!("Does your Olo include release {}?", r.olo)), &[("update-sure", "Install".into()), ("", "Cancel".into())], cx);
+    v.update.asks = alert(&format!("{}\n\n{why}", say!("Does your Olo include release {}?", r.olo)), &[("update-sure", "Install".into()), ("", "Cancel".into())], cx);
     true
 }
 
@@ -247,7 +256,7 @@ pub fn heard(v: &mut Main, Heard(turn, news): Heard, cx: &mut Cx<Main>) {
 /// Olo looks up what a button says as if it were English. Ours pass through
 /// as they are, but for “Installer”: that is French for Install, and also
 /// Olo's English for a program. So Olo gets Install, and translates it.
-fn alert(said: &str, buttons: &[(&'static str, SharedString)], cx: &mut Cx<Main>) {
+fn alert(said: &str, buttons: &[(&'static str, SharedString)], cx: &mut Cx<Main>) -> Option<LocalWindow<Alert>> {
     let (to, names) = (cx.messenger(), buttons.iter().map(|b| b.1.as_ref()).collect::<Vec<&str>>());
     let does: Vec<&'static str> = buttons.iter().map(|b| b.0).collect();
     open_alert(cx, &w("Check for Updates"), APP_ID, said, &names, move |n: &Option<usize>, _| {
@@ -255,7 +264,7 @@ fn alert(said: &str, buttons: &[(&'static str, SharedString)], cx: &mut Cx<Main>
         if let Some(c) = does.get(n).filter(|c| !c.is_empty()) {
             to.send(Msg::Command((*c).to_owned()));
         }
-    });
+    })
 }
 
 fn tell(v: &mut Main, answer: Result<Answer, Fault>, cx: &mut Cx<Main>) {
@@ -266,12 +275,12 @@ fn tell(v: &mut Main, answer: Result<Answer, Fault>, cx: &mut Cx<Main>) {
         Ok(Answer::New(r) | Answer::Beyond(r)) => {
             let mut all = vec![("update-later", w("Later")), ("update-page", w("What’s New"))];
             all.extend(matches!(v.update.state, State::Offer(_, true)).then(|| ("update-install", "Install".into())));
-            alert(&say!("Datebook {} is available.", r), &all, cx);
+            _ = alert(&say!("Datebook {} is available.", r), &all, cx);
         }
-        Ok(Answer::Newest) => alert(&say!("You have the newest Datebook for your Olo ({}).", own), &[ok], cx),
-        Ok(Answer::NotYet(olo)) => alert(&say!("There is no Datebook for Olo {} yet. The one you have was made for Olo {}.", olo, own.olo), &[ok], cx),
+        Ok(Answer::Newest) => _ = alert(&say!("You have the newest Datebook for your Olo ({}).", own), &[ok], cx),
+        Ok(Answer::NotYet(olo)) => _ = alert(&say!("There is no Datebook for Olo {} yet. The one you have was made for Olo {}.", olo, own.olo), &[ok], cx),
         Err(Fault::Stopped) => {}
-        Err(e) => alert(&say!("Datebook couldn’t look for a new version: {}.", reason(&e)), &[ok], cx),
+        Err(e) => _ = alert(&say!("Datebook couldn’t look for a new version: {}.", reason(&e)), &[ok], cx),
     }
 }
 

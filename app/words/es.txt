@@ -914,6 +914,9 @@ Los cumpleaños vienen de tus contactos.
 Google keeps this event as it is.
 Google mantiene este evento como está.
 
+Google made this event from an email, and keeps it as it is. You can change a duplicate.
+Google creó este evento a partir de un correo y no deja cambiarlo. Un duplicado sí puedes cambiarlo.
+
 Only {} can move this.
 Solo {} puede mover esto.
 
@@ -1516,3 +1519,33 @@ El servidor no pudo entregar el correo a esta dirección.
 
 Asking {}…
 Preguntando a {}…
+
+Colleagues see a private “Busy” in {} at the times of “{}”, and nothing else of its events.
+En {}, sus colegas ven un «Ocupado» privado a las horas de «{}» y nada más de sus eventos.
+
+Keep Blocks
+Conservar los bloques
+
+Only in my working hours
+Solo en mi horario laboral
+
+Stop…
+Detener…
+
+{} to {}, {}
+de {} a {}, {}
+
+“{}” will no longer show you as busy in {}. Its blocks from today on go too, unless you keep them.
+«{}» dejará de mostrarle como ocupado en {}. También se eliminan sus bloques desde hoy, salvo que los conserve.
+
+{n} events from today on, and each new one. Nobody gets mail.
+one: {n} evento desde hoy, y cada uno nuevo. Nadie recibe correo.
+other: {n} eventos desde hoy, y cada uno nuevo. Nadie recibe correo.
+
+{} refused {n} “Busy” blocks in {}.
+one: {} rechazó {n} bloque «Ocupado» en {}.
+other: {} rechazó {n} bloques «Ocupado» en {}.
+
+“{}” would change {n} “Busy” blocks in {}.
+one: «{}» cambiaría {n} bloque «Ocupado» en {}.
+other: «{}» cambiaría {n} bloques «Ocupado» en {}.

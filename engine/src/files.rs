@@ -513,7 +513,7 @@ pub fn act<'a>(found: impl IntoIterator<Item = (&'a Value, &'a [(Value, Parts)])
         for (original, to) in days {
             let Some(at) = when(Some(original), None) else { continue };
             let what = Do::Edit { to: to.clone(), was: Parts::new(), day: Some(Day { series: id.clone(), original: original.clone() }), lost: Vec::new() };
-            act.push(Change { calendar: calendar.clone(), event: day_id(&id, &at), what, mail, after: 0, needs: Some(n) });
+            act.push(Change { calendar: calendar.clone(), event: day_id(&id, &at), what, mail, after: 0, needs: Some(n), own: false });
         }
     }
     act

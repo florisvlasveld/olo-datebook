@@ -436,6 +436,29 @@ fn a_series_that_counts_keeps_its_number() {
 }
 
 #[test]
+fn a_day_that_its_series_lost() {
+    let d = Desk::synced("one");
+    let calendar = main_of(PRIVATE);
+    let draft = Draft { title: "Course".into(), repeat: Some("FREQ=WEEKLY;COUNT=5".into()), ..Draft::new(calendar.clone(), hour(1, 19), hour(1, 21)) };
+    d.store.put(&draft.act(None)).unwrap();
+    d.go(PRIVATE);
+    let days = d.find("Course");
+    let last = Spot::of(&days[4]);
+    let series = last.day.as_ref().expect("a day of a series").0.clone();
+    let last_id = format!("{series}_{}", days[4].start.timestamp().strftime("%Y%m%dT%H%M%SZ"));
+    assert!(d.google.event(PRIVATE, PRIVATE, &last_id).is_some());
+    // Another program makes it a series of three.
+    let mut shorter = d.server(&calendar, &series);
+    shorter["recurrence"] = json!(["RRULE:FREQ=WEEKLY;COUNT=3"]);
+    d.google.tell(&json!({ "put": { "account": PRIVATE, "calendar": PRIVATE, "event": shorter } }));
+    assert!(d.google.event(PRIVATE, PRIVATE, &last_id).is_none(), "Google doesn't know a day that isn't there");
+    // What was changed here meanwhile stays, with the reason.
+    d.put(change::alter(&d.store, &last, to("summary", "The last evening"), Which::This, None));
+    d.go(PRIVATE);
+    assert_eq!(d.held(), [(Held::Refused, "Google doesn’t have this event any more.".to_owned())]);
+}
+
+#[test]
 fn nobody_gets_mail_by_accident() {
     let d = Desk::synced("ordinary");
     let guest = |a: &str| json!({ "add": [change::guest(a, "")] });
@@ -460,7 +483,7 @@ fn nobody_gets_mail_by_accident() {
     d.store.discard(d.store.waiting().unwrap()[0].n).unwrap();
     d.alter("Budget with Mona", to("colorId", "7"));
     assert_eq!((d.go(STUDIO), d.google.mail().len()), (1, 0));
-    assert_eq!(d.put(change::copy(&d.store, &spot, None, &main_of(STUDIO))).act.len(), 1);
+    assert_eq!(d.put(change::copy(&d.store, &spot, &Parts::new(), &main_of(STUDIO))).act.len(), 1);
     assert_eq!((d.go(STUDIO), d.google.mail().len()), (1, 0), "a copy has no guests");
     // Said, and then they do.
     d.put(change::alter(&d.store, &spot, to("location", "Room 3"), Which::This, Some(Mail::All)));
@@ -885,7 +908,7 @@ fn focus_time_and_the_like() {
 
     // A copy in another calendar is an ordinary event.
     let spot = d.spot("Deep work");
-    d.put(change::copy(&d.store, &spot, None, &shared()));
+    d.put(change::copy(&d.store, &spot, &Parts::new(), &shared()));
     d.go(STUDIO);
     let copy = by(SHARED, "Deep work");
     assert_eq!((text(&copy, "eventType"), copy.get("focusTimeProperties")), ("default", None));
@@ -900,7 +923,6 @@ fn blocks(d: &Desk) -> Vec<String> {
 fn a_private_event_is_a_busy_block_at_work() {
     let d = Desk::synced("ordinary");
     let studio = main_of(STUDIO);
-    let today = clock::now().date();
     let later_now = || clock::seconds() + 60;
     let both = |d: &Desk| {
         _ = d.at(PRIVATE, later_now()).unwrap();
@@ -909,7 +931,7 @@ fn a_private_event_is_a_busy_block_at_work() {
     let h = d.find("Dentist")[0].clone();
     let spot = Spot::of(&h);
     assert!(busy::may(&h.event) && busy::blocks(&d.book(), &h.event).is_empty());
-    let made = d.put(busy::make(&d.store, &spot, &studio, "Busy", today));
+    let made = d.put(busy::make(&d.store, &spot, &studio, "Busy", clock::seconds()));
     // They are one event here, and the block isn't seen by itself.
     let h = d.find("Dentist")[0].clone();
     assert_eq!(h.also.iter().map(|e| (e.calendar.clone(), e.title.as_str())).collect::<Vec<_>>(), [(studio.clone(), "Busy")]);
@@ -947,7 +969,7 @@ fn a_private_event_is_a_busy_block_at_work() {
     assert_eq!(busy::astray(&book, &h), b);
     let lone = d.find("Busy")[0].clone();
     assert!(matches!(busy::stands(&book, &lone), busy::Stands::Astray(e) if e.title == "Dentist"));
-    d.put(busy::correct(&d.store, &Spot::of(&h), &b[0], "Busy", today, clock::seconds()));
+    d.put(busy::correct(&d.store, &Spot::of(&h), &b[0], clock::seconds()));
     let (book, h) = (d.book(), d.find("Dentist")[0].clone());
     assert!(busy::astray(&book, &h).is_empty() && h.also.len() == 1 && blocks(&d).is_empty());
 
@@ -988,7 +1010,7 @@ fn the_block_of_a_series_is_a_series() {
     let of = |d: &Desk, ids: &[String]| d.find("Choir").into_iter().filter(|h| ids.contains(&bare(&h.event.id)) && h.start.date() >= today).collect::<Vec<_>>();
     let n = of(&d, &ids).len();
     let spot = Spot::of(ahead[0]);
-    d.put(busy::make(&d.store, &spot, &studio, "Busy", today));
+    d.put(busy::make(&d.store, &spot, &studio, "Busy", clock::seconds()));
     let whole = |d: &Desk, ids: &[String], said: &str| {
         let of = of(d, ids);
         assert!(of.iter().all(|h| h.also.len() == 1), "{said}: {:?}", of.iter().map(|h| (h.start.to_string(), h.also.len())).collect::<Vec<_>>());
@@ -1031,7 +1053,7 @@ fn a_block_knows_its_event_in_another_calendar() {
     let studio = main_of(STUDIO);
     let h = d.find("Dentist")[0].clone();
     let spot = Spot::of(&h);
-    d.put(busy::make(&d.store, &spot, &studio, "Busy", clock::now().date()));
+    d.put(busy::make(&d.store, &spot, &studio, "Busy", clock::seconds()));
     let b = busy::blocks(&d.book(), &h.event);
     // In the calendar where the block is there is no need for it.
     let act = change::transfer(&d.store, &spot, &studio, None).unwrap();
@@ -1044,13 +1066,61 @@ fn a_block_knows_its_event_in_another_calendar() {
     let h = d.find("Dentist")[0].clone();
     assert_eq!((h.event.calendar.clone(), h.also.len(), blocks(&d).len()), (shared(), 1, 0));
     // A copy of a block stands for nothing.
-    d.put(change::copy(&d.store, &Spot { calendar: b[0].calendar.clone(), id: b[0].id.clone(), day: None }, None, &studio));
+    d.put(change::copy(&d.store, &Spot { calendar: b[0].calendar.clone(), id: b[0].id.clone(), day: None }, &Parts::new(), &studio));
     assert_eq!(blocks(&d).len(), 1);
     assert!(d.find("Busy")[0].event.block.is_none());
 }
 
 /// A series with a day that is otherwise, as a mail program hands it over.
 /// It names people, and none of them hears of it.
+/// Google makes an event from an email, and lets hardly anything be changed
+/// about it. A copy is an event as any other.
+#[test]
+fn an_event_from_an_email_is_copied_as_an_ordinary_one() {
+    let d = Desk::synced("one");
+    let event = json!({ "id": "flight1", "summary": "Flight to Oslo", "eventType": change::FROM_EMAIL, "start": change::written(&hour(3, 9)), "end": change::written(&hour(3, 11)) });
+    d.google.tell(&json!({ "put": { "account": PRIVATE, "calendar": PRIVATE, "event": event } }));
+    d.round(PRIVATE).unwrap();
+    assert!(d.find("Flight to Oslo")[0].event.from_email);
+    d.alter("Flight to Oslo", to("colorId", "3"));
+    d.alter("Flight to Oslo", to("visibility", "private"));
+    d.go(PRIVATE);
+    assert_eq!(d.held(), []);
+    let there = d.server(&main_of(PRIVATE), "flight1");
+    assert_eq!((text(&there, "colorId"), text(&there, "visibility")), ("3", "private"));
+    let done = d.put(change::copy(&d.store, &d.spot("Flight to Oslo"), &to("when", change::span(&hour(4, 9), &hour(4, 11))), &main_of(PRIVATE)));
+    d.go(PRIVATE);
+    assert_eq!(d.held(), []);
+    let id = &done.act[0].event;
+    assert_eq!(text(&d.server(&main_of(PRIVATE), id), "eventType"), "default");
+    let copy = d.find("Flight to Oslo").into_iter().find(|h| *h.event.id == **id).unwrap();
+    d.put(change::alter(&d.store, &Spot::of(&copy), to("summary", "Train to Oslo"), Which::This, None));
+    d.go(PRIVATE);
+    assert_eq!((d.held(), d.find("Train to Oslo").len()), (vec![], 1));
+}
+
+/// Datebook doesn't show them, so nobody means to give them up.
+#[test]
+fn a_reminder_by_mail_stays_when_another_changes() {
+    let d = Desk::synced("one");
+    let mail = json!({ "method": "email", "minutes": 120 });
+    let event = json!({ "id": "poster1", "summary": "Poster", "start": change::written(&hour(3, 9)), "end": change::written(&hour(3, 11)), "reminders": { "useDefault": false, "overrides": [mail, { "method": "popup", "minutes": 10 }] } });
+    d.google.tell(&json!({ "put": { "account": PRIVATE, "calendar": PRIVATE, "event": event } }));
+    d.round(PRIVATE).unwrap();
+    let there = |minutes: &[i64]| {
+        d.alter("Poster", to("reminders", change::reminders(Some(minutes))));
+        d.go(PRIVATE);
+        let all = d.server(&main_of(PRIVATE), "poster1")["reminders"]["overrides"].as_array().cloned().unwrap_or_default();
+        (all.len(), all.contains(&mail))
+    };
+    assert_eq!(there(&[30, 60]), (3, true));
+    // (Google takes five in all.)
+    assert_eq!(there(&[0, 5, 10, 30, 60]), (5, false));
+    let d2 = d.find("Poster");
+    assert_eq!(d2[0].event.reminders.as_deref(), Some(&[0, 5, 10, 30, 60][..]));
+    assert_eq!(there(&[]), (0, false), "none at all is none");
+}
+
 #[test]
 fn a_file_goes_to_google_as_the_persons_own() {
     let d = Desk::synced("ordinary");

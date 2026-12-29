@@ -187,7 +187,7 @@ Try Now
 {}に接続できません。
 
 {} asked Datebook to wait.
-{}から少し待つよう求められました。
+{}からDatebookに少し待つよう求められました。
 
 sign in again.
 もう一度サインインしてください。
@@ -256,7 +256,7 @@ Install the newest release to open it again. Your calendars are safe in your acc
 もう一度開くには最新版をインストールしてください。カレンダーは各アカウントに無事に残っています。
 
 Datebook needs some room for its copy of your calendars.
-カレンダーのコピーを保存するための空き容量が必要です。
+Datebookがカレンダーのコピーを保存するための空き容量が必要です。
 
 The disk is full
 ディスクがいっぱいです
@@ -703,7 +703,7 @@ On this computer alone
 このコンピューターだけ
 
 Datebook shows this name on this computer alone.
-この名前はこのコンピューターだけに表示されます。
+この名前はこのコンピューターのDatebookだけに表示されます。
 
 No Reminder
 リマインダーなし
@@ -899,6 +899,9 @@ Birthdays come from your contacts.
 
 Google keeps this event as it is.
 この予定はGoogleで変更が制限されています。
+
+Google made this event from an email, and keeps it as it is. You can change a duplicate.
+この予定はGoogleがメールから作成したもので、変更できません。複製した予定は変更できます。
 
 Only {} can move this.
 移動できるのは主催者（{}）だけです。
@@ -1375,7 +1378,7 @@ Datebook {} is made for it. Datebook can’t tell, because your Olo was built fr
 Datebook {}はそのリリース用です。お使いのOloはソースからビルドされているため、Datebookでは判別できません。そのリリースがないと、Datebookが正しく動作しないことがあります。
 
 Datebook couldn’t look for a new version: {}.
-新しいバージョンを確認できませんでした: {}。
+Datebookの新しいバージョンを確認できませんでした: {}。
 
 GitHub couldn’t be reached
 GitHubに接続できませんでした
@@ -1475,3 +1478,30 @@ The server couldn’t deliver mail to this address.
 
 Asking {}…
 {}に問い合わせ中…
+
+Colleagues see a private “Busy” in {} at the times of “{}”, and nothing else of its events.
+同僚には、「{1}」の予定の時間に{0}で非公開の「予定あり」だけが表示され、予定のほかの内容は表示されません。
+
+Keep Blocks
+ブロックを残す
+
+Only in my working hours
+自分の勤務時間内のみ
+
+Stop…
+停止…
+
+{} to {}, {}
+{}～{} {}
+
+“{}” will no longer show you as busy in {}. Its blocks from today on go too, unless you keep them.
+「{0}」の予定は{1}で「予定あり」と表示されなくなります。残すことを選ばなければ、今日以降のブロックも削除されます。
+
+{n} events from today on, and each new one. Nobody gets mail.
+other: 今日以降の{n}件の予定と、今後の新しい予定。メールは誰にも送信されません。
+
+{} refused {n} “Busy” blocks in {}.
+other: {0}が{1}の「予定あり」ブロック{n}件を拒否しました。
+
+“{}” would change {n} “Busy” blocks in {}.
+other: 「{0}」によって{1}の「予定あり」ブロック{n}件が変更されます。

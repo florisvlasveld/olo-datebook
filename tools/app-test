@@ -1855,6 +1855,171 @@ def an_event_is_dragged_and_taken_back():
     assert all("sendUpdates=none" in q for _, _, q, _ in t.changes()), t.changes()
 
 
+def popups(*minutes):
+    """Reminders of an event's own, as Google writes them."""
+    return {"useDefault": False, "overrides": [{"method": "popup", "minutes": m} for m in minutes]}
+
+
+def mine(title, begins, ends, **more):
+    """An event of the person's own, whom Google names as its organiser."""
+    at = lambda time: {"dateTime": f"{time}:00+01:00", "timeZone": "Europe/Amsterdam"}
+    return {"summary": title, "start": at(begins), "end": at(ends), "organizer": {"email": PRIVATE, "self": True}, "creator": {"email": PRIVATE, "self": True}, **more}
+
+
+def rings(event):
+    return sorted(r["minutes"] for r in event["reminders"].get("overrides", []))
+
+
+@test
+def whole_days_and_back_leave_an_event_as_it_was():
+    """Its hours and its reminder, which is no use ten minutes before
+    midnight. An event that never had hours keeps its days."""
+    t = yield T("whole-and-back")
+    t.app()
+    name, times = "Hang the posters", "17:15 to 18:45"
+    t.put(PRIVATE, PRIVATE, id="posters1", **mine(name, "2027-01-14T17:15", "2027-01-14T18:45", reminders=popups(10)))
+    guests = [{"email": PRIVATE, "self": True, "organizer": True, "responseStatus": "accepted"}, {"email": "mona@harbour.example", "responseStatus": "accepted"}]
+    t.put(PRIVATE, PRIVATE, id="colours1", **mine("Choose the colours", "2027-01-15T17:15", "2027-01-15T18:45", attendees=guests, reminders=popups(10)))
+    t.sync()
+    t.wait("both in the week", lambda: t.slab(name, times) and t.slab("Choose the colours", times))
+    t.do("event:" + t.key_of(name, "14"))
+    t.do("all-day:yes")
+    e = t.at_google(name, lambda e: e["start"].get("date"))
+    assert (e["start"]["date"], e["end"]["date"], e["transparency"], rings(e)) == ("2027-01-14", "2027-01-15", "transparent", [15 * 60]), e
+    t.sees("1 day before at 09:00")
+    t.do("all-day:no")
+    e = t.at_google(name, starts("17:15", "14"))
+    assert e["end"]["dateTime"].startswith("2027-01-14T18:45") and e["transparency"] == "opaque" and rings(e) == [10], e
+    # With guests both wait for Send Changes, and then nothing does.
+    t.do("event:" + t.key_of("Choose the colours", "15"))
+    t.do("all-day:yes")
+    t.wait("what is to be sent", lambda: t.node("Button", "Send Changes"))
+    t.do("all-day:no")
+    t.wait("nothing to send", lambda: not t.node("Button", "Send Changes"))
+    assert not [c for c in t.changes() if "colours1" in c[1]], t.changes()
+    # Two whole days are two days of hours.
+    t.do("event:" + t.key_of("Trade fair, Utrecht", "14"))
+    t.do("all-day:no")
+    whose = STUDIO if t.google("Trade fair, Utrecht", STUDIO) else PRIVATE
+    e = t.at_google("Trade fair, Utrecht", starts("14:00", "14"), account=whose)
+    assert e["end"]["dateTime"].startswith("2027-01-15T15:00"), e
+    t.do("undo")
+    t.at_google("Trade fair, Utrecht", lambda e: e["end"].get("date") == "2027-01-16", account=whose)
+    # A copy that is dragged up to the whole days is one of those too.
+    t.do("close-card")
+    n, fair = t.wait("both", lambda: (lambda x: x if all(x) else None)((t.slab(name, times), t.slab("Trade fair, Utrecht"))))
+    alt = lambda down: t.ts("ipc", json.dumps({"type": "synthetic", "events": [{"type": "key", "key": ALT, "pressed": down}]}))
+    alt(True)
+    t.pull((n["x"] + 40, n["y"] + n["height"] / 2), (t.spot(16, "12:00")[0], fair["y"] + fair["height"] / 2))
+    alt(False)
+    e = t.at_google(name, lambda e: e["start"].get("date"))
+    assert (e["start"]["date"], e["transparency"], rings(e)) == ("2027-01-16", "transparent", [15 * 60]), e
+    assert len(t.google(name)) == 2
+
+
+@test
+def whole_days_and_back_elsewhere_keep_the_calendars_reminder():
+    """A server other than Google's has it written down with the event. Both
+    right after each other send nothing at all."""
+    t = yield T("whole-elsewhere", "--accounts", "ordinary+both")
+    alarm = ["BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT10M", "END:VALARM"]
+    t.dav(put={"account": FASTMAIL, "calendar": PERSONAL, "file": "swim.ics", "text": ics("swim-1", "Swim", "20270114T160000Z", "20270114T173000Z", *alarm)})
+    t.app()
+    t.wait("it in the week", lambda: t.slab("Swim", "17:00 to 18:30"))
+    t.do("event:" + t.key_of("Swim", "14"))
+    t.do("all-day:yes")
+    t.at_dav("Swim", lambda x: "DTSTART;VALUE=DATE:20270114" in x and "VALARM" not in x)
+    t.do("all-day:no")
+    back = t.at_dav("Swim", lambda x: "VALUE=DATE" not in x)
+    assert "T170000" in back and "T183000" in back and back.count("TRIGGER:-PT10M") == 1 == back.count("BEGIN:VALARM"), back
+    n = len(t.dav_changes())
+    t.do("all-day:yes")
+    t.do("all-day:no")
+    t.wait("its hours", lambda: t.slab("Swim", "17:00 to 18:30"))
+    t.do("private")
+    after = t.at_dav("Swim", lambda x: "CLASS:PRIVATE" in x)
+    assert len(t.dav_changes()) == n + 1, t.dav_changes()
+    same = lambda x: sorted(l for l in lasting(x) if not l.startswith("CLASS"))
+    assert same(after) == same(back), (after, back)
+
+
+@test
+def every_month_skips_none():
+    """Not every month has a fifth Friday or a 31st. So on such a day the
+    menu has the last one."""
+    t = yield T("every-month")
+    t.app()
+    for id, title, day in ("newsletter1", "Send the newsletter", "29"), ("hours1", "Write down the hours", "31"):
+        t.put(PRIVATE, PRIVATE, id=id, **mine(title, f"2027-01-{day}T09:00", f"2027-01-{day}T10:00", recurrence=["RRULE:FREQ=WEEKLY;COUNT=2"]))
+    t.sync()
+    for title, day, rule, offered, gone in (
+        ("Send the newsletter", "29", "BYDAY=-1FR", ["Every month on day 29", "Every month on the last Friday"], "Every month on the fifth Friday"),
+        ("Write down the hours", "31", "BYMONTHDAY=-1", ["Every month on the last day", "Every month on the last Sunday"], "Every month on day 31"),
+    ):
+        t.do(f"goto:2027-01-{day}")
+        t.do("event:" + t.wait(title, lambda: t.key_of(title, day)))
+        t.wait("its card", lambda: t.node("Dialog", title))
+        t.do("card-menu:repeat")
+        menu = t.wait("the menu", t.menu)
+        assert [m for m in menu if m.startswith("Every month")] == offered and gone not in menu, menu
+        t.key(ESC)
+        t.wait("no menu", lambda: not t.menu())
+        t.do(f"repeat:FREQ=MONTHLY;{rule}")
+        t.answer_alert("All")
+        t.at_google(title, lambda e: e.get("recurrence") == [f"RRULE:FREQ=MONTHLY;{rule}"])
+        all = [e["start"][:7] for e in json.loads(t.cli("--print", "2027-01-01", "2027-12-31")) if e["title"] == title]
+        assert all == [f"2027-{m:02}" for m in range(1, 13)], all
+        t.do("close-card")
+
+
+@test
+def an_event_from_an_email_stays_as_google_has_it():
+    """Google made it, and refuses most changes. A duplicate is the
+    person's own."""
+    t = yield T("from-email")
+    t.app()
+    name = "Flight to Oslo"
+    t.put(PRIVATE, PRIVATE, id="flight1", **mine(name, "2027-01-14T17:15", "2027-01-14T18:45", eventType="fromGmail"))
+    t.sync()
+    n = t.wait("it in the week", lambda: t.slab(name, "17:15 to 18:45"))
+    t.do("event:" + t.key_of(name, "14"))
+    t.wait("its card", lambda: t.node("Dialog", name))
+    commands = lambda: [m.get("command") or "" for m in t.d.ask(t.d.window("Datebook")["pid"], {"menus_in": t.d.window("Datebook")["surface"]})["entries"]]
+    assert not [c for c in commands() if c.startswith("into:")] and "colour:3" in commands()
+    for refused in "edit:title", "edit:when", "edit:place", "all-day:yes", "free", "nudge:1+0":
+        t.do(refused, ok=False)
+    t.do("close-card")
+    t.pull((n["x"] + 40, n["y"] + n["height"] / 2), t.spot(16, "14:00"))
+    # What Google does take.
+    t.do("event:" + t.key_of(name, "14"))
+    t.do("colour:3")
+    t.do("remind:30")
+    t.do("private")
+    e = t.at_google(name, lambda e: e.get("colorId") == "3" and rings(e) == [10, 30] and e.get("visibility") == "private")
+    assert starts("17:15", "14")(e), e
+    t.do("duplicate")
+    t.wait("two at Google", lambda: sorted(e["eventType"] for e in t.google(name)) == ["default", "fromGmail"], 30)
+    assert all(m != "PATCH" or not {"start", "summary", "location", "transparency"} & set(b) for m, _, _, b in t.changes()), t.changes()
+    t.do("event:" + t.key_of(name, "14"))
+    t.wait("no sign of a refusal", lambda: "refused" not in t.text())
+
+
+@test
+def a_meeting_inside_the_link_of_a_mail_filter_can_be_joined():
+    t = yield T("filtered-link")
+    t.app()
+    real = "https://harbour.zoom.us/j/9812345678?pwd=ab.c1"
+    wrapped = "https://eur03.safelinks.protection.outlook.com/?url=https%3A%2F%2Fharbour.zoom.us%2Fj%2F9812345678%3Fpwd%3Dab.c1&data=05%7C02&reserved=0"
+    t.put(PRIVATE, PRIVATE, id="filtered1", **mine("Paper supplier", "2027-01-14T17:15", "2027-01-14T17:45", description=f'Join <a href="{wrapped}">here</a>'))
+    t.put(PRIVATE, PRIVATE, id="bare1", **mine("Printer", "2027-01-14T18:15", "2027-01-14T18:45", location="harbour.zoom.us/j/9812345678?pwd=ab.c1"))
+    t.sync()
+    for title in "Paper supplier", "Printer":
+        t.do("event:" + t.wait(title, lambda: t.key_of(title, "14")))
+        t.wait("its card", lambda: t.node("Dialog", title))
+        t.wait("Join", lambda: [n for n in t.nodes() if n["role"] == "Button" and n["name"].startswith("Join")])
+        assert next(e for e in json.loads(t.cli("--print", "2027-01-14")) if e["title"] == title)["video"] == real
+
+
 @test
 def in_the_month_an_event_goes_to_another_day_or_is_copied():
     """The hour stays. With ⌥ held the first one stays where it was, and
@@ -2333,6 +2498,170 @@ def a_private_event_shows_as_busy_at_work():
     t.do("delete")
     t.wait("both gone", lambda: not t.google("Dentist", PRIVATE) and not t.google("Busy", STUDIO), 30)
     assert not t.mail(), t.mail()
+
+
+def blocks(t, account=STUDIO):
+    """When the blocks of whole calendars are, at Google."""
+    all = [e for e in t.google("Busy", account) if (e.get("extendedProperties") or {}).get("private", {}).get("datebookWhole")]
+    assert not [e for e in all if e["visibility"] != "private" or e.get("attendees") or "location" in e or e["reminders"] != {"useDefault": False}], all
+    return sorted(e["start"].get("dateTime", e["start"].get("date"))[5:16] for e in all)
+
+
+def shows(t, box=None):
+    """The person's main calendar shows as busy at work from now on."""
+    t.do(f"shows:{PRIVATE}/{PRIVATE}\n{STUDIO}/{STUDIO}")
+    t.wait("the form", lambda: t.d.window("Show as Busy"))
+    if box is not None:
+        t.press("CheckBox", "Only in my working hours", "Show as Busy")
+    t.press("Button", "Show as Busy", "Show as Busy")
+    t.wait("no form", lambda: not t.d.window("Show as Busy"))
+
+
+@test
+def a_whole_calendar_shows_as_busy_at_work():
+    t = yield T("shows-busy")
+    p = t.app()
+    t.do(f"shows:{PRIVATE}/{PRIVATE}\n{STUDIO}/{STUDIO}")
+    t.sees(f"Colleagues see a private “Busy” in {STUDIO} at the times of “Main calendar”, and nothing else of its events.",
+           "Monday to Friday, 09:00 to 18:00", "2 events from today on, and each new one. Nobody gets mail.", title="Show as Busy")
+    t.press("CheckBox", "Only in my working hours", "Show as Busy")
+    t.sees("5 events from today on", title="Show as Busy")
+    t.press("CheckBox", "Only in my working hours", "Show as Busy")
+    t.press("Button", "Show as Busy", "Show as Busy")
+    first = ["01-13T14:30", "01-15T12:30"]
+    t.wait("both blocks", lambda: blocks(t) == first, 30)
+    # In the week an event and its block are one, and its card says so.
+    t.misses("Busy, ")
+    t.do("event:" + t.key_of("Dentist"))
+    t.sees(f"Shown as busy in {STUDIO}")
+    t.do("close-card")
+    # What the person makes on the phone gets one too, but for an evening
+    # and for what shows as free.
+    t.put(PRIVATE, PRIVATE, id="phone1", **mine("Plumber", "2027-01-18T10:00", "2027-01-18T11:00"))
+    t.put(PRIVATE, PRIVATE, id="phone2", **mine("Cinema", "2027-01-18T20:00", "2027-01-18T22:00"))
+    t.put(PRIVATE, PRIVATE, id="phone3", **mine("Parcel comes", "2027-01-18T13:00", "2027-01-18T14:00", transparency="transparent"))
+    t.sync()
+    t.wait("a third", lambda: blocks(t) == [*first, "01-18T10:00"], 30)
+    # It moves, and one goes.
+    t.put(PRIVATE, PRIVATE, id="phone1", **mine("Plumber", "2027-01-19T15:00", "2027-01-19T16:00"))
+    t.tell(cancel={"account": PRIVATE, "calendar": PRIVATE, "id": "dentist2"})
+    t.sync()
+    t.wait("the same there", lambda: blocks(t) == ["01-15T12:30", "01-19T15:00"], 30)
+    # In the window they are one step, and Undo takes back both.
+    t.do("goto:2027-01-19")
+    t.do("event:" + t.wait("it here", lambda: t.key_of("Plumber", "2027-01-19")))
+    t.do("nudge:0+30")
+    t.wait("both later", lambda: blocks(t) == ["01-15T12:30", "01-19T15:30"], 30)
+    t.do("undo")
+    t.wait("both back", lambda: blocks(t) == ["01-15T12:30", "01-19T15:00"], 30)
+    # With no window the service does it.
+    t.do("quit")
+    assert p.wait(20) == 0
+    settings = Path(t.d.own()["XDG_CONFIG_HOME"]) / "datebook/settings.json"
+    settings.write_text(json.dumps({**t.settings(), "background": True}))
+    t.put(PRIVATE, PRIVATE, id="phone4", **mine("Vaccination", "2027-01-20T09:30", "2027-01-20T10:00"))
+    t.start("--service")
+    t.wait("one more", lambda: blocks(t) == ["01-15T12:30", "01-19T15:00", "01-20T09:30"], 30)
+    assert not t.mail(), t.mail()
+
+
+@test
+def a_calendar_that_shows_as_busy_stops():
+    t = yield T("stops-busy")
+    t.app()
+    shows(t, box="off")
+    all = ["01-13T14:30", "01-14T20:00", "01-15T12:30", "01-21T18:00", "01-22T19:30"]
+    t.wait("the blocks", lambda: blocks(t) == all, 30)
+    ask = f"shows:{PRIVATE}/{PRIVATE}\n{STUDIO}/{STUDIO}"
+    on = lambda: '"hours"' in t.meta().get("shown-as-busy", "") and '"ends":false' in t.meta()["shown-as-busy"]
+    # It asks, and Cancel leaves it on.
+    t.do(ask)
+    t.sees(f"“Main calendar” will no longer show you as busy in {STUDIO}. Its blocks from today on go too, unless you keep them.", title="Stop Showing as Busy")
+    t.asks("Cancel", "Keep Blocks", "Stop")
+    t.answer_alert("Cancel")
+    t.wait("no question", lambda: not t.d.window("Stop Showing"))
+    assert on() and blocks(t) == all
+    # The blocks go with it, and come back with Undo.
+    t.do(ask)
+    t.answer_alert("Stop")
+    t.wait("no blocks", lambda: not blocks(t), 30)
+    assert not on()
+    t.wait("its name in the menu", lambda: any(m.get("label") == "Undo Stop Showing as Busy" for m in t.d.ask(t.d.window("Datebook")["pid"], {"menus_in": t.d.window("Datebook")["surface"]})["entries"]))
+    t.do("undo")
+    t.wait("the blocks again", lambda: blocks(t) == all, 30)
+    assert on()
+    t.do("redo")
+    t.wait("no blocks again", lambda: not blocks(t), 30)
+    t.do("undo")
+    t.wait("the blocks once more", lambda: blocks(t) == all, 30)
+    # The start is a step too.
+    t.do("undo")
+    t.wait("nothing there", lambda: not blocks(t), 30)
+    assert not on()
+    # Kept blocks stay, and nothing goes along any more.
+    shows(t)
+    t.wait("two", lambda: blocks(t) == [all[0], all[2]], 30)
+    t.do(ask)
+    t.answer_alert("Keep Blocks")
+    t.wait("it off", lambda: not on())
+    t.put(PRIVATE, PRIVATE, id="phone1", **mine("Plumber", "2027-01-18T10:00", "2027-01-18T11:00"))
+    t.sync()
+    t.sync()
+    assert blocks(t) == [all[0], all[2]], blocks(t)
+    assert not t.mail(), t.mail()
+
+
+@test
+def one_event_is_left_out_of_a_calendar_that_shows_as_busy():
+    t = yield T("left-out")
+    t.app()
+    shows(t)
+    t.wait("the blocks", lambda: blocks(t) == ["01-13T14:30", "01-15T12:30"], 30)
+    t.do("event:" + t.key_of("Dentist"))
+    t.sees(f"Shown as busy in {STUDIO}")
+    t.do(f"busy:{STUDIO}/{STUDIO}")
+    t.wait("that one gone", lambda: blocks(t) == ["01-15T12:30"], 30)
+    t.misses("Shown as busy")
+    # It stays away when the event changes.
+    t.do("nudge:0+30")
+    t.at_google("Dentist", starts("15:00"))
+    t.sync()
+    t.sync()
+    assert blocks(t) == ["01-15T12:30"], blocks(t)
+    # The tick brings it back, and then it goes along again.
+    t.do(f"busy:{STUDIO}/{STUDIO}")
+    t.wait("it back", lambda: blocks(t) == ["01-13T15:00", "01-15T12:30"], 30)
+    t.sees(f"Shown as busy in {STUDIO}")
+    t.do("close-card")
+    t.put(PRIVATE, PRIVATE, id="dentist2", **mine("Dentist", "2027-01-14T11:00", "2027-01-14T12:00"))
+    t.sync()
+    t.wait("it goes along", lambda: blocks(t) == ["01-14T11:00", "01-15T12:30"], 30)
+
+
+@test
+def what_blocks_of_a_whole_calendar_need_is_said_once():
+    t = yield T("said-once")
+    t.app()
+    t.tell(fault={"account": STUDIO, "method": "POST", "path": "/events", "kind": "status", "status": 400, "reason": "invalid", "always": True})
+    shows(t)
+    t.sees(f"Google refused 2 “Busy” blocks in {STUDIO}.")
+    t.do("shows-refused")
+    t.sees(f"Google refused 2 “Busy” blocks in {STUDIO}.", "Google says: ", title="Show as Busy")
+    t.tell(clear=True)
+    t.answer_alert("Retry")
+    t.wait("both", lambda: blocks(t) == ["01-13T14:30", "01-15T12:30"], 30)
+    t.misses("Google refused")
+    # Many at once wait for the person, and Continue does them.
+    for n in range(55):
+        d, h = 18 + n // 9 + (n // 45) * 2, 9 + n % 9
+        t.put(PRIVATE, PRIVATE, id=f"many{n:03}", **mine(f"Shift {n}", f"2027-01-{d}T{h:02}:00", f"2027-01-{d}T{h:02}:45"))
+    t.sync()
+    t.sees(f"“Main calendar” would change 55 “Busy” blocks in {STUDIO}.")
+    t.sync()
+    assert len(blocks(t)) == 2, blocks(t)
+    t.press("Button", "Continue")
+    t.wait("all of them", lambda: len(blocks(t)) == 57, 60)
+    t.misses("would change")
 
 
 @test
@@ -3245,6 +3574,11 @@ def an_olo_that_doesnt_say_which_it_is_is_asked_about():
     assert "because your Olo was built from source" in t.text(title)
     row = sorted((n for n in t.nodes(title) if n["role"] == "Button"), key=lambda n: n["x"])
     assert [n["name"] for n in row] == ["Install", "Cancel"], row
+    # A second click, as in a double click, doesn't ask twice, and leaves
+    # the question its keys.
+    t.do("update-install", "Datebook")
+    time.sleep(0.5)
+    t.wait("one question, in front", lambda: [w["focused"] for w in t.d.windows() if w["title"] == title] == [True])
     t.key(ENTER)
     gone()
     asked()
@@ -3277,7 +3611,10 @@ def an_olo_that_doesnt_say_which_it_is_is_asked_about():
     t.sees(offer)
     time.sleep(1)
     assert own.stat() == was and foot(t) == ["Later", "What’s New", "Install"], foot(t)
-    # Yes, from the answer to Check for Updates….
+    # Yes, from the answer to Check for Updates…. Also when a Datebook from
+    # before this question told of that version, once and for all.
+    known = Path(t.d.own()["XDG_STATE_HOME"]) / "datebook/updates.json"
+    known.write_text(json.dumps(json.loads(known.read_text()) | {"told": ["v2026.12.27-1"]}))
     title = "Check for Updates"
     t.do("check-updates")
     t.wait("the answer", lambda: offer in t.text(title))

@@ -28,6 +28,7 @@ pub mod remind;
 mod send;
 pub mod server;
 pub mod sets;
+mod shape;
 pub mod standin;
 pub mod status;
 pub mod store;
@@ -38,6 +39,7 @@ mod texts;
 pub mod typed;
 pub mod video;
 pub mod when;
+pub mod whole;
 mod zones;
 
 pub use book::Book;

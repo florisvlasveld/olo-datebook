@@ -21,6 +21,8 @@ pub(crate) const UNREACHED: &str = "scheduleStatus";
 
 /// The line that makes an event a block, with its number.
 pub(crate) const BUSY: &str = "X-DATEBOOK-BUSY";
+/// That it is one of a whole calendar's.
+pub(crate) const WHOLE: &str = "X-DATEBOOK-WHOLE";
 
 /// What a server has at one address: an event, or a series with its
 /// changed days.
@@ -65,8 +67,13 @@ pub fn id_of(address: &str) -> String {
     if let Some(name) = file.strip_suffix(".ics").filter(plain) {
         return name.to_owned();
     }
+    letters(file)
+}
+
+/// 32 letters worked out from some words, always the same ones.
+pub(crate) fn letters(of: &str) -> String {
     let letters = |n: u64| (0..16).map(move |i| char::from(b'a' + (n >> (60 - 4 * i) & 15) as u8));
-    letters(busy::sign(file)).chain(letters(busy::sign(&format!("{file} again")))).collect()
+    letters(busy::sign(of)).chain(letters(busy::sign(&format!("{of} again")))).collect()
 }
 
 fn words(c: &Component, name: &str) -> String {
@@ -152,7 +159,7 @@ pub(crate) fn one(e: &event::Event, c: &Component, me: &[String], home: &TimeZon
     people(&mut v, e, c, me);
     links(&mut v, c);
     if let Some(n) = c.text(BUSY) {
-        busy::write(&mut v, n.trim());
+        busy::write(&mut v, n.trim(), c.text(WHOLE).is_some());
     }
     v
 }

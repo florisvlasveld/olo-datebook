@@ -914,6 +914,9 @@ Birthdays come from your contacts.
 Google keeps this event as it is.
 Google इस इवेंट को बदलने नहीं देता।
 
+Google made this event from an email, and keeps it as it is. You can change a duplicate.
+Google ने यह इवेंट एक ईमेल से बनाया है और इसे बदलने नहीं देता। आप इसकी प्रतिलिपि बदल सकते हैं।
+
 Only {} can move this.
 केवल {} को इसका समय बदलने की अनुमति है।
 
@@ -1522,3 +1525,33 @@ The server couldn’t deliver mail to this address.
 
 Asking {}…
 {} से पूछा जा रहा है…
+
+Colleagues see a private “Busy” in {} at the times of “{}”, and nothing else of its events.
+सहकर्मियों को {} में “{}” के समय पर एक निजी “व्यस्त” दिखता है, और इसके इवेंट का और कुछ नहीं।
+
+Keep Blocks
+ब्लॉक रखना
+
+Only in my working hours
+सिर्फ़ मेरे काम के घंटों में
+
+Stop…
+रोकें…
+
+{} to {}, {}
+{} से {}, {}
+
+“{}” will no longer show you as busy in {}. Its blocks from today on go too, unless you keep them.
+“{}” अब आपको {} में व्यस्त नहीं दिखाएगा। आज से आगे के इसके ब्लॉक भी हट जाएँगे, जब तक आप उन्हें न रखें।
+
+{n} events from today on, and each new one. Nobody gets mail.
+one: आज से {n} इवेंट, और हर नया इवेंट। किसी को मेल नहीं जाता।
+other: आज से {n} इवेंट, और हर नया इवेंट। किसी को मेल नहीं जाता।
+
+{} refused {n} “Busy” blocks in {}.
+one: {0} ने {1} में {n} “व्यस्त” ब्लॉक अस्वीकार किया।
+other: {0} ने {1} में {n} “व्यस्त” ब्लॉक अस्वीकार किए।
+
+“{}” would change {n} “Busy” blocks in {}.
+one: “{0}” से {1} में {n} “व्यस्त” ब्लॉक बदलेगा।
+other: “{0}” से {1} में {n} “व्यस्त” ब्लॉक बदलेंगे।

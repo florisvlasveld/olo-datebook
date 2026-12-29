@@ -8,15 +8,19 @@ use datebook_core::{
     busy::{self, Block},
     change::{self, Act, Do, Mail, No, Parts, Spot, Which},
     days::{self, Happening, Pick, between},
-    model::{self, Access, Calendar, Event, Guest, Kind, Reply, Rgb, Status},
+    model::{self, Access, Calendar, Event, Guest, Id, Kind, Reply, Rgb, Status},
     net::{Mode, READ_ONLY},
     queue::{Done, Held},
     sets::Sets,
     status,
     store::Trouble,
     templates::{self, Template, Templates},
+    whole::{self, Turn},
 };
-use jiff::{ToSpan as _, Zoned, civil::Date};
+use jiff::{
+    ToSpan as _, Zoned,
+    civil::{Date, DateTime},
+};
 use olo_calendar::event::When;
 use olo_kit::{
     Bounds, Cx, SharedString,
@@ -24,7 +28,7 @@ use olo_kit::{
     widgets::open_alert,
 };
 use serde_json::{Value, json};
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use crate::{
     card::{self, Card, Fresh},
@@ -155,6 +159,8 @@ type Answer = Box<dyn FnOnce(&mut Main, usize, &mut Cx<Main>)>;
 pub struct State {
     pub history: History<Done>,
     ghosts: Vec<Ghost>,
+    /// What events of whole days were in hours, since they were made one here.
+    hours: HashMap<Id, Hours>,
     seek: Option<Seek>,
     /// What an open question's answer does, and which question it is.
     asking: Option<Answer>,
@@ -175,6 +181,8 @@ pub enum Touch {
     Own,
     Time,
     Guests,
+    /// Whether others can see what it is.
+    Seen,
     Rest,
     Answer,
     Away,
@@ -189,8 +197,10 @@ fn touch(parts: &Parts) -> Touch {
     match () {
         () if parts.keys().all(|k| change::is_private(k)) => Touch::Own,
         () if only("guests") => Touch::Guests,
-        // (Whole days are free time, and hours aren't.)
-        () if parts.contains_key("when") && parts.keys().all(|k| matches!(k.as_str(), "when" | "transparency")) => Touch::Time,
+        () if only("visibility") => Touch::Seen,
+        // (Whole days are free time and hours aren't, and they have other
+        // reminders.)
+        () if parts.contains_key("when") && parts.keys().all(|k| matches!(k.as_str(), "when" | "transparency" | "reminders")) => Touch::Time,
         () => Touch::Rest,
     }
 }
@@ -200,6 +210,16 @@ fn touch(parts: &Parts) -> Touch {
 pub fn first_name(g: &Guest) -> &str {
     let name = g.called();
     if g.room || g.name.is_empty() || g.address.ends_with("calendar.google.com") { name } else { name.split_whitespace().next().unwrap_or(name) }
+}
+
+/// An event as it was before it became one of whole days.
+struct Hours {
+    start: DateTime,
+    end: DateTime,
+    free: bool,
+    reminders: Option<Vec<i64>>,
+    /// The reminders that it got instead.
+    then: Option<Vec<i64>>,
 }
 
 /// The time of an event as a part of it, on the clock it has.
@@ -294,6 +314,9 @@ impl Main {
         if e.locked {
             return Some(w("Google keeps this event as it is.").into());
         }
+        if e.from_email {
+            return (t != Touch::Seen).then(|| w("Google made this event from an email, and keeps it as it is. You can change a duplicate.").into());
+        }
         if t == Touch::Guests && status::is(e.kind) {
             return Some(w("This is yours alone, without guests.").into());
         }
@@ -341,8 +364,13 @@ impl Main {
         if !self.book.calendar(into).is_some_and(|c| self.takes(c)) {
             return false;
         }
-        let (spot, into, title, today) = (Spot::of(&i.h), into.clone(), w("Busy").to_string(), self.today());
-        self.perform("Show as Busy", &i.key, start, Back::Nothing, move |s| busy::make(s, &spot, &into, &title, today), cx);
+        let (spot, into, title) = (Spot::of(&i.h), into.clone(), w("Busy").to_string());
+        // (Its whole calendar shows as busy there, and this one was left out.)
+        if let Some(act) = i.h.copies().find_map(|e| whole::again(&self.book, e, &into, &title, &self.now)) {
+            self.perform("Show as Busy", &i.key, start, Back::Nothing, move |_| Ok(act), cx);
+            return true;
+        }
+        self.perform("Show as Busy", &i.key, start, Back::Nothing, move |s| busy::make(s, &spot, &into, &title, datebook_core::clock::seconds()), cx);
         true
     }
 
@@ -360,10 +388,10 @@ impl Main {
             }
         };
         let may = self.blocks(&h.event);
-        let (spot, title, today, start) = (Spot::of(&h), w("Busy").to_string(), self.today(), h.start.timestamp().as_second());
+        let (spot, start) = (Spot::of(&h), h.start.timestamp().as_second());
         for b in wrong.into_iter().filter(|b| may.contains(b)) {
-            let (spot, title) = (spot.clone(), title.clone());
-            self.perform("Move Block", &i.key, Some(start), Back::Nothing, move |s| busy::correct(s, &spot, &b, &title, today, datebook_core::clock::seconds()), cx);
+            let spot = spot.clone();
+            self.perform("Move Block", &i.key, Some(start), Back::Nothing, move |s| busy::correct(s, &spot, &b, datebook_core::clock::seconds()), cx);
         }
         true
     }
@@ -584,6 +612,12 @@ impl Main {
         hub().act(f, move |done| _ = to.send(Msg::Acted(Box::new(Acted { name, key, start, purpose: Purpose::Do, back, done }))));
     }
 
+    /// A whole calendar shows as busy in another from now on, or no longer.
+    pub fn turn_to(&mut self, name: &'static str, turn: Turn, cx: &mut Cx<Self>) {
+        let (to, name) = (cx.messenger(), w(name).to_string());
+        hub().turn(turn, move |done| _ = to.send(Msg::Acted(Box::new(Acted { name, key: String::new(), start: None, purpose: Purpose::Do, back: Back::Nothing, done }))));
+    }
+
     pub fn acted(&mut self, a: Acted, cx: &mut Cx<Self>) {
         let Acted { name, key, start, purpose, back, done } = a;
         match done {
@@ -593,7 +627,10 @@ impl Main {
                     g.gone = true;
                 }
                 self.here.now();
-                self.acts.seek = Some(seek(&done.act, key, start, purpose != Purpose::Do));
+                // (A whole calendar that shows as busy is no event to go to.)
+                if done.turn.is_none() {
+                    self.acts.seek = Some(seek(&done.act, key, start, purpose != Purpose::Do));
+                }
                 self.acts.history.record(purpose, name, done);
             }
             Ok(None) => {
@@ -775,17 +812,14 @@ impl Main {
     /// series, or, when others are invited, once the person says who may
     /// hear of it.
     pub fn edit(&mut self, name: &'static str, key: &str, mut parts: Parts, cx: &mut Cx<Self>) -> bool {
-        // From hours to whole days it no longer takes the person's time, as
-        // in Google's own calendar, and the other way round it does.
-        let whole = parts.get("when").map(|w| w["start"]["date"].is_string());
-        if let Some(whole) = whole.filter(|n| self.item(key).is_some_and(|i| i.h.event.kind == Kind::Ordinary && i.h.all_day != *n)) {
-            parts.entry("transparency".to_owned()).or_insert_with(|| json!(if whole { "transparent" } else { "opaque" }));
-        }
         if self.item(key).is_some_and(|i| !status::fits(&i.h.with(&parts, [0; 3]).event)) {
             self.say_why(&w(words::BY_DATE), key, cx);
             return false;
         }
         if key == NEW {
+            if let Some(i) = self.item(key) {
+                self.turn_over(&i.h, &i.h.event, &mut parts);
+            }
             return self.fill(name, parts, cx);
         }
         let Some(real) = self.real(key) else { return false };
@@ -799,6 +833,7 @@ impl Main {
         };
         let colour = self.colour_in(&on.event.calendar);
         let now = self.item(key).map_or_else(|| real.h.clone(), |i| i.h);
+        self.turn_over(&now, if self.ghost(key).is_some() { &now.event } else { &on.event }, &mut parts);
         let new = now.with(&parts, colour);
         if new == now {
             return true;
@@ -825,6 +860,47 @@ impl Main {
             v.perform(name, &k, Some(start), Back::Nothing, move |s| busy::follow(s, altered(s, &spot, &parts, which, None, &first)?, &spot, &blocks, &parts, which), cx);
         });
         true
+    }
+
+    /// What goes along when an event is of whole days from now on, or of hours:
+    /// whether it takes the person's time, and its reminders. `e`: the one of
+    /// its copies that changes.
+    fn turned(&self, e: &Event, was: bool) -> Parts {
+        if e.kind != Kind::Ordinary {
+            return Parts::new();
+        }
+        let mut to = change::turned(!was, e.reminders.as_deref());
+        // (Those of its calendar stay those of its calendar.)
+        if e.reminders.is_some() && fields::standard(&self.book, e, was) == e.reminders.as_deref() {
+            to.insert("reminders".into(), change::reminders(fields::standard(&self.book, e, !was)));
+        }
+        to
+    }
+
+    /// The same, and on the way back it is what it was before.
+    fn turn_over(&mut self, now: &Happening, e: &Event, parts: &mut Parts) {
+        let Some(new) = parts.get("when").map(|at| now.with(&one("when", at.clone()), [0; 3])).filter(|n| n.all_day != now.all_day) else { return };
+        let mut to = self.turned(e, now.all_day);
+        if new.all_day {
+            let then = if to.contains_key("reminders") { now.with(&to, [0; 3]).event.reminders.clone() } else { e.reminders.clone() };
+            self.acts.hours.insert(e.uid.clone(), Hours { start: now.start.datetime(), end: now.end.datetime(), free: e.free, reminders: e.reminders.clone(), then });
+        } else if let Some(had) = self.acts.hours.get(&e.uid).filter(|_| e.kind == Kind::Ordinary) {
+            if had.free {
+                to.insert("transparency".into(), json!("transparent"));
+            }
+            // (Not over what was chosen for the whole day.)
+            if had.then == e.reminders && had.reminders != e.reminders {
+                to.insert("reminders".into(), change::reminders(had.reminders.as_deref()));
+            }
+        }
+        for (k, v) in to {
+            parts.entry(k).or_insert(v);
+        }
+    }
+
+    /// The hours that an event of whole days had, if it was made one here.
+    pub fn hours_before(&self, e: &Event) -> Option<(DateTime, DateTime)> {
+        self.acts.hours.get(&e.uid).map(|h| (h.start, h.end))
     }
 
     /// Goes along with an event that moves to a day that isn't in view.
@@ -1114,14 +1190,18 @@ impl Main {
         };
         self.close_card(cx);
         let mut new = i.h.clone();
-        if let Some(at) = &at {
-            new = new.with(&one("when", at.clone()), [0; 3]);
+        let mut to = at.map(|at| one("when", at)).unwrap_or_default();
+        if !to.is_empty() {
+            if new.with(&to, [0; 3]).all_day != new.all_day {
+                to.extend(self.turned(&new.event, new.all_day));
+            }
+            new = new.with(&to, [0; 3]);
         }
         let start = new.start.timestamp().as_second();
         self.put_ghost(COPY, new);
         self.rework_here(cx);
         let spot = Spot::of(&i.h);
-        self.perform("Duplicate", COPY, Some(start), Back::Nothing, move |s| change::copy(s, &spot, at, &into), cx);
+        self.perform("Duplicate", COPY, Some(start), Back::Nothing, move |s| change::copy(s, &spot, &to, &into), cx);
     }
 
     pub fn delete(&mut self, key: &str, cx: &mut Cx<Self>) {
@@ -1272,7 +1352,7 @@ impl Main {
     /// Opens the event of a change that Google holds up. One that shows
     /// nowhere is asked about here.
     pub fn show_held(&mut self, cx: &mut Cx<Self>) {
-        let Some(w_) = self.book.waiting.iter().find(|w| w.held != Held::Waits).cloned() else { return };
+        let Some(w_) = self.book.waiting.iter().find(|w| w.held != Held::Waits && !w.change.own).cloned() else { return };
         let c = &w_.change;
         let start = self.book.event(&c.calendar, &c.event).map(|e| e.start.moment(self.now.time_zone()).timestamp().as_second());
         let s = seek(&vec![c.clone()], String::new(), start, true);

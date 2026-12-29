@@ -31,7 +31,7 @@ use crate::{
     days::Happening,
     files,
     model::{CalId, Id, Reply, popups, text, when, yes},
-    notes, status,
+    notes, remind, status,
     store::Trouble,
     video,
 };
@@ -120,6 +120,9 @@ pub struct Change {
     /// Which other change of the same act has to be done first.
     #[serde(default)]
     pub needs: Option<usize>,
+    /// Datebook made it by itself, for a block of a whole calendar.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
 }
 
 /// What one step of the person changes: all of it is undone at once.
@@ -479,7 +482,7 @@ impl Change {
             }
             Do::List { to, was } => Do::List { to: was.clone(), was: to.clone() },
         };
-        Change { calendar, event, what, mail: self.mail, after: 0, needs: None }
+        Change { calendar, event, what, mail: self.mail, after: 0, needs: None, own: self.own }
     }
 }
 
@@ -520,6 +523,10 @@ const OWN: [&str; 9] = ["status", "when", "summary", "location", "description", 
 
 /// What belongs to focus time and the like, which only Google has.
 const KINDS: [&str; 5] = ["eventType", "focusTimeProperties", "outOfOfficeProperties", "workingLocationProperties", "birthdayProperties"];
+
+/// What Google calls an event that it made from an email in Gmail. Nobody else
+/// can make one, and it goes to no other calendar.
+pub const FROM_EMAIL: &str = "fromGmail";
 
 /// The most reminders that Google takes for one event, and the longest time
 /// before it.
@@ -740,9 +747,13 @@ fn follow(rule: &Rule, from: Date, to: Date) -> Option<Rule> {
     if !r.by_set_pos.is_empty() {
         return None;
     }
-    let nth = |old: Option<i8>| match old {
-        Some(-1) if to.day() > to.days_in_month() - 7 => Some(-1),
-        Some(n) if n > 0 => Some((to.day() - 1) / 7 + 1),
+    // (Not every month has a fifth Friday, or a 31st. So what is chosen as the
+    // last stays the last there, and is counted from the first elsewhere.)
+    let nth = |old: Option<i8>| match (old?, (to.day() - 1) / 7 + 1) {
+        (-1, _) if to.day() > to.days_in_month() - 7 => Some(-1),
+        (5, 5) => Some(5),
+        (n, 5) if n > 0 => Some(-1),
+        (n, now) if n > 0 || n == -1 => Some(now),
         _ => None,
     };
     match r.freq {
@@ -755,6 +766,7 @@ fn follow(rule: &Rule, from: Date, to: Date) -> Option<Rule> {
         Freq::Monthly if r.by_month.is_empty() => match (r.by_day.as_slice(), r.by_month_day.as_slice()) {
             ([], []) => {}
             ([], [d]) if *d == from.day() => r.by_month_day = vec![to.day()],
+            ([], [-1]) if from.day() == from.days_in_month() => r.by_month_day = vec![if to.day() == to.days_in_month() { -1 } else { to.day() }],
             ([(n, wd)], []) if *wd == from.weekday() => r.by_day = vec![(Some(nth(*n)?), to.weekday())],
             _ => return None,
         },
@@ -949,7 +961,12 @@ fn cutting(store: &Store, cal: &CalId, series: &Value, original: &When, mail: Op
 /// An event's JSON for making it anew: without what only Google writes.
 pub fn anew(event: &Value) -> Value {
     let mut v = event.clone();
+    let from_email = text(event, "eventType") == FROM_EMAIL;
     if let Some(o) = v.as_object_mut() {
+        // (The copy is an event as any other.)
+        if from_email {
+            o.remove("eventType");
+        }
         for k in ["etag", "iCalUID", "htmlLink", "created", "updated", "creator", "organizer", "sequence", "kind", "recurringEventId", "originalStartTime", "privateCopy", "locked", "attendeesOmitted", dav::FROM] {
             o.remove(k);
         }
@@ -980,7 +997,7 @@ fn gone(title: &str) -> Do {
 }
 
 fn change(calendar: &CalId, event: &str, what: Do, mail: Option<Mail>) -> Change {
-    Change { calendar: calendar.clone(), event: event.to_owned(), what, mail, after: 0, needs: None }
+    Change { calendar: calendar.clone(), event: event.to_owned(), what, mail, after: 0, needs: None, own: false }
 }
 
 pub(crate) fn edit(calendar: &CalId, now: &Value, to: Parts, day: Option<Day>, mail: Option<Mail>) -> Change {
@@ -1026,6 +1043,15 @@ fn before_that(series: &Value, then: &Value, now: &Value) -> Option<Value> {
     Some(span(&back("start")?, &back("end")?))
 }
 
+/// Reminders with those that Google sends by mail, which a window doesn't show:
+/// to change one that rings is not to give those up.
+fn with_mails(to: &mut Value, now: &Value) {
+    if let Some(all) = to.get_mut("overrides").and_then(Value::as_array_mut).filter(|a| !a.is_empty() && !a.iter().any(|r| text(r, "method") == "email")) {
+        let room = MOST.saturating_sub(all.len());
+        all.extend(now.get("reminders").into_iter().flat_map(|r| list(r, "overrides")).filter(|r| text(r, "method") == "email").take(room).cloned());
+    }
+}
+
 /// The change of some parts. Those that are as they were are left out,
 /// and nothing at all is an empty act.
 pub fn alter(store: &Store, spot: &Spot, mut to: Parts, which: Which, mail: Option<Mail>) -> Result<Act, No> {
@@ -1040,6 +1066,9 @@ pub fn alter(store: &Store, spot: &Spot, mut to: Parts, which: Which, mail: Opti
     let all = which == Which::All && days.is_some();
     if let Some(r) = to.get_mut("reply").filter(|_| !all) {
         *r = worded(&now, r);
+    }
+    if let Some(r) = to.get_mut("reminders") {
+        with_mails(r, &now);
     }
     to.retain(|k, v| (all && k == "reply") || !is_done(&now, k, v));
     if to.contains_key("guests") && yes(&now, "attendeesOmitted") {
@@ -1218,9 +1247,20 @@ pub fn delete(store: &Store, spot: &Spot, which: Which, mail: Option<Mail>, now:
     Ok(vec![c])
 }
 
-/// The same event once more at another time. It has no guests, so that a
-/// copy never mails anyone.
-pub fn copy(store: &Store, spot: &Spot, at: Option<Value>, into: &CalId) -> Result<Act, No> {
+/// What else changes about an event that goes from hours to whole days, or
+/// back. As in Google's own calendar, whole days don't take the person's time.
+/// `own`: the reminders that it has itself.
+pub fn turned(whole: bool, own: Option<&[i64]>) -> Parts {
+    let mut to = one("transparency", json!(if whole { "transparent" } else { "opaque" }));
+    if let Some(m) = own.filter(|m| !m.is_empty()) {
+        to.insert("reminders".into(), reminders(Some(&if whole { remind::for_days(m) } else { remind::for_hours(m) })));
+    }
+    to
+}
+
+/// The same event once more, with these parts as they are here: another time,
+/// for one. It has no guests, so that a copy never mails anyone.
+pub fn copy(store: &Store, spot: &Spot, to: &Parts, into: &CalId) -> Result<Act, No> {
     let mut new = anew(&spot.read(store)?);
     if let Some(o) = new.as_object_mut() {
         o.remove("attendees");
@@ -1243,8 +1283,12 @@ pub fn copy(store: &Store, spot: &Spot, at: Option<Value>, into: &CalId) -> Resu
         // (It isn't the event that came from the file.)
         p.remove(files::NAME);
     }
-    if let Some(at) = at {
-        lay(&mut new, "when", &at);
+    for (k, v) in to {
+        let mut v = v.clone();
+        if k == "reminders" {
+            with_mails(&mut v, &new);
+        }
+        lay(&mut new, k, &v);
     }
     Ok(vec![making(into, new, None)])
 }
@@ -1445,6 +1489,24 @@ mod tests {
 
     fn series(rule: &str, start: &str, end: &str) -> Value {
         json!({ "id": "s", "summary": "Rowing", "start": written(&at(start)), "end": written(&at(end)), "recurrence": [format!("RRULE:{rule}")] })
+    }
+
+    #[test]
+    fn the_last_of_a_month_stays_the_last_when_its_series_moves() {
+        let day = |s: &str| s.parse::<Date>().unwrap();
+        let on = |rule: &str, from: &str, to: &str| follow(&Rule::parse(rule).unwrap(), day(from), day(to)).map(|r| r.write());
+        let is = |rule: &str| Some(Rule::parse(rule).unwrap().write());
+        let last = "FREQ=MONTHLY;BYDAY=-1FR";
+        assert_eq!(on(last, "2027-01-29", "2027-01-28"), is("FREQ=MONTHLY;BYDAY=-1TH"));
+        assert_eq!(on(last, "2027-01-29", "2027-01-20"), is("FREQ=MONTHLY;BYDAY=3WE"));
+        // No month is skipped because of a fifth that it hasn't.
+        assert_eq!(on("FREQ=MONTHLY;BYDAY=4FR", "2027-01-22", "2027-01-29"), is(last));
+        assert_eq!(on("FREQ=MONTHLY;BYDAY=2WE", "2027-01-13", "2027-01-14"), is("FREQ=MONTHLY;BYDAY=2TH"));
+        // Who chose the fifth keeps it.
+        assert_eq!(on("FREQ=MONTHLY;BYDAY=5FR", "2027-01-29", "2027-01-30"), is("FREQ=MONTHLY;BYDAY=5SA"));
+        let end = "FREQ=MONTHLY;BYMONTHDAY=-1";
+        assert_eq!(on(end, "2027-01-31", "2027-02-28"), is(end));
+        assert_eq!(on(end, "2027-01-31", "2027-01-30"), is("FREQ=MONTHLY;BYMONTHDAY=30"));
     }
 
     #[test]

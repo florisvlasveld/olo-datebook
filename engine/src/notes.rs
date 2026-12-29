@@ -216,7 +216,8 @@ fn href(tag: &str) -> Option<String> {
     ["https://", "http://", "mailto:", "tel:"].iter().any(|s| url.starts_with(s)).then_some(url)
 }
 
-fn percent(s: &str) -> String {
+/// An address with its `%3A` and the like as what they stand for.
+pub(crate) fn percent(s: &str) -> String {
     let (b, mut out, mut i) = (s.as_bytes(), Vec::with_capacity(s.len()), 0);
     while i < b.len() {
         match (b[i], s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())) {

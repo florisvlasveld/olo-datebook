@@ -14,6 +14,7 @@ use crate::{
     model::{CalId, Calendar, text, yes},
     server::{Part, Seen},
     store::{EventRow, Standing, Store, Trouble, Words, drop_event, keep_calendar, keep_event, keep_taken, keep_texts},
+    whole::{self, Turn},
 };
 
 type Result<T> = std::result::Result<T, Trouble>;
@@ -53,9 +54,16 @@ pub struct Waiting {
 pub struct Done {
     pub act: Act,
     ns: Vec<i64>,
+    /// That a whole calendar shows as busy from now on, or no longer. It has
+    /// no changes of its own then.
+    pub turn: Option<Turn>,
 }
 
 impl Done {
+    pub(crate) fn turned(turn: Turn) -> Done {
+        Done { act: Vec::new(), ns: Vec::new(), turn: Some(turn) }
+    }
+
     /// The changes of it that went out: what takes them back goes out too.
     pub fn went<'a>(&'a self, waiting: &'a [Waiting]) -> impl Iterator<Item = &'a Change> {
         let waits = |n: i64| waiting.iter().any(|w| w.n == n && (w.tries == 0 || w.held != Held::Waits));
@@ -343,7 +351,7 @@ impl Store {
                 }
             }
             let told = !ns.is_empty();
-            Ok((Done { act, ns }, told))
+            Ok((Done { act, ns, turn: None }, told))
         })
     }
 
@@ -351,6 +359,10 @@ impl Store {
     /// for the rest its opposite is queued. The answer is what does it all
     /// again.
     pub fn take_back(&self, done: &Done) -> Result<Done> {
+        if let Some(t) = &done.turn {
+            whole::turn(self, &t.inverse())?;
+            return Ok(done.clone());
+        }
         // What takes the step back, and what repeats it.
         let mut back: Act = Vec::new();
         let mut kept: Vec<(usize, usize)> = Vec::new();
@@ -399,7 +411,7 @@ impl Store {
             }
             act[*i] = Change { needs: act[*i].needs, ..again };
         }
-        Ok(Done { act, ns: again.ns })
+        Ok(Done { act, ns: again.ns, turn: None })
     }
 
     /// The first change of an account whose turn it is, with those that
@@ -561,6 +573,29 @@ impl Store {
             touch_all(t, change, &[n])?;
             Ok(((), true))
         })
+    }
+
+    /// Lets some changes go that never went out, or that the server refused:
+    /// all of them or none. False: one is on its way.
+    pub(crate) fn let_go(&self, ns: &[i64]) -> Result<bool> {
+        self.write(|t, change| {
+            for n in ns {
+                let of: Option<(i64, i64)> = t.query_row("SELECT tries, held FROM changes WHERE n=?1", [n], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+                if !of.is_some_and(|(tries, held)| tries == 0 || held != 0) {
+                    return Ok((false, false));
+                }
+            }
+            touch_all(t, change, ns)?;
+            for n in ns {
+                t.execute("DELETE FROM changes WHERE n=?1", [n])?;
+            }
+            Ok((true, true))
+        })
+    }
+
+    /// How sure an event is that isn't in the window. None: it was never here.
+    pub(crate) fn standing(&self, calendar: &CalId, id: &str) -> Result<Option<Standing>> {
+        self.read(|t| Ok(row(t, calendar, id)?.map(|r| r.1)))
     }
 
     /// Lets a change go: the person said so. With a new event that never

@@ -5,6 +5,7 @@
 use serde_json::{Value, json};
 
 use crate::{
+    busy,
     change::{self, Change, Do, Mail, Parts, clashes, has_guests, is_done, is_google, is_private, lay},
     model::{CalId, text},
     net::{Fault, Mode, To, Write},
@@ -149,9 +150,16 @@ impl Sender<'_> {
         {
             return Ok(End::Done(v.part()));
         }
-        let w = Write { to: To::Make { calendar: &c.calendar.id }, mail: c.mail.unwrap_or(Mail::Nobody), etag: None, body: Some(event), on: None };
+        let w = Write { to: To::Make { calendar: &c.calendar.id }, mail: c.mail.unwrap_or(Mail::Nobody), etag: None, body: Some(event.clone()), on: None };
         match self.write(&w) {
             Err(Failure::Net(Fault::Exists)) => match self.look(&c.calendar, &c.event)? {
+                // (The block of an event always has the same ID, and it was
+                // taken away before.)
+                Some(v) if text(&v.event, "status") == "cancelled" && v.text.is_none() && busy::is_whole(&event) => {
+                    let all = ["status", "when", "recurrence", "summary", "visibility", "transparency", "reminders", "extendedProperties"];
+                    let body = change::body(&event, &all.map(|k| (k.to_owned(), Value::Null)).into_iter().collect());
+                    Ok(End::Done(self.write(&Write { to: To::Patch { calendar: &c.calendar.id, event: &c.event }, mail: Mail::Nobody, etag: None, body: Some(body), on: None })?))
+                }
                 Some(v) => Ok(End::Done(v.part())),
                 None => Err(Fault::Exists.into()),
             },

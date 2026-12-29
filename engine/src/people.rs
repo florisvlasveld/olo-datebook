@@ -61,6 +61,11 @@ impl Hours {
         days.iter().any(|d| !d.is_empty()).then(|| Hours { zone: olo_calendar::event::zone(text(calendar, "timeZone")).filter(|_| !text(calendar, "timeZone").is_empty()), days })
     }
 
+    /// Those of each day of the week from Monday on, in minutes of the day.
+    pub fn week(&self) -> &[Vec<(i32, i32)>; 7] {
+        &self.days
+    }
+
     /// Those from one day up to and with another, and a little around it.
     pub fn spans(&self, from: Date, to: Date, viewer: &TimeZone) -> Vec<Span> {
         let zone = self.zone.as_ref().unwrap_or(viewer);

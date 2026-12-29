@@ -192,6 +192,32 @@ fn search_looks_everywhere_and_shows_each_once() {
 }
 
 #[test]
+fn a_hyphen_is_a_space_to_a_search() {
+    let on = |title: &'static str, more: Value| (ME, event(title, "2027-01-20T12:00:00+01:00", "2027-01-20T13:00:00+01:00", more));
+    let b = book(&[
+        on("Kick off", json!({})),
+        on("The kick\u{2011}off", json!({})),
+        on("Budget – round 2", json!({})),
+        on("Off to kick a ball", json!({})),
+        on("Lunch", json!({ "description": "After the <b>kick</b>-off" })),
+        on("“Harbour” dinner", json!({ "location": "Sint\u{a0}Jan" })),
+    ]);
+    let look = |w: &str| {
+        let mut t: Vec<String> = find(&b, w, &at("2027-01-13T12:00"), 50).to_come.into_iter().map(|h| h.event.title.clone()).collect();
+        t.sort_unstable();
+        t
+    };
+    // Its parts stand beside each other, whatever is between them.
+    for w in ["kick-off", "KICK–OFF", "kick\u{2011}off"] {
+        assert_eq!(look(w), ["Kick off", "Lunch", "The kick\u{2011}off"], "{w}");
+    }
+    assert_eq!(look("kick off"), ["Kick off", "Lunch", "Off to kick a ball", "The kick\u{2011}off"], "two words are two");
+    assert_eq!(look("budget - round"), ["Budget – round 2"]);
+    assert_eq!(look("\"harbour\" sint-jan"), ["“Harbour” dinner"]);
+    assert!(look("-").is_empty());
+}
+
+#[test]
 fn reminders_ring_once_and_at_their_time() {
     let mut events = vec![
         (ME, event("a", "2027-01-13T14:00:00+01:00", "2027-01-13T15:00:00+01:00", json!({ "iCalUID": "both" }))),

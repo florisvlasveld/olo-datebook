@@ -914,6 +914,9 @@ Les anniversaires viennent de vos contacts.
 Google keeps this event as it is.
 Google ne permet pas de modifier cet événement.
 
+Google made this event from an email, and keeps it as it is. You can change a duplicate.
+Google a créé cet événement à partir d’un e-mail et ne permet pas de le modifier. Vous pouvez modifier une copie.
+
 Only {} can move this.
 {} est la seule personne à pouvoir le déplacer.
 
@@ -1519,3 +1522,33 @@ Le serveur n’a pas pu remettre l’e-mail à cette adresse.
 
 Asking {}…
 Interrogation de {}…
+
+Colleagues see a private “Busy” in {} at the times of “{}”, and nothing else of its events.
+Dans {}, vos collègues voient un « Occupé » privé aux heures de « {} », et rien d’autre de ses événements.
+
+Keep Blocks
+Garder les blocs
+
+Only in my working hours
+Seulement pendant mes heures de travail
+
+Stop…
+Arrêter…
+
+{} to {}, {}
+du {} au {}, {}
+
+“{}” will no longer show you as busy in {}. Its blocks from today on go too, unless you keep them.
+« {} » ne vous affichera plus comme occupé dans {}. Ses blocs à partir d’aujourd’hui disparaissent aussi, sauf si vous les gardez.
+
+{n} events from today on, and each new one. Nobody gets mail.
+one: {n} événement à partir d’aujourd’hui, et chaque nouveau. Personne ne reçoit d’e-mail.
+other: {n} événements à partir d’aujourd’hui, et chaque nouveau. Personne ne reçoit d’e-mail.
+
+{} refused {n} “Busy” blocks in {}.
+one: {} a refusé {n} bloc « Occupé » dans {}.
+other: {} a refusé {n} blocs « Occupé » dans {}.
+
+“{}” would change {n} “Busy” blocks in {}.
+one: « {} » modifierait {n} bloc « Occupé » dans {}.
+other: « {} » modifierait {n} blocs « Occupé » dans {}.

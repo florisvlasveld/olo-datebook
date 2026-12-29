@@ -357,7 +357,7 @@ impl Trial {
         self.put(change::delete(&self.store, &self.spot("days", 2), Which::This, None, seconds()).expect("delete"));
         self.go("a day of days goes");
         self.same("a day of those goes");
-        self.put(change::copy(&self.store, &self.spot("row", 0), Some(change::span(&hour(2028, 4, 6, 9), &hour(2028, 4, 6, 10))), &self.calendar).expect("copy"));
+        self.put(change::copy(&self.store, &self.spot("row", 0), &to("when", change::span(&hour(2028, 4, 6, 9), &hour(2028, 4, 6, 10))), &self.calendar).expect("copy"));
         self.go("a copy");
         self.same("a copy of a day");
         let days = self.here("days").len();
@@ -550,7 +550,7 @@ impl Trial {
         self.alter("focus", 0, to("when", change::span(&hour(2028, 3, 18, 9), &hour(2028, 3, 20, 9))), Which::This);
         self.go("focus time of two days");
         self.say("focus time of two days isn't quiet", self.there(&focus)["focusTimeProperties"]["chatStatus"] == "available", "");
-        self.put(change::copy(&self.store, &self.spot("focus", 0), Some(change::span(&hour(2028, 3, 21, 9), &hour(2028, 3, 21, 10))), &self.calendar).expect("copy"));
+        self.put(change::copy(&self.store, &self.spot("focus", 0), &to("when", change::span(&hour(2028, 3, 21, 9), &hour(2028, 3, 21, 10))), &self.calendar).expect("copy"));
         self.go("a copy of focus time");
         self.same("a copy of focus time");
 
@@ -798,11 +798,10 @@ impl Trial {
     /// “Busy” for an event. Both are in the one calendar that may change,
     /// where in life they are in two.
     fn blocks(&self) {
-        let today = date(2028, 1, 1);
         let one = |id: &str| vec![Block { calendar: self.calendar.clone(), id: id.into() }];
         self.make("dentist", |_| {}, hour(2028, 5, 9, 10), hour(2028, 5, 9, 11));
         self.go("an event");
-        let act = marked(busy::make(&self.store, &self.spot("dentist", 0), &self.calendar, &format!("{TITLE} block"), today).expect("a block"));
+        let act = marked(busy::make(&self.store, &self.spot("dentist", 0), &self.calendar, &format!("{TITLE} block"), seconds()).expect("a block"));
         let id = act[0].event.clone();
         self.put(act);
         let sent = self.store.event(&self.calendar, &id).unwrap().unwrap();
@@ -824,7 +823,7 @@ impl Trial {
         self.beside("both move back", "dentist", "block");
         self.alter("dentist", 0, to("when", change::span(&hour(2028, 5, 10, 14), &hour(2028, 5, 10, 15))), Which::This);
         self.go("only the event moves");
-        self.put(marked(busy::correct(&self.store, &self.spot("dentist", 0), &one(&id)[0], &format!("{TITLE} block"), today, seconds()).expect("correct")));
+        self.put(marked(busy::correct(&self.store, &self.spot("dentist", 0), &one(&id)[0], seconds()).expect("correct")));
         self.go("the block is put right");
         self.beside("the block is put right", "dentist", "block");
         let spot = self.spot("dentist", 0);
@@ -842,7 +841,7 @@ impl Trial {
         self.alter("choir", 1, to("when", change::span(&later(&s, -1), &later(&s, 1))), Which::This);
         self.put(change::delete(&self.store, &self.spot("choir", 2), Which::This, None, seconds()).expect("delete"));
         self.go("two of its days change");
-        let act = marked(busy::make(&self.store, &self.spot("choir", 0), &self.calendar, &format!("{TITLE} evening"), today).expect("a block"));
+        let act = marked(busy::make(&self.store, &self.spot("choir", 0), &self.calendar, &format!("{TITLE} evening"), seconds()).expect("a block"));
         let id = act[0].event.clone();
         self.put(act);
         self.go("a block for a series");

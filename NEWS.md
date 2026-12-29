@@ -3,6 +3,36 @@
 The newest first. The top part also stands with each release, where What’s New in
 Datebook leads.
 
+## A whole calendar shown as busy, and small mends
+
+### A whole calendar shown as busy
+
+- Right-click a calendar in the sidebar and choose Show as Busy In. Every event in it then gets a
+  private “Busy” in the main calendar of another account of yours, such as the one at work. That
+  goes for events you make on your phone too. Colleagues see that you are taken, and nothing else.
+- Datebook first says how many events that is, and asks whether it is only for your working hours.
+  Nobody gets mail.
+- The blocks follow when an event moves, is declined or goes away. One event can be left out.
+  When you stop, you choose whether the blocks stay, and Undo takes back both.
+- It works between Google, Fastmail and other CalDAV servers, and only while your computer is on.
+
+### Small mends
+
+- An event that you make a whole day and then give hours again has its old hours, its reminder and
+  whether it shows as free. One of more days keeps its days.
+- When an event becomes a whole day, a reminder of ten minutes before no longer rings just before
+  midnight. It comes at 9:00 the day before.
+- Repeat offers the last Friday and the last day of a month. Up to now it offered the fifth Friday
+  and day 31, which not every month has.
+- Join is there for a meeting whose link was rewritten by Outlook's Safe Links or by Proofpoint, for
+  one without `https://`, and for GoTo Meeting and huddles in Slack.
+- Searching for “kick-off” also finds “Kick off”, and the other way round, with any kind of dash.
+- Datebook no longer offers to change or move an event that Google made from an email, because
+  Google refuses that. You can change a duplicate.
+- A reminder that Google sends by mail stays when you change the others.
+- A double-click on Install no longer asks twice whether your Olo includes the release.
+- In Japanese and Korean, the name Datebook stands in every sentence that is about it.
+
 ## An Olo that you built from source
 
 - Datebook now finds out by itself which release is in an Olo that you built from source, and

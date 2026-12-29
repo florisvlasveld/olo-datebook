@@ -14,7 +14,10 @@ use datebook_core::{
     typed::{self, Person},
     when::Context,
 };
-use jiff::civil::Date;
+use jiff::{
+    ToSpan as _,
+    civil::{Date, DateTime, Time},
+};
 use olo_calendar::ical::Line;
 use olo_kit::{
     Child, Cx, Element, InteractiveElement as _, IntoElement as _, KeyDownEvent, Menu, ParentElement as _, Pixels, Point, SharedString, Styled as _, clock, div, metrics as m, px, style, theme,
@@ -620,13 +623,25 @@ pub fn whole_day(v: &mut Main, on: bool, cx: &mut Cx<Main>) {
     let (start, end) = if on {
         v.whole_days(h.first_day(), h.last_day())
     } else {
-        let at = datebook_core::typed::next_half(&v.now).time();
-        let start = h.first_day().to_datetime(at).to_zoned(v.now.time_zone().clone()).unwrap_or_else(|_| h.start.clone());
-        let end = start.saturating_add(jiff::Span::new().minutes(v.usual_length()));
-        (start, end)
+        let (start, end) = hours((h.first_day(), h.last_day()), v.hours_before(&h.event), datebook_core::typed::next_half(&v.now).time(), v.usual_length());
+        let there = |at: DateTime| at.to_zoned(v.now.time_zone().clone()).unwrap_or_else(|_| h.start.clone());
+        (there(start), there(end))
     };
     let part = when_part(&h.event, &start, &end, on);
     v.edit("Change Time", &key, one("when", part), cx);
+}
+
+/// The hours of an event that was of whole days, from the first to the last of
+/// them: those it had before, or else from `at` and `usual` minutes long.
+fn hours((first, last): (Date, Date), before: Option<(DateTime, DateTime)>, at: Time, usual: i64) -> (DateTime, DateTime) {
+    let (from, to) = before.unwrap_or_else(|| (first.to_datetime(at), first.to_datetime(at).saturating_add(usual.minutes())));
+    let start = first.to_datetime(from.time());
+    // (What ends at midnight ends with the day before.)
+    let midnight = to > from && to.time() == Time::midnight();
+    let end = if midnight { plus(last, 1) } else { last }.to_datetime(to.time());
+    // (From 23:00 to 1:00 on one day is past midnight.)
+    let past = end < start || end == start && to > from;
+    (start, if past { end.saturating_add(1.day()) } else { end })
 }
 
 // Menus.
@@ -634,6 +649,12 @@ pub fn whole_day(v: &mut Main, on: bool, cx: &mut Cx<Main>) {
 /// The reminders an event has now, its own or its calendar's.
 fn minutes(v: &Main, h: &Happening) -> Vec<i64> {
     h.event.reminders.clone().unwrap_or_else(|| remind::minutes(&v.book, h))
+}
+
+/// What an event has written down when it has its calendar's own reminders. That
+/// is so elsewhere than at Google, where a server knows no such thing.
+pub fn standard<'a>(book: &'a Book, e: &Event, all_day: bool) -> Option<&'a [i64]> {
+    book.calendar(&e.calendar).filter(|c| !change::is_google(&c.id)).map(|c| if all_day { &[] } else { &*c.reminders })
 }
 
 fn reminder_menu(v: &Main, h: &Happening) -> Menu {
@@ -647,29 +668,31 @@ fn reminder_menu(v: &Main, h: &Happening) -> Menu {
         let on = has.contains(&n);
         menu = menu.item(crate::card::reminder(h, n), format!("remind:{n}")).checked(on).enabled(on || has.len() < REMINDERS);
     }
-    // (Elsewhere than at Google an event has them written down.)
-    let standard = || v.book.calendar(&h.event.calendar).filter(|c| !change::is_google(&c.id)).is_some_and(|c| if h.all_day { has.is_empty() } else { has == c.reminders });
     menu.separator()
         .item(w("As the Calendar Has Them"), "remind:usual")
         .english("As the Calendar Has Them")
-        .checked(h.event.reminders.is_none() || standard())
+        .checked(h.event.reminders.is_none() || standard(&v.book, &h.event, h.all_day) == Some(&*has))
         .item(w("No Reminder"), "remind:none")
         .english("No Reminder")
         .checked(has.is_empty())
 }
 
-/// The rules that a day offers.
+/// The rules that a day offers. Not every month has a 31st or a fifth Friday,
+/// so for those it is the last one. (Who does want them can type it.)
 fn rules(d: Date) -> Vec<String> {
     let code = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"][d.weekday().to_monday_zero_offset() as usize];
-    vec![
-        "FREQ=DAILY".into(),
-        "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR".into(),
-        format!("FREQ=WEEKLY;BYDAY={code}"),
-        format!("FREQ=WEEKLY;INTERVAL=2;BYDAY={code}"),
-        "FREQ=MONTHLY".into(),
-        format!("FREQ=MONTHLY;BYDAY={}{code}", (d.day() - 1) / 7 + 1),
-        "FREQ=YEARLY".into(),
-    ]
+    let (nth, left) = ((d.day() - 1) / 7 + 1, d.days_in_month() - d.day());
+    let monthly = [
+        (d.day() < 31).then(|| "FREQ=MONTHLY".to_owned()),
+        (left == 0).then(|| "FREQ=MONTHLY;BYMONTHDAY=-1".to_owned()),
+        (nth < 5).then(|| format!("FREQ=MONTHLY;BYDAY={nth}{code}")),
+        (left < 7).then(|| format!("FREQ=MONTHLY;BYDAY=-1{code}")),
+    ];
+    ["FREQ=DAILY".to_owned(), "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR".to_owned(), format!("FREQ=WEEKLY;BYDAY={code}"), format!("FREQ=WEEKLY;INTERVAL=2;BYDAY={code}")]
+        .into_iter()
+        .chain(monthly.into_iter().flatten())
+        .chain(["FREQ=YEARLY".to_owned()])
+        .collect()
 }
 
 fn repeat_menu(v: &Main, h: &Happening) -> Menu {
@@ -811,7 +834,7 @@ fn status_menu(h: &Happening) -> Menu {
 
 fn more_menu(v: &Main, h: &Happening) -> Menu {
     let e = &h.event;
-    let (rest, guests, own) = (v.may(h, Touch::Rest), v.may(h, Touch::Guests), v.may(h, Touch::Own));
+    let (rest, guests, seen, own) = (v.may(h, Touch::Rest), v.may(h, Touch::Guests), v.may(h, Touch::Seen), v.may(h, Touch::Own));
     let mut menu = Menu::new(w("Add"));
     let mut add = |english: &'static str, command: &str, on: bool, may: bool| {
         if on && may {
@@ -829,9 +852,9 @@ fn more_menu(v: &Main, h: &Happening) -> Menu {
     if rest && v.series_of(e).is_none() && e.repeat.is_empty() {
         menu = menu.submenu(repeat_menu(v, h));
     }
-    if rest && takes("visibility") {
+    if seen && takes("visibility") {
         menu = menu.separator();
-        if takes("transparency") {
+        if rest && takes("transparency") {
             menu = menu.item(w("Shown as Free"), "free").english("Shown as Free").checked(e.free);
         }
         menu = menu.item(w("Private"), "private").english("Private").checked(e.private);
@@ -954,6 +977,39 @@ pub fn at(h: &Happening, start: &jiff::Zoned, end: &jiff::Zoned, all_day: bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_day_gets_its_hours_back() {
+        let (day, at) = (|s: &str| s.parse::<Date>().unwrap(), |s: &str| s.parse::<DateTime>().unwrap());
+        let of = |first: &str, last: &str, before: Option<(&str, &str)>, now: &str| {
+            let (a, b) = hours((day(first), day(last)), before.map(|(a, b)| (at(a), at(b))), now.parse().unwrap(), 60);
+            format!("{a} {b}")
+        };
+        // As it was, also on another day and over more days.
+        let was = Some(("2027-01-13T11:15", "2027-01-13T13:00"));
+        assert_eq!(of("2027-01-13", "2027-01-13", was, "14:00"), "2027-01-13T11:15:00 2027-01-13T13:00:00");
+        assert_eq!(of("2027-01-20", "2027-01-22", was, "14:00"), "2027-01-20T11:15:00 2027-01-22T13:00:00");
+        // Until midnight, past it, and past it on one day.
+        assert_eq!(of("2027-01-13", "2027-01-14", Some(("2027-01-13T20:00", "2027-01-15T00:00")), "14:00"), "2027-01-13T20:00:00 2027-01-15T00:00:00");
+        let night = Some(("2027-01-13T23:00", "2027-01-14T01:00"));
+        assert_eq!(of("2027-01-13", "2027-01-14", night, "14:00"), "2027-01-13T23:00:00 2027-01-14T01:00:00");
+        assert_eq!(of("2027-01-13", "2027-01-13", night, "14:00"), "2027-01-13T23:00:00 2027-01-14T01:00:00");
+        assert_eq!(of("2027-01-13", "2027-01-13", Some(("2027-01-13T09:00", "2027-01-13T09:00")), "14:00"), "2027-01-13T09:00:00 2027-01-13T09:00:00");
+        // One that was never in hours keeps its days, late in the evening too.
+        assert_eq!(of("2027-01-14", "2027-01-15", None, "14:00"), "2027-01-14T14:00:00 2027-01-15T15:00:00");
+        assert_eq!(of("2027-01-14", "2027-01-14", None, "23:30"), "2027-01-14T23:30:00 2027-01-15T00:30:00");
+        assert_eq!(of("2027-01-14", "2027-01-14", None, "23:00"), "2027-01-14T23:00:00 2027-01-15T00:00:00");
+    }
+
+    #[test]
+    fn no_month_is_skipped_by_what_the_menu_offers() {
+        let monthly = |d: &str| rules(d.parse().unwrap()).into_iter().filter_map(|r| r.strip_prefix("FREQ=MONTHLY").map(str::to_owned)).collect::<Vec<_>>();
+        assert_eq!(monthly("2027-01-13"), ["", ";BYDAY=2WE"]);
+        assert_eq!(monthly("2027-01-26"), ["", ";BYDAY=4TU", ";BYDAY=-1TU"]);
+        assert_eq!(monthly("2027-01-29"), ["", ";BYDAY=-1FR"]);
+        assert_eq!(monthly("2027-01-31"), [";BYMONTHDAY=-1", ";BYDAY=-1SU"]);
+        assert_eq!(monthly("2027-04-30"), ["", ";BYMONTHDAY=-1", ";BYDAY=-1FR"]);
+    }
 
     #[test]
     fn lines_stay_in_notes_and_are_joined_elsewhere() {

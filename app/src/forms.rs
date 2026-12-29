@@ -25,7 +25,7 @@ fn small(title: impl Into<SharedString>, wide: f32) -> WindowOptions {
 }
 
 /// Opens a small window. One that was open closes.
-fn open<V: View>(kept: &mut Option<Closer>, title: impl Into<SharedString>, wide: f32, build: impl FnOnce(&mut Cx<V>) -> V + Send + 'static) {
+pub fn open<V: View>(kept: &mut Option<Closer>, title: impl Into<SharedString>, wide: f32, build: impl FnOnce(&mut Cx<V>) -> V + Send + 'static) {
     if let Some(close) = kept.take() {
         close();
     }
@@ -34,7 +34,7 @@ fn open<V: View>(kept: &mut Option<Closer>, title: impl Into<SharedString>, wide
 }
 
 /// The frame of a form: its inset, its gaps, and Escape.
-fn form<V: View>(cx: &mut Cx<V>) -> Element {
+pub fn form<V: View>(cx: &mut Cx<V>) -> Element {
     div().w_full().p(px(m::WINDOW_INSET)).flex().flex_col().gap(px(m::STACK)).on_key_down(cx.listener(|_: &mut V, e: &KeyDownEvent, cx| {
         if e.keystroke.key == "escape" {
             cx.stop_propagation();

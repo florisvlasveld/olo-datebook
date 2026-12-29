@@ -477,7 +477,7 @@ impl Book {
 /// end: a daily one stops after two years.
 const MOST_DAYS: usize = 730;
 /// A series that says how often it is has its end worked out up to this.
-const MOST_COUNTED: u32 = 20_000;
+pub(crate) const MOST_COUNTED: u32 = 20_000;
 
 /// A rule as Google works it out, where that isn't as the standard says.
 pub(crate) fn as_google(mut r: Rule, start: &When) -> Rule {
@@ -525,7 +525,7 @@ pub(crate) fn is_past(r: &Rule, day: &When) -> bool {
 
 /// The lines of a series, read by Olo's calendar engine. A rule that
 /// can't be worked out shows the event once, on its first day.
-fn series(of: Arc<Event>, days: Vec<Arc<Event>>) -> Series {
+pub(crate) fn series(of: Arc<Event>, days: Vec<Arc<Event>>) -> Series {
     let mut rule = event::Event::new(&of.uid, &of.title, of.start.clone(), of.end.clone());
     rule.repeats = true;
     let google = account::keeper(&of.calendar.account) == account::Keeper::Google;

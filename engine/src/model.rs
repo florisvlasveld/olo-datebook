@@ -334,6 +334,8 @@ pub struct Event {
     pub kind: Kind,
     /// It stands for an event in another calendar: that one's number.
     pub block: Option<u64>,
+    /// It was made for a whole calendar, and goes along by itself.
+    pub whole: bool,
     /// Of focus time and an absence.
     pub guard: Option<Guard>,
     /// Of a day at a place.
@@ -353,6 +355,9 @@ pub struct Event {
     pub guests_invite: bool,
     /// Google keeps its main parts as they are, whoever asks.
     pub locked: bool,
+    /// Google made it from an email: a flight, a table, a parcel. Only its
+    /// reminders, colour, visibility and status can be changed.
+    pub from_email: bool,
 }
 
 /// What an event is called in every calendar it is in. One that Google
@@ -419,6 +424,7 @@ impl Event {
             private: matches!(text(v, "visibility"), "private" | "confidential"),
             kind,
             block: crate::busy::read(v),
+            whole: crate::busy::is_whole(v),
             guard: special.filter(|_| crate::status::guards(kind)).map(crate::status::read_guard),
             work: special.filter(|_| kind == Kind::Place).and_then(crate::status::read_work),
             repeat: v.get("recurrence").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
@@ -435,6 +441,7 @@ impl Event {
             open: yes(v, "guestsCanModify"),
             guests_invite: v.get("guestsCanInviteOthers").and_then(Value::as_bool).unwrap_or(true),
             locked: yes(v, "locked"),
+            from_email: text(v, "eventType") == crate::change::FROM_EMAIL,
             calendar: calendar.clone(),
             id: id.into(),
             place,
