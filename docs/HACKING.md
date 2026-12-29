@@ -29,19 +29,23 @@ it to Google and `net.rs` has the two guards.
 ## Building
 
     export OLO_SRC=~/Projects/olo OLO_APP_UPDATE_SRC=~/Projects/olo-app-update   # or they come from GitHub
-    tools/build v2026.12.23            # a debug build
-    tools/build v2026.12.23 --test --clippy
+    tools/build v2026.12.29            # a debug build
+    tools/build v2026.12.29 --test --clippy
+
+Olo 2026.12.29 is the oldest that it builds for: `olo_kit::reduce_motion` came with it.
 
 `tools/build` makes a checkout of that Olo release under `work/`, puts the two crates in
 it and builds there. It never changes the Olo it copies from. The tests of the whole
 program also need some of Olo's own programs, built once in the same checkout:
 
-    cd work/olo-v2026.12.23
+    cd work/olo-v2026.12.29
     export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
     cargo build -p app_server -p olo-bus -p olo-session -p olo-notifications -p olo-deskbar -p olo-fakesound
     cargo build -p datebook-core --examples
 
-The two variables keep the build tree small.
+The two variables keep the build tree small. For the next Olo release, rename the checkout to
+`work/olo-TAG`, fetch the tag there (`git fetch --no-tags https://github.com/benmyles/olo
+refs/tags/TAG:refs/tags/TAG`) and build: most of what is built already is used again.
 
 ## Testing
 
@@ -95,7 +99,7 @@ The first try with a real account is always built with one of the first two.
 
 `tools/first-look` reads the accounts of Olo's Integrations once with a release build:
 
-    cd work/olo-v2026.12.23 && cargo build --release -p datebook-core --example first_look
+    cd work/olo-v2026.12.29 && cargo build --release -p datebook-core --example first_look
 
 It reads Google's accounts. With `--elsewhere` it reads those at Fastmail and other CalDAV servers
 instead, and not Google's. `tools/first-changes` and `tools/first-guests` take Google's alone;
@@ -132,7 +136,7 @@ series knows when it ends (`Series::span`), and Google's words are read on sever
 `tools/first-changes` makes, changes and deletes events of its own in the one calendar its
 build may change, and says where Google does something else than Datebook expects:
 
-    cd work/olo-v2026.12.23 &&
+    cd work/olo-v2026.12.29 &&
     DATEBOOK_ONLY_CALENDAR=ID cargo build --release -p datebook-core --example first_changes
 
 Its events are private, free, in 2028, without reminders and guests, and carry a mark that
@@ -153,7 +157,7 @@ seems to have changed its mind.
 `tools/first-guests` invites one account of a person from another, answers, removes, undoes
 and cancels, and looks at both sides each time:
 
-    cd work/olo-v2026.12.23 &&
+    cd work/olo-v2026.12.29 &&
     DATEBOOK_ONLY_BETWEEN=HOST,GUEST cargo build --release -p datebook-core --example first_guests
 
 It keeps to the same rules, and the guards of its build refuse any other guest. The two get
@@ -172,7 +176,7 @@ block in one account for an event in another.
 named, reading only, and writes what a build calls it to a file. That has the account's address,
 so the file stays out of the repository:
 
-    cd work/olo-v2026.12.25 && cargo build --release -p datebook-core --example first_elsewhere
+    cd work/olo-v2026.12.29 && cargo build --release -p datebook-core --example first_elsewhere
     tools/first-elsewhere where "Datebook test" FILE
 
 Then it is built again, for that calendar alone, and makes, changes and deletes events without
@@ -385,7 +389,7 @@ it stands there.
 
 ## Packing
 
-`tools/build v2026.12.23 --release`, then
+`tools/build v2026.12.29 --release`, then
 `tools/package BIN TREE RELEASE ARCH OUT` makes the archive of a release: the program, its
 desktop entry and icon, the installer and the licences. `.github/workflows/build.yml` does the same
 for each Olo release, on both kinds of computer, after every test of the windows passed on Olo's

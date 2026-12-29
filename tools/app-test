@@ -1254,9 +1254,13 @@ def the_card_is_moved_by_its_bar():
     card = lambda: t.node("Dialog", "", "Datebook")
     still = lambda: (lambda n: (n["x"], n["y"]))(t.still("the card", card))
     near = lambda a, b: abs(a[0] - b[0]) <= 1 and abs(a[1] - b[1]) <= 1
+    # (Opened without animations: on a busy computer a look found the card
+    # before it had begun to slide in, up to 8 pixels from its place.)
+    t.do("animations")
     t.do("event:" + t.key_of("Dentist"))
     n = t.still("the card", card)
     first = still()
+    t.do("animations")
     c = t.place(t.d.window("Datebook"))
     name = next(x for x in t.nodes() if x["role"] == "Button" and n["x"] < x["x"] < n["x"] + 40 and abs(x["y"] - n["y"]) < 4)
     free = lambda at: ((name["x"] + name["width"] + n["x"] + n["width"] - 64) / 2 - first[0] + at[0], at[1] + 16)
@@ -1312,9 +1316,11 @@ def the_card_is_moved_by_its_bar():
     t.do("event:" + t.key_of("Dentist"))
     t.wait("the card beside its event", lambda: near(still(), first))
     # The next of its series stays under the pointer.
+    t.do("animations")
     t.do("event:" + t.key_of("Stand-up", "14"))
     t.wait("its card", lambda: t.node("Dialog", "Stand-up"))
     a = still()
+    t.do("animations")
     t.pull(free(a), (free(a)[0] - 70, free(a)[1] + 50))
     put = (a[0] - 70, a[1] + 50)
     t.wait("the card there", lambda: near(still(), put))
@@ -1451,6 +1457,65 @@ def what_others_change_is_there_at_once():
         b = t.wait("it moved", lambda: (n := t.slab("Dentist")) and n["x"] > a["x"] and n)
         t.wait("it in the picture", lambda: t.dark(b) and not t.dark(a))
     assert t.settings()["animations"] is False
+
+
+@test
+def with_reduce_motion_in_olo_nothing_moves():
+    """The setting in Olo's Preferences counts for every program, at once and
+    also over Animations here. The light stays, as Olo's own does: it stands
+    where it is."""
+    t = yield T("reduced", now=clock("13:52"), motion=3000)
+    def reduce(on):
+        s = json.loads(t.ts("ipc", '{"type":"get_settings"}'))["settings"]
+        s["appearance"]["reduce_motion"] = on
+        t.ts("ipc", json.dumps({"type": "set_settings", "settings": s}))
+    def item():
+        """Whether Animations can be chosen in the menu, and is."""
+        w = t.d.window("Datebook")
+        e = next(e for e in t.d.ask(w["pid"], {"menus_in": w["surface"]})["entries"] if e.get("command") == "animations")
+        return e.get("enabled", True), bool(e.get("checked"))
+    p = t.app()
+    assert item() == (True, True)
+    t.do("select:" + t.wait("its key", lambda: t.key_of("Print proofs", "14")))
+    a = t.slab("Print proofs", "10:00 to 11:00")
+    t.wait("it chosen", lambda: t.dark(a))
+    t.do("nudge:0+180")
+    b = t.wait("its new place", lambda: t.slab("Print proofs", "13:00 to 14:00"))
+    assert t.dark(a) and not t.dark(b), "it is still on its way"
+    reduce(True)
+    t.wait("it there", lambda: t.dark(b) and not t.dark(a))
+    t.wait("the menu", lambda: item() == (False, False))
+    t.do("undo")
+    t.wait("it back at once", lambda: t.slab("Print proofs", "10:00 to 11:00") and t.dark(a) and not t.dark(b))
+    # It is Olo's setting that did it: the choice made here stays.
+    reduce(False)
+    t.wait("the menu as it was", lambda: item() == (True, True))
+    t.do("nudge:0+180")
+    t.wait("its new place", lambda: t.slab("Print proofs", "13:00 to 14:00"))
+    assert t.dark(a) and not t.dark(b), "it moves again"
+    t.do("undo")
+    # The light takes its time here too, but not all day.
+    t.do("quit")
+    assert p.wait(20) == 0
+    t.motion = 30
+    t.app()
+    key = t.wait("its key", lambda: t.key_of("Dentist"))
+    n = t.wait("Dentist", lambda: t.slab("Dentist"))
+    above = lambda: t.colour(n["x"] + n["width"] / 2, n["y"] - 2)
+    t.do("select:" + key)
+    t.wait("it chosen", lambda: t.dark(n))
+    ground = above()
+    # With Animations off here, there is a card and no light.
+    t.do("animations")
+    t.do("event:" + key)
+    t.still("the card", lambda: t.node("Dialog", "Dentist"))
+    assert above() == ground, "it is lit"
+    t.do("close-card")
+    t.do("animations")
+    reduce(True)
+    t.wait("the menu", lambda: item() == (False, False))
+    t.do("event:" + key)
+    t.wait("the light", lambda: sum(abs(a - b) for a, b in zip(above(), ground)) > 100)
 
 
 @test

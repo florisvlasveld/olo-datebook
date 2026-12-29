@@ -869,7 +869,7 @@ impl Main {
     /// "Here it is": lights an event for a moment, once something brought
     /// the person to it.
     fn light_up(&mut self, key: &str, cx: &mut Cx<Self>) {
-        if !motion::moves() {
+        if !motion::lights() {
             return;
         }
         let since = Instant::now();
@@ -1680,7 +1680,9 @@ impl Main {
         let hours = add(Menu::new(w("Hour Height")), "Taller Hours", "hours:taller").enabled(z.zoomed(z.zoom() * 1.01) != z);
         let hours = add(hours, "Shorter Hours", "hours:shorter").enabled(z.zoomed(z.zoom() * 0.99) != z).separator();
         let hours = add(hours, "Usual Hour Height", "hours:usual").enabled(z.zoom() != 1.0);
-        let look = add(look.submenu(hours), "Animations", "animations").checked(s.animations).separator();
+        // (Olo's Reduce motion goes before it.)
+        let still = olo_kit::reduce_motion();
+        let look = add(look.submenu(hours), "Animations", "animations").checked(s.animations && !still).enabled(!still).separator();
         let look = look.submenu(self.sets_menu().enabled(ready)).separator();
         let side = if self.beside(self.wide) || self.wide == 0.0 { s.sidebar } else { self.over };
         let look = add(look, "Show Sidebar", "sidebar").key("s").checked(side).enabled(ready);

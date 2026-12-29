@@ -3,6 +3,12 @@
 The newest first. The top part also stands with each release, where What’s New in
 Datebook leads.
 
+## Reduce motion
+
+- Datebook goes by Reduce motion, which Olo 2026.12.29 has under Appearance in its Preferences.
+  Events, days and cards are then where they belong at once. The light round an event that you
+  were brought to still shows.
+
 ## The card can be moved
 
 - You can move the card of an event by its bar at the top, to see what is under it before you

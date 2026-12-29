@@ -119,7 +119,7 @@ then shows your calendars and sends no change to them.
   open, / to search. Calendar ▸ Single Keys… lists them all.
 - Edit ▸ Undo takes back your last change, also after it was sent.
 - What you move or take back glides to its new time, so you see where it went. View
-  ▸ Animations turns that off.
+  ▸ Animations turns that off, and so does Reduce motion in Olo's Preferences.
 
 A small service starts with Datebook and again at each login. It shows
 reminders, with buttons to join the meeting or to be reminded again, and tells
@@ -213,7 +213,7 @@ longer need it.
 
 ## Building
 
-`tools/build v2026.12.23` builds Datebook against that Olo release.
+`tools/build v2026.12.29` builds Datebook against that Olo release, or a later one.
 [docs/HACKING.md](docs/HACKING.md) has how the build works and how to test,
 [docs/DESIGN.md](docs/DESIGN.md) how the app works inside, and
 [docs/UX.md](docs/UX.md) what each window does.

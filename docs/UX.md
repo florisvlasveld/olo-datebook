@@ -557,7 +557,9 @@ A movement says where something went, or where you are now. It takes a fifth of 
 
 A click or a key finds everything where it will stand, not where it is drawn. What others
 change, and what comes from another computer, is there at once. View ▸ Animations turns all
-of it off.
+of it off. So does Reduce motion under Appearance in Olo's Preferences, for every program, and
+Animations is grey while that is on. Then only the light still shows, as Olo's own does: it says
+where something is and doesn't move.
 
 ## 15. Fastmail and other CalDAV accounts
 
