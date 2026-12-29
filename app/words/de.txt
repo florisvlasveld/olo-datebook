@@ -1397,8 +1397,8 @@ Datebook {} wird geladen… {} %
 Installing Datebook {}…
 Datebook {} wird installiert…
 
-Datebook {} is available for Olo {}.
-Datebook {} ist für Olo {} verfügbar.
+Does your Olo include release {}?
+Enthält Ihr Olo die Version {}?
 
 Datebook {} is installed. Quit Datebook and start it again.
 Datebook {} ist installiert. Beenden Sie Datebook und starten Sie es erneut.
@@ -1412,8 +1412,8 @@ Sie haben das neueste Datebook für Ihr Olo ({}).
 There is no Datebook for Olo {} yet. The one you have was made for Olo {}.
 Für Olo {} gibt es noch kein Datebook. Ihres wurde für Olo {} gemacht.
 
-Datebook {} is for Olo {}. Your Olo was built from source.
-Datebook {} ist für Olo {}. Ihr Olo wurde aus dem Quellcode gebaut.
+Datebook {} is made for it. Datebook can’t tell, because your Olo was built from source. Without that release, Datebook may not work properly.
+Datebook {} ist dafür gemacht. Datebook kann das nicht erkennen, weil Ihr Olo aus dem Quellcode gebaut wurde. Ohne diese Version funktioniert Datebook möglicherweise nicht richtig.
 
 Datebook couldn’t look for a new version: {}.
 Datebook konnte nicht nach einer neuen Version suchen: {}.

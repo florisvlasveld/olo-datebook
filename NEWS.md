@@ -3,6 +3,14 @@
 The newest first. The top part also stands with each release, where What’s New in
 Datebook leads.
 
+## An Olo that you built from source
+
+- Datebook now finds out by itself which release is in an Olo that you built from source, and
+  offers the Datebook for it, as it does for an Olo that you installed. Up to now it only said that
+  there was one, and you had to fetch it by hand.
+- Where it can't find out, Install asks you first whether your Olo includes that release.
+- In French, the button to install a new version from Check for Updates… now says “Installer”.
+
 ## Reduce motion
 
 - Datebook goes by Reduce motion, which Olo 2026.12.29 has under Appearance in its Preferences.

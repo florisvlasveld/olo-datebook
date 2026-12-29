@@ -317,7 +317,14 @@ To check when the first real account is read:
   desktop's, with a folder for each release (`published` in `tools/desk`). The program then takes
   itself for the release named in `share/datebook/TRIAL-RELEASE`, beside its own `bin`
   (`installed`, `unpacked`). Without that file it never looks, whatever it was built as. Which Olo it
-  finds is in `olo/share/olo/release.json` in the desktop's folder (`olo`).
+  finds is in `olo/share/olo/release.json` in the desktop's folder (`olo`). With `source=` that is an
+  Olo built from source, in a clone of its own with that release in it, and without either one that
+  tells nothing, so that Install asks.
+- Olo looks up the buttons of an alert as if they were English. So Cancel goes there in English and
+  not from `w`: Olo translates it, and knows by it which button is Escape's. A Cancel of ours in another
+  language isn't found, and Escape is then the first one. Install goes there in English too: French
+  for it is “Installer”, and that is Olo's English for a program, so up to `v2026.12.29-2` the alert of
+  Check for Updates… said “Programme d’installation”.
 - `olo-app-update` is built at the commit that `tools/build` names. To change it, work in its own
   repository, run its `tools/test TREE`, commit, and name the new commit here.
 - With `DATEBOOK_NOW`, each program that starts begins at that same minute. For what an earlier one

@@ -159,16 +159,40 @@ fn ask(v: &mut Main, cx: &mut Cx<Main>) -> bool {
     let (to, turn, automatic) = (cx.messenger(), turn(v, Some(stop.clone())), v.settings.updates);
     std::thread::spawn(move || {
         let answer = updates.ask(&stop);
-        // (With the daily look off, nothing older is brought up.)
-        let offer = if automatic || answer.is_ok() { updates.offer() } else { None };
+        let offer = match answer {
+            // (Also when an older Datebook told of it once and for all.)
+            Ok(Answer::Beyond(r)) => Some(Offer::NewerOlo(r)),
+            Err(_) if !automatic => None, // With the daily look off, nothing older is brought up.
+            _ => updates.offer(),
+        };
         to.send(Msg::Update(Heard(turn, News::Asked(answer, with(offer)))));
     });
     true
 }
 
+/// Install, at the foot and in the alert of Check for Updates….
 fn install(v: &mut Main, cx: &mut Cx<Main>) -> bool {
-    let (Some(updates), State::Offer(Offer::New(r), true) | State::Failed(r, _)) = (updates(), &v.update.state) else { return false };
-    let (r, stop) = (*r, Stop::default());
+    match v.update.state {
+        State::Offer(Offer::NewerOlo(r), true) => sure(v, r, cx),
+        State::Offer(Offer::New(r), true) | State::Failed(r, _) => begin(v, r, cx),
+        _ => false,
+    }
+}
+
+/// Nothing tells whether the Olo here is the one that `r` was made for: only
+/// the person knows. With another one it may not work, so what isn't an
+/// answer is Cancel.
+fn sure(v: &mut Main, r: Release, cx: &mut Cx<Main>) -> bool {
+    v.update.about = Some(r);
+    let why = say!("Datebook {} is made for it. Datebook can’t tell, because your Olo was built from source. Without that release, Datebook may not work properly.", r);
+    // (Olo knows by the English that Escape is Cancel.)
+    alert(&format!("{}\n\n{why}", say!("Does your Olo include release {}?", r.olo)), &[("update-sure", "Install".into()), ("", "Cancel".into())], cx);
+    true
+}
+
+fn begin(v: &mut Main, r: Release, cx: &mut Cx<Main>) -> bool {
+    let Some(updates) = updates().filter(|_| !v.update.state.works()) else { return false };
+    let stop = Stop::default();
     v.update.state = State::Getting(r, 0);
     let (to, turn) = (cx.messenger(), turn(v, Some(stop.clone())));
     std::thread::spawn(move || {
@@ -217,13 +241,18 @@ pub fn heard(v: &mut Main, Heard(turn, news): Heard, cx: &mut Cx<Main>) {
     }
 }
 
-/// An alert whose buttons are commands. The first is Escape's as well, and
-/// the last one Return's.
+/// An alert whose buttons are commands. The last one is Return's as well.
+/// Escape and closing it are the one that does nothing, or else the first.
+///
+/// Olo looks up what a button says as if it were English. Ours pass through
+/// as they are, but for “Installer”: that is French for Install, and also
+/// Olo's English for a program. So Olo gets Install, and translates it.
 fn alert(said: &str, buttons: &[(&'static str, SharedString)], cx: &mut Cx<Main>) {
     let (to, names) = (cx.messenger(), buttons.iter().map(|b| b.1.as_ref()).collect::<Vec<&str>>());
     let does: Vec<&'static str> = buttons.iter().map(|b| b.0).collect();
     open_alert(cx, &w("Check for Updates"), APP_ID, said, &names, move |n: &Option<usize>, _| {
-        if let Some(c) = does.get(n.unwrap_or(0)).filter(|c| !c.is_empty()) {
+        let n = n.or_else(|| does.iter().position(|c| c.is_empty())).unwrap_or(0);
+        if let Some(c) = does.get(n).filter(|c| !c.is_empty()) {
             to.send(Msg::Command((*c).to_owned()));
         }
     });
@@ -234,15 +263,13 @@ fn tell(v: &mut Main, answer: Result<Answer, Fault>, cx: &mut Cx<Main>) {
     let ok = ("", w("OK"));
     v.update.about = if let Ok(Answer::New(r) | Answer::Beyond(r)) = answer { Some(r) } else { None };
     match answer {
-        Ok(Answer::New(r)) => {
+        Ok(Answer::New(r) | Answer::Beyond(r)) => {
             let mut all = vec![("update-later", w("Later")), ("update-page", w("What’s New"))];
-            all.extend(matches!(v.update.state, State::Offer(_, true)).then(|| ("update-install", w("Install"))));
+            all.extend(matches!(v.update.state, State::Offer(_, true)).then(|| ("update-install", "Install".into())));
             alert(&say!("Datebook {} is available.", r), &all, cx);
         }
         Ok(Answer::Newest) => alert(&say!("You have the newest Datebook for your Olo ({}).", own), &[ok], cx),
         Ok(Answer::NotYet(olo)) => alert(&say!("There is no Datebook for Olo {} yet. The one you have was made for Olo {}.", olo, own.olo), &[ok], cx),
-        // (Told here, it needs no line at the foot any more.)
-        Ok(Answer::Beyond(r)) => alert(&say!("Datebook {} is for Olo {}. Your Olo was built from source.", r, r.olo), &[("update-told", w("OK")), ("update-page", w("What’s New"))], cx),
         Err(Fault::Stopped) => {}
         Err(e) => alert(&say!("Datebook couldn’t look for a new version: {}.", reason(&e)), &[ok], cx),
     }
@@ -266,6 +293,7 @@ pub fn act(v: &mut Main, name: &str, cx: &mut Cx<Main>) -> Option<bool> {
     Some(match name {
         "check-updates" => ask(v, cx),
         "update-install" => install(v, cx),
+        "update-sure" => v.update.about.is_some_and(|r| begin(v, r, cx)),
         // (At once. What was on its way ends when its connection says
         // something again.)
         "update-stop" => matches!(v.update.state, State::Asking | State::Getting(..)) && keep(v, |_| {}, cx),
@@ -275,10 +303,8 @@ pub fn act(v: &mut Main, name: &str, cx: &mut Cx<Main>) -> Option<bool> {
                 _ => v.update.about,
             };
             let Some(r) = r else { return Some(false) };
-            told(v, cx);
             win::follow(updates().map(|u| u.page(r)).as_deref())
         }
-        "update-told" => told(v, cx),
         "update-later" => matches!(v.update.state, State::Offer(..) | State::Failed(..)) && keep(v, Updates::later, cx),
         "updates" => {
             v.settings.updates = !v.settings.updates;
@@ -292,12 +318,6 @@ pub fn act(v: &mut Main, name: &str, cx: &mut Cx<Main>) -> Option<bool> {
         }
         _ => return None,
     })
-}
-
-/// A Datebook for a newer Olo is told of once.
-fn told(v: &mut Main, cx: &mut Cx<Main>) -> bool {
-    let State::Offer(Offer::NewerOlo(r), _) = v.update.state else { return false };
-    keep(v, move |u| u.tell(r), cx)
 }
 
 /// What the foot says while something is on its way that the person asked
@@ -317,12 +337,11 @@ pub fn busy(v: &Main) -> Option<Foot> {
 pub fn foot(v: &Main, offers: bool) -> Option<Foot> {
     let page = || (w("What’s New"), "update-page");
     match &v.update.state {
-        State::Offer(Offer::New(r), may) if offers => {
+        State::Offer(Offer::New(r) | Offer::NewerOlo(r), may) if offers => {
             let mut all = vec![(w("Later"), "update-later"), page()];
             all.extend(may.then(|| (w("Install"), "update-install")));
             Some((say!("Datebook {} is available.", r), all))
         }
-        State::Offer(Offer::NewerOlo(r), _) if offers => Some((say!("Datebook {} is available for Olo {}.", r, r.olo), vec![(w("OK"), "update-told"), page()])),
         State::Done(r) => Some((say!("Datebook {} is installed. Quit Datebook and start it again.", r), Vec::new())),
         State::Failed(r, e) => Some((say!("Datebook {} couldn’t be installed: {}. Nothing was changed.", r, reason(e)), vec![(w("Later"), "update-later"), (w("Try Again"), "update-install")])),
         _ => None,

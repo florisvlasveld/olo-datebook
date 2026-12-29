@@ -323,11 +323,16 @@ installs, for this app and four others, and its `SPEC.md` says what all five hav
 `tools/build` pins the commit. `app/src/update.rs` is what the window does with it.
 
 **Which one.** The release that Olo was installed from is in its `release.json`. An Olo that was
-built from source has none, and then it is the one Datebook itself was built for. Of the
+built from source has only the folder there in which it was built, and `git` tells which releases are
+in that source (asked on 2026-12-29). It works for whoever builds Olo, from any clone. Of the
 releases for that Olo, the one with the highest number is offered, if it isn't this one. When
-Olo has moved on, that is another Datebook with a number of its own. Beside an Olo built from
-source the window also tells once of a Datebook for a newer Olo, without an Install. A Datebook
-built from source knows no release and never looks.
+Olo has moved on, that is another Datebook with a number of its own. A Datebook built from source
+knows no release and never looks.
+
+**When nothing tells.** The folder can be gone, or have another Olo in it by now, or there is no
+`git`. Then Olo is taken to be the one Datebook itself was built for. A Datebook for a newer one is
+offered too, and Install first asks whether that release is in the person's Olo, because only they
+can know. `--update` can't ask, and installs no such version.
 
 **When.** Once a day, and at once when Olo has become another release. While there is no
 Datebook for that Olo, or when the last look had no answer, every hour. The service looks at
@@ -387,7 +392,7 @@ title.
 | `datebook --show ID` or `DATE` | Opens the window there |
 | `datebook --sync` | One round, and what happened |
 | `datebook --check-update` | Asks GitHub, and prints as JSON the version, Olo's, the release that is `offered`, or `null`, with its page, and one `for_a_newer_olo`. A Datebook built from source says so and ends with 1 |
-| `datebook --update` | The same, and installs what is offered. A window that is open goes on as the new one. It is also for a Datebook that doesn't open any more after an upgrade of Olo |
+| `datebook --update` | The same, and installs what is offered, but never one `for_a_newer_olo`. A window that is open goes on as the new one. It is also for a Datebook that doesn't open any more after an upgrade of Olo |
 
 Only Datebook tells of an invitation, and a mail program that is there too stays quiet about
 it (decided on 2026-12-26). It can't know beforehand whether Datebook will: that takes the

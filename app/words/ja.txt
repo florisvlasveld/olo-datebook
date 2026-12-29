@@ -1356,8 +1356,8 @@ Datebook {}をダウンロード中… {}%
 Installing Datebook {}…
 Datebook {}をインストール中…
 
-Datebook {} is available for Olo {}.
-Olo {1}用のDatebook {0}を利用できます。
+Does your Olo include release {}?
+お使いのOloにはリリース{}が含まれていますか？
 
 Datebook {} is installed. Quit Datebook and start it again.
 Datebook {}をインストールしました。Datebookを終了して、もう一度起動してください。
@@ -1371,8 +1371,8 @@ You have the newest Datebook for your Olo ({}).
 There is no Datebook for Olo {} yet. The one you have was made for Olo {}.
 Olo {}用のDatebookはまだありません。お使いのものはOlo {}用です。
 
-Datebook {} is for Olo {}. Your Olo was built from source.
-Datebook {}はOlo {}用です。お使いのOloはソースからビルドされています。
+Datebook {} is made for it. Datebook can’t tell, because your Olo was built from source. Without that release, Datebook may not work properly.
+Datebook {}はそのリリース用です。お使いのOloはソースからビルドされているため、Datebookでは判別できません。そのリリースがないと、Datebookが正しく動作しないことがあります。
 
 Datebook couldn’t look for a new version: {}.
 新しいバージョンを確認できませんでした: {}。

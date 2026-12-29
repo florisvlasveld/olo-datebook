@@ -178,14 +178,27 @@ def published(github, tag, whole=False):
     return archive
 
 
-def olo(folder, tag=None):
+def olo(folder, tag=None, source=None):
     """An Olo that says it was installed from that release, or without one
-    that it was built from its source. The folder for the PATH."""
+    that it was built from its source. `source`: in a clone, with that
+    release in it. The folder for the PATH."""
     program, record = folder / "olo/bin/olo-session", folder / "olo/share/olo/release.json"
     for f in (program, record):
         f.parent.mkdir(parents=True, exist_ok=True)
     program.touch(0o755)
-    record.write_text(json.dumps({"tag": tag} if tag else {}))
+    said = {"tag": tag} if tag else {}
+    if source:
+        clone, built = folder / "source", folder / "source/target/release"
+        built.mkdir(parents=True)
+        git = lambda *args: subprocess.run(["git", "-C", clone, "-c", "user.name=Sam", "-c", "user.email=sam@example.com", *args], check=True, capture_output=True)
+        git("init", "-q")
+        git("commit", "-q", "--allow-empty", "-m", "Olo")
+        git("tag", source)
+        for name in ("olo-session", "olo-app-server"):
+            (built / name).write_text(f"{name} of {source}")
+            shutil.copyfile(built / name, program.parent / name)
+        said = {"recorded": True, "folder": str(built)}
+    record.write_text(json.dumps(said))
     return program.parent
 
 

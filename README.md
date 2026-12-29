@@ -50,9 +50,9 @@ Updates Automatically turns the daily look off. [What’s new](NEWS.md) lists th
 When you upgrade Olo, you need the Datebook built for the new release: one built for an
 older Olo may not work with a newer one. Datebook sees that Olo was upgraded and offers the
 right one, usually within a day. If it doesn't open any more, run `datebook --update`, or
-install it as above. An Olo that you built from source doesn't say which release it is.
-Datebook then offers what is newer for the Olo it was built for itself, and tells you once
-of each version for a newer Olo.
+install it as above. When you built Olo from source, Datebook asks `git` which release
+is in the folder you built it in. If that doesn't tell, because the folder is gone for
+example, Install asks you first whether your Olo includes the release.
 
 ### Your accounts
 

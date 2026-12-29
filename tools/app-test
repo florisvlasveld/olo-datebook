@@ -3208,18 +3208,110 @@ def updates_can_be_left_alone():
     (github / "fails").unlink()
     t.do("updates")
     assert looks(t) == 6
-    # Beside an Olo from source, one for a newer Olo is told of once.
+    # The same beside an Olo that doesn't say which it is.
     desk.olo(t.d.dir)
-    newer = "Datebook 2026.12.27-1 is available for Olo 2026.12.27."
     desk.published(github, "v2026.12.25-4")
     shutil.rmtree(github / "v2026.12.25-5")
+    t.now = clock("15:00", "17")
     again()
-    t.sees(newer)
-    t.press("Button", "OK")
-    t.misses(newer)
+    t.sees(offer)
+    assert foot(t) == ["Later", "What’s New"], foot(t)
+    t.press("Button", "Later")
+    t.misses(offer)
     again()
-    assert newer not in t.text()
-    answer("Datebook 2026.12.27-1 is for Olo 2026.12.27. Your Olo was built from source.")
+    assert offer not in t.text()
+
+
+@test
+def an_olo_that_doesnt_say_which_it_is_is_asked_about():
+    """The new version is for another Olo than this one was made for, and
+    nothing tells whether that is the one here. Only a click on Install
+    says so: every other way out of the question leaves all as it was."""
+    t = yield T("update-which")
+    github, own = t.d.dir / "google/github", desk.installed(t.d.dir / "prefix", "v2026.12.25-4")
+    desk.published(github, "v2026.12.27-1", whole=True)
+    # (Olo's own words, beside the program as where people have them.)
+    (own.parents[1] / "share/olo").symlink_to(desk.TREE / "data")
+    p, was = t.app(own), own.stat()
+    offer, asks = "Datebook 2026.12.27-1 is available.", "Does your Olo include release 2026.12.27?"
+    t.sees(offer)
+    assert foot(t) == ["Later", "What’s New", "Install"], foot(t)
+    title = "Check for Updates"
+    gone = lambda: t.wait("no alert", lambda: not t.d.window(title))
+    def asked():
+        t.press("Button", "Install", "Datebook")
+        t.wait("the question", lambda: asks in t.text(title))
+    asked()
+    assert "because your Olo was built from source" in t.text(title)
+    row = sorted((n for n in t.nodes(title) if n["role"] == "Button"), key=lambda n: n["x"])
+    assert [n["name"] for n in row] == ["Install", "Cancel"], row
+    t.key(ENTER)
+    gone()
+    asked()
+    t.key(ESC)
+    gone()
+    asked()
+    t.ts("ipc", json.dumps({"type": "close", "id": t.d.window(title)["id"]}))
+    gone()
+    # Escape is Cancel in every language. (Olo knows it by the English.)
+    s = json.loads(t.ts("ipc", '{"type":"get_settings"}'))["settings"]
+    speak = lambda code: t.ts("ipc", json.dumps({"type": "set_settings", "settings": s | {"language": code}}))
+    speak("nl")
+    t.sees("Datebook 2026.12.27-1 is beschikbaar.")
+    title = "Controleren op updates"
+    t.press("Button", "Installeren", "Datebook")
+    t.wait("the question in Dutch", lambda: "Zit release 2026.12.27 in uw Olo?" in t.text(title) and t.node("Button", "Annuleren", title))
+    t.key(ESC)
+    gone()
+    # A word of ours that is another word of Olo's ("Installer").
+    speak("fr")
+    t.sees("Datebook 2026.12.27-1 est disponible.")
+    title = "Rechercher des mises à jour"
+    t.do("check-updates", "Datebook")
+    t.wait("the answer in French", lambda: "est disponible" in t.text(title) and t.node("Button", "Installer", title))
+    t.press("Button", "Installer", title)
+    t.wait("the question in French", lambda: "Votre Olo" in t.text(title) and t.node("Button", "Installer", title))
+    t.key(ESC)
+    gone()
+    speak("en")
+    t.sees(offer)
+    time.sleep(1)
+    assert own.stat() == was and foot(t) == ["Later", "What’s New", "Install"], foot(t)
+    # Yes, from the answer to Check for Updates….
+    title = "Check for Updates"
+    t.do("check-updates")
+    t.wait("the answer", lambda: offer in t.text(title))
+    t.press("Button", "Install", title)
+    t.wait("the question", lambda: asks in t.text(title))
+    t.press("Button", "Install", title)
+    t.wait("the new program", lambda: own.stat().st_ino != was.st_ino and os.readlink(f"/proc/{p.pid}/exe") == str(own), 60)
+    assert p.poll() is None
+    t.misses("is available")
+
+
+@test
+def an_olo_from_source_is_known_by_its_source():
+    """Olo says in which folder it was built, and git which release is in
+    it. The Datebook for that one goes in without a question."""
+    if not shutil.which("git"):
+        raise NotHere("this computer has no git")
+    t = yield T("update-source")
+    github, own = t.d.dir / "google/github", desk.installed(t.d.dir / "prefix", "v2026.12.25-4")
+    desk.olo(t.d.dir, source="v2026.12.27")
+    for tag in ("v2026.12.25-5", "v2026.12.30-1"):
+        desk.published(github, tag)
+    desk.published(github, "v2026.12.27-1", whole=True)
+    said = json.loads(subprocess.run([own, "--check-update"], env=t.env(), capture_output=True, text=True, timeout=60, check=True).stdout)
+    assert (said["olo"], said["offered"]["version"], said["for_a_newer_olo"]["version"]) == ("2026.12.27", "2026.12.27-1", "2026.12.30-1"), said
+    p, was = t.app(own), own.stat()
+    t.sees("Datebook 2026.12.27-1 is available.")
+    t.press("Button", "Install")
+    t.wait("the new program", lambda: own.stat().st_ino != was.st_ino and os.readlink(f"/proc/{p.pid}/exe") == str(own), 60)
+    assert p.poll() is None and not t.d.window("Check for Updates")
+    # The one for the Olo after it isn't spoken of.
+    t.misses("is available")
+    t.do("check-updates")
+    t.wait("the answer", lambda: "You have the newest Datebook for your Olo (2026.12.27-1)." in t.text("Check for Updates"))
 
 
 @test

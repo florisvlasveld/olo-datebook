@@ -1356,8 +1356,8 @@ Getting Datebook {}… {}%
 Installing Datebook {}…
 正在安装 Datebook {}…
 
-Datebook {} is available for Olo {}.
-适用于 Olo {1} 的 Datebook {0} 可用。
+Does your Olo include release {}?
+您的 Olo 包含 {} 版本吗？
 
 Datebook {} is installed. Quit Datebook and start it again.
 Datebook {} 已安装。请退出 Datebook 再重新启动。
@@ -1371,8 +1371,8 @@ You have the newest Datebook for your Olo ({}).
 There is no Datebook for Olo {} yet. The one you have was made for Olo {}.
 还没有适用于 Olo {} 的 Datebook。您现有的版本适用于 Olo {}。
 
-Datebook {} is for Olo {}. Your Olo was built from source.
-Datebook {} 适用于 Olo {}。您的 Olo 是从源码构建的。
+Datebook {} is made for it. Datebook can’t tell, because your Olo was built from source. Without that release, Datebook may not work properly.
+Datebook {} 适用于该版本。您的 Olo 是从源码构建的，因此 Datebook 无法判断。如果不包含该版本，Datebook 可能无法正常工作。
 
 Datebook couldn’t look for a new version: {}.
 Datebook 无法检查新版本：{}。

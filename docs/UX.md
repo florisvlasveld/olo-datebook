@@ -415,7 +415,7 @@ One line at the foot of the window, 30 high, only while it applies.
 | Refused | “Google refused 1 change.” with Show |
 | Read-only | “Read-only. Changes are off.” with Turn Off… |
 | A new Datebook | “Datebook 2026.12.25-6 is available.” with Later, What’s New and Install. Comes before Read-only, which can stand there for good |
-| Beside an Olo built from source, a Datebook for a newer Olo | “Datebook 2026.12.30-1 is available for Olo 2026.12.30.” with OK and What’s New, once for each version |
+| A new Datebook, and nothing tells whether this Olo is the one it was made for | The same line. Install asks first, see below |
 | Check for Updates… is asking | “Asking GitHub…” with Stop |
 | The new Datebook comes | “Getting Datebook 2026.12.25-6… 40%” with Stop, then “Installing Datebook 2026.12.25-6…” |
 | It didn’t work | “Datebook 2026.12.25-6 couldn’t be installed: the disk is full. Nothing was changed.” with Later and Try Again |
@@ -439,7 +439,14 @@ built from source never looks, and has neither. Datebook never installs anything
 sends no notification for it. After Install the window comes back as it was, as the new version. The
 buttons stand as in that alert, with what goes on at the right, and so do those for calendar files.
 Stop then comes in the place of Install, and Olo itself lets the second half of a double click go by
-there. The words and buttons are those of `SPEC.md` in `olo-app-update`, which this app shares with
+there.
+
+An Olo that was built from source is known by its source (`docs/DESIGN.md`, section 9b), so nobody is
+asked anything. Only where nothing tells does Install, at the foot and in the alert, ask first: “Does
+your Olo include release 2026.12.30?” and under it “Datebook 2026.12.30-1 is made for it. Datebook can’t
+tell, because your Olo was built from source. Without that release, Datebook may not work properly.”
+The buttons are Install and Cancel. Return, Escape and closing the alert are all Cancel, and Cancel
+leaves the line as it was. The words and buttons are those of `SPEC.md` in `olo-app-update`, which this app shares with
 four others.
 
 ## 9. Undo

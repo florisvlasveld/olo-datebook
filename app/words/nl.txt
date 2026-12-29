@@ -1400,8 +1400,8 @@ Datebook {} wordt opgehaald… {}%
 Installing Datebook {}…
 Datebook {} wordt geïnstalleerd…
 
-Datebook {} is available for Olo {}.
-Datebook {} is beschikbaar voor Olo {}.
+Does your Olo include release {}?
+Zit release {} in uw Olo?
 
 Datebook {} is installed. Quit Datebook and start it again.
 Datebook {} is geïnstalleerd. Stop Datebook en start het opnieuw.
@@ -1415,8 +1415,8 @@ U hebt de nieuwste Datebook voor uw Olo ({}).
 There is no Datebook for Olo {} yet. The one you have was made for Olo {}.
 Er is nog geen Datebook voor Olo {}. Die van u is gemaakt voor Olo {}.
 
-Datebook {} is for Olo {}. Your Olo was built from source.
-Datebook {} is voor Olo {}. Uw Olo is vanuit broncode gebouwd.
+Datebook {} is made for it. Datebook can’t tell, because your Olo was built from source. Without that release, Datebook may not work properly.
+Datebook {} is daarvoor gemaakt. Datebook kan het niet zien, omdat uw Olo vanuit broncode is gebouwd. Zonder die release werkt Datebook misschien niet goed.
 
 Datebook couldn’t look for a new version: {}.
 Datebook kon niet naar een nieuwe versie zoeken: {}.

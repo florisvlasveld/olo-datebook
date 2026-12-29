@@ -1403,8 +1403,8 @@ Datebook {} डाउनलोड हो रहा है… {}%
 Installing Datebook {}…
 Datebook {} इंस्टॉल हो रहा है…
 
-Datebook {} is available for Olo {}.
-Datebook {} Olo {} के लिए उपलब्ध है।
+Does your Olo include release {}?
+क्या आपके Olo में रिलीज़ {} शामिल है?
 
 Datebook {} is installed. Quit Datebook and start it again.
 Datebook {} इंस्टॉल हो गया है। Datebook को बंद करके फिर शुरू करें।
@@ -1418,8 +1418,8 @@ You have the newest Datebook for your Olo ({}).
 There is no Datebook for Olo {} yet. The one you have was made for Olo {}.
 Olo {} के लिए अभी कोई Datebook नहीं है। आपका Datebook Olo {} के लिए बना है।
 
-Datebook {} is for Olo {}. Your Olo was built from source.
-Datebook {} Olo {} के लिए है। आपका Olo सोर्स कोड से बनाया गया है।
+Datebook {} is made for it. Datebook can’t tell, because your Olo was built from source. Without that release, Datebook may not work properly.
+Datebook {} उसी के लिए बना है। Datebook यह पता नहीं लगा सकता, क्योंकि आपका Olo सोर्स कोड से बनाया गया है। उस रिलीज़ के बिना Datebook शायद ठीक से काम न करे।
 
 Datebook couldn’t look for a new version: {}.
 Datebook नया वर्शन नहीं ढूँढ सका: {}।

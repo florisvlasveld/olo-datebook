@@ -1737,7 +1737,7 @@ impl Main {
     fn act(&mut self, command: &str, cx: &mut Cx<Self>) -> bool {
         let (name, rest) = command.split_once(':').unwrap_or((command, ""));
         let rest = rest.to_owned();
-        if !matches!(name, "about" | "letters" | "sync" | "accounts" | "turn-on" | "integrations" | "welcomed" | "close" | "quit" | "reminders" | "invitations" | "new-key" | "read-only" | "show" | "check" | "calendar-files" | "calendar-files-later" | "ask-files" | "check-updates" | "updates" | "update-install" | "update-stop" | "update-page" | "update-told" | "update-later") && (self.welcomes() || !self.loaded) {
+        if !matches!(name, "about" | "letters" | "sync" | "accounts" | "turn-on" | "integrations" | "welcomed" | "close" | "quit" | "reminders" | "invitations" | "new-key" | "read-only" | "show" | "check" | "calendar-files" | "calendar-files-later" | "ask-files" | "check-updates" | "updates" | "update-install" | "update-stop" | "update-page" | "update-sure" | "update-later") && (self.welcomes() || !self.loaded) {
             return false;
         }
         if name == "finish" {

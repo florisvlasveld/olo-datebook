@@ -1438,8 +1438,8 @@ Getting Datebook {}… {}%
 Installing Datebook {}…
 Устанавливается Datebook {}…
 
-Datebook {} is available for Olo {}.
-Доступен Datebook {} для Olo {}.
+Does your Olo include release {}?
+Ваш Olo включает выпуск {}?
 
 Datebook {} is installed. Quit Datebook and start it again.
 Datebook {} установлен. Завершите Datebook и запустите его снова.
@@ -1453,8 +1453,8 @@ You have the newest Datebook for your Olo ({}).
 There is no Datebook for Olo {} yet. The one you have was made for Olo {}.
 Для Olo {} ещё нет Datebook. Ваш сделан для Olo {}.
 
-Datebook {} is for Olo {}. Your Olo was built from source.
-Datebook {} предназначен для Olo {}. Ваш Olo собран из исходного кода.
+Datebook {} is made for it. Datebook can’t tell, because your Olo was built from source. Without that release, Datebook may not work properly.
+Datebook {} сделан для него. Datebook не может это определить, потому что ваш Olo собран из исходного кода. Без этого выпуска Datebook может работать неправильно.
 
 Datebook couldn’t look for a new version: {}.
 Не удалось проверить, есть ли новая версия Datebook: {}.
