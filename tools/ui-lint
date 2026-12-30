@@ -31,6 +31,8 @@ desk.__spec__.loader.exec_module(desk)
 PERSONAL = "fastmail:sam@example.org//dav/calendars/user/sam%40example.org/Default/"
 # (Two calendars, with the end of a line between them.)
 SHOWS = "shows:sam@example.com/sam@example.com\nsam@harbour.example/sam@harbour.example"
+# (A new event in the calendar that can have a room.)
+ROOM = ["new-at:2027-01-14T14:00+60", "into:sam@harbour.example/sam@harbour.example"]
 # Whose accounts, and what is done in the window before it is looked at.
 ENTRIES = {
     "Week": ("ordinary", []),
@@ -94,6 +96,11 @@ ENTRIES = {
     "Readers": ("readers", ["tab:calendars"]),
     "Accounts": ("ordinary", ["accounts"]),
     "Turned Off": ("off", ["accounts"]),
+    "Card, Room": ("rooms", [*ROOM, "edit:room"]),
+    "Card, Room Taken": ("rooms", [*ROOM, "room:c_studio1@resource.calendar.google.com", "room:c_quay@resource.calendar.google.com"]),
+    "Find a Time, Room": ("rooms", [*ROOM, "invite:mona@harbour.example", "invite:joost@harbour.example", "room:c_studio1@resource.calendar.google.com", "find-time"]),
+    "New Event, Room": ("rooms", ["new-event:Lunch talk thu 14:00 at Studio 1", "> into:sam@harbour.example/sam@harbour.example"]),
+    "New Event, Rooms": ("rooms", ["new-event:Lunch talk thu 14:00 at Quay Room", "> into:sam@harbour.example/sam@harbour.example", "> book:c_quay@resource.calendar.google.com", "> room"]),
     "Elsewhere, Week": ("ordinary+both", []),
     "Elsewhere, Calendars": ("ordinary+both", ["tab:calendars"]),
     "Elsewhere, Card": ("ordinary+both", ["event:Rehearsal"]),

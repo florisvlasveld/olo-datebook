@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Tries a meeting room with a real account: whether it answers, what Google
+# writes in the place, and when it is taken. engine/examples/first_room.rs
+# has the rest.
+#
+#   tools/first-room            the trial, and everything of it deleted
+#   tools/first-room --clean    only delete what an earlier one left
+#
+# Build it first, in the tree of an Olo release, for one calendar and one room:
+#   DATEBOOK_ONLY_BETWEEN=ACCOUNT,ROOM cargo build --release -p datebook-core --example first_room
+#
+# An agent may run it only for the account and the room that their owner
+# named. With OLO_GOOGLE_API and its two companions it uses a stand-in, for a
+# trial.
+set -euo pipefail
+umask 077
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+TREE=${OLO_TREE:-$(ls -d "$REPO"/work/olo-v* | sort -V | tail -1)}
+BIN=${FIRST_ROOM:-$TREE/target/release/examples/first_room}
+[ -x "$BIN" ] || { echo "first-room: build it first (see the top of this file)" >&2; exit 2; }
+folder=$(mktemp -d /var/tmp/datebook-first-room.XXXXXX)
+trap 'rm -rf "$folder"' EXIT
+"$BIN" "$folder" "$@"

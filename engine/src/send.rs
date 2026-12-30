@@ -33,17 +33,18 @@ pub(crate) struct Sender<'a> {
     pub stop: &'a dyn Fn() -> bool,
 }
 
-/// Everything whose turn it is. How many changes went.
-pub(crate) fn all(s: &Sender) -> Result<usize, Failure> {
+/// Everything whose turn it is. How many changes went, and whether one of
+/// them asked a room.
+pub(crate) fn all(s: &Sender) -> Result<(usize, bool), Failure> {
     let (store, now) = (s.ask.store, s.ask.now);
-    let mut sent = 0;
+    let (mut sent, mut asked) = (0, false);
     loop {
         if Mode::of(store)? == Mode::ReadOnly {
-            return Ok(sent);
+            return Ok((sent, asked));
         }
         let turn = store.turn(s.server.account(), now)?;
         if turn.is_empty() {
-            return Ok(sent);
+            return Ok((sent, asked));
         }
         if (s.stop)() {
             return Err(Fault::Stopped.into());
@@ -54,6 +55,7 @@ pub(crate) fn all(s: &Sender) -> Result<usize, Failure> {
         }
         match s.send(&turn) {
             Ok(End::Done(answer)) => {
+                asked |= turn.iter().any(|w| asks(&w.change)) && answer.events.iter().any(change::has_rooms);
                 store.sent(&turn, &answer)?;
                 sent += ns.len();
             }
@@ -72,6 +74,15 @@ pub(crate) fn all(s: &Sender) -> Result<usize, Failure> {
             // and nothing after it is tried.
             Err(e) => return Err(e),
         }
+    }
+}
+
+/// Whether a change makes a room answer, when the event has one.
+fn asks(c: &Change) -> bool {
+    match &c.what {
+        Do::Make { .. } => true,
+        Do::Edit { to, .. } => ["guests", "when", "recurrence", "status"].iter().any(|k| to.contains_key(*k)),
+        _ => false,
     }
 }
 

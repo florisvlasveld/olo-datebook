@@ -31,7 +31,7 @@ use crate::{
     days::Happening,
     files,
     model::{CalId, Id, Reply, popups, text, when, yes},
-    notes, remind, status,
+    notes, remind, rooms, status,
     store::Trouble,
     video,
 };
@@ -149,6 +149,8 @@ pub enum No {
     /// It has guests, or one of its days does, and they would get a
     /// cancellation if it went to another account.
     Meeting,
+    /// It has a room, which another account may not be able to book.
+    Room,
     /// Changes are off, or off for this calendar.
     Off,
     Store(Trouble),
@@ -167,6 +169,7 @@ impl std::fmt::Display for No {
             No::Rule => f.write_str("this event repeats in a way that can't follow to that day"),
             No::Guests => f.write_str("this event has more guests than Google sends"),
             No::Meeting => f.write_str("this event has guests, or one of its days does"),
+            No::Room => f.write_str("this event has a room, or one of its days does"),
             No::Off => f.write_str("changes are off"),
             No::Store(t) => t.fmt(f),
         }
@@ -220,9 +223,38 @@ fn guests(event: &Value) -> impl Iterator<Item = &Value> {
     event.get("attendees").and_then(Value::as_array).into_iter().flatten()
 }
 
+fn is_room(guest: &Value) -> bool {
+    yes(guest, "resource") || rooms::is_room(text(guest, "email"))
+}
+
 /// Whether anyone else is invited: people, and not rooms.
 pub fn has_guests(event: &Value) -> bool {
-    guests(event).any(|g| !yes(g, "self") && !yes(g, "resource"))
+    guests(event).any(|g| !yes(g, "self") && !is_room(g))
+}
+
+/// Whether a room is asked for it.
+pub fn has_rooms(event: &Value) -> bool {
+    guests(event).any(is_room)
+}
+
+/// The names of its rooms, which Google writes in its place by itself, and
+/// takes out again.
+fn room_names(event: &Value) -> Vec<&str> {
+    guests(event).filter(|g| is_room(g)).map(|g| text(g, "displayName")).filter(|n| !n.is_empty()).collect()
+}
+
+/// A place without the names of these rooms.
+fn take_out(event: &mut Value, names: &[&str]) {
+    let place = text(event, "location");
+    let rest = rooms::without(place, names);
+    if names.is_empty() || rest == place {
+        return;
+    }
+    if rest.is_empty() {
+        _ = event.as_object_mut().map(|o| o.remove("location"));
+    } else {
+        event["location"] = json!(rest);
+    }
 }
 
 /// Whether an event names anyone but the person: also a room, or a host who
@@ -298,6 +330,20 @@ pub fn part(event: &Value, name: &str) -> Value {
 
 /// Puts a part into an event.
 pub fn lay(event: &mut Value, name: &str, to: &Value) {
+    if name == "guests" {
+        // (A room that goes off the list goes out of the place.)
+        let old = event.clone();
+        let gone: Vec<String> = list(to, "remove").map(address).collect();
+        let names: Vec<&str> = guests(&old).filter(|g| is_room(g) && gone.contains(&address(g))).map(|g| text(g, "displayName")).collect();
+        take_out(event, &names);
+    }
+    if name == "location" && has_rooms(event) {
+        // (The person sees and types what is beside the names of rooms.)
+        let names = room_names(event);
+        let new = rooms::with(text(event, name), &names, &rooms::without(to.as_str().unwrap_or(""), &names));
+        event[name] = json!(new);
+        return;
+    }
     let Some(of) = event.as_object_mut() else { return };
     match name {
         "when" => {
@@ -340,6 +386,13 @@ pub fn lay(event: &mut Value, name: &str, to: &Value) {
     }
 }
 
+/// Whether a place says the same as the event's, apart from the rooms.
+fn same_place(event: &Value, to: &Value) -> bool {
+    let names = room_names(event);
+    let rest = |v: &Value| if names.is_empty() { v.as_str().unwrap_or("").to_owned() } else { rooms::without(v.as_str().unwrap_or(""), &names) };
+    rest(&event["location"]) == rest(to)
+}
+
 /// Whether two values of a part say the same. A server leaves out what goes
 /// without saying: no words, busy, and as private as the calendar is.
 fn alike(name: &str, a: &Value, b: &Value) -> bool {
@@ -366,6 +419,7 @@ pub fn is_done(event: &Value, name: &str, to: &Value) -> bool {
         "reminders" => part(event, name) == plain_reminders(to),
         n if status::is_part(n) => status::plain(n, &event[n]) == status::plain(n, to),
         "recurrence" => plain_lines(&event[name]) == plain_lines(to),
+        "location" => same_place(event, to),
         _ => alike(name, &part(event, name), to),
     }
 }
@@ -378,6 +432,7 @@ pub fn clashes(event: &Value, name: &str, was: &Value, to: &Value) -> bool {
         "when" => !same_when(event, was) && !is_done(event, name, to),
         "reminders" => part(event, name) != plain_reminders(was) && !is_done(event, name, to),
         "recurrence" => plain_lines(&event[name]) != plain_lines(was) && !is_done(event, name, to),
+        "location" => !same_place(event, was) && !is_done(event, name, to),
         n if status::is_part(n) => status::plain(n, &event[n]) != status::plain(n, was) && !is_done(event, name, to),
         _ => !alike(name, &part(event, name), was) && !is_done(event, name, to),
     }
@@ -1262,6 +1317,11 @@ pub fn turned(whole: bool, own: Option<&[i64]>) -> Parts {
 /// for one. It has no guests, so that a copy never mails anyone.
 pub fn copy(store: &Store, spot: &Spot, to: &Parts, into: &CalId) -> Result<Act, No> {
     let mut new = anew(&spot.read(store)?);
+    // (At the same time in another calendar the place is still where it is.)
+    if *into == spot.calendar || to.contains_key("when") {
+        let old = new.clone();
+        take_out(&mut new, &room_names(&old));
+    }
     if let Some(o) = new.as_object_mut() {
         o.remove("attendees");
         o.remove("recurrence");
@@ -1301,7 +1361,8 @@ pub fn is_one_move(from: &CalId, to: &CalId) -> bool {
 
 /// To another calendar: a series as a whole. In another account, and at
 /// another server than Google's, it is made there first and then taken away
-/// here. That isn't for one with guests: they would get a cancellation.
+/// here. That isn't for one with guests, who would get a cancellation, and not
+/// for one with a room, which another account may not be able to book.
 pub fn transfer(store: &Store, spot: &Spot, to: &CalId, mail: Option<Mail>) -> Result<Act, No> {
     let cal = &spot.calendar;
     let (event, days) = match spot.series(store)? {
@@ -1318,8 +1379,12 @@ pub fn transfer(store: &Store, spot: &Spot, to: &CalId, mail: Option<Mail>) -> R
     if is_one_move(cal, to) {
         return Ok(vec![change(cal, &id, Do::Move { to: to.id.to_string(), title }, mail)]);
     }
-    if has_guests(&event) || days.iter().any(has_guests) {
+    let all = || [&event].into_iter().chain(&days);
+    if all().any(has_guests) {
         return Err(No::Meeting);
+    }
+    if all().any(has_rooms) {
+        return Err(No::Room);
     }
     let out: Vec<String> = kept_out(&event, days.iter()).into_iter().filter(|l| !plain_lines(&event["recurrence"]).contains(&plain_lines(&json!([l])).concat())).collect();
     let mut new = anew(&with_lines(&event, out));
@@ -1453,7 +1518,7 @@ fn make_one(calendar: &CalId, mut event: Value, mail: Option<Mail>) -> Change {
     if let Some(of) = event.as_object_mut() {
         let mut all: Vec<Value> = of.remove("attendees").and_then(|a| a.as_array().cloned()).unwrap_or_default();
         all.retain(|g| !yes(g, "self"));
-        if others && calendar.id == calendar.account {
+        if (others || all.iter().any(is_room)) && calendar.id == calendar.account {
             all.insert(0, json!({ "email": &*calendar.account, "responseStatus": "accepted", "organizer": true, "self": true }));
         }
         if !all.is_empty() {
@@ -1467,6 +1532,9 @@ pub fn guest(address: &str, name: &str) -> Value {
     let mut v = json!({ "email": address, "responseStatus": "needsAction" });
     if !name.is_empty() {
         v["displayName"] = json!(name);
+    }
+    if rooms::is_room(address) {
+        v["resource"] = json!(true);
     }
     v
 }

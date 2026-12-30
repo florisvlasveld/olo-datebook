@@ -4,7 +4,7 @@
 //!     standin ACCOUNTS PORT FOLDER
 //!
 //! ACCOUNTS names one of its sets of accounts (`ordinary`, `one`, `empty`,
-//! `off`, `readers`, `full`, `none`), and after a plus sign those at a
+//! `off`, `readers`, `full`, `rooms`, `none`), and after a plus sign those at a
 //! stand-in for CalDAV servers (`fastmail`, `cloud`, `both`):
 //! `ordinary+both`. FOLDER gets the list of accounts and
 //! the stand-in's own sign-ins, as Olo would have them, and FOLDER/github is

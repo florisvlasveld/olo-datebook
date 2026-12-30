@@ -25,6 +25,7 @@ pub mod notes;
 pub mod people;
 pub mod queue;
 pub mod remind;
+pub mod rooms;
 mod send;
 pub mod server;
 pub mod sets;

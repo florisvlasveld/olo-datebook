@@ -13,6 +13,7 @@ use datebook_core::{
     notes,
     queue::{Held, Waiting},
     remind,
+    rooms as places,
 };
 use olo_kit::{
     Bounds, Cx, CursorStyle, Element, FontWeight, InteractiveElement as _, IntoElement as _, Menu, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, ScrollHandle,
@@ -34,7 +35,8 @@ use crate::{
     filled::{self, filled},
     marks::{self, Mark, SIGN},
     motion::{self, Drift},
-    plan, say,
+    plan,
+    rooms, say,
     sizes::sized,
     view::{does, does_that, tool, tool_of},
     win::{Item, Main, SEVEN},
@@ -224,7 +226,9 @@ pub fn crosses(v: &Main, h: &Happening) -> Vec<Item> {
         return Vec::new();
     }
     let all = v.events(h.first_day(), plus(h.last_day(), 1));
-    all.into_iter().filter(|o| !o.h.all_day && !o.h.event.free && o.h.overlaps(h) && draw::sure(&o.h) != Sure::No && !(o.h.event.id == h.event.id && o.h.event.calendar == h.event.calendar) && !(o.h.event.uid == h.event.uid && !h.event.uid.is_empty() && o.h.start == h.start)).collect()
+    // (What is in a room isn't the person's own time.)
+    let own = |o: &Item| !places::only(&v.book, &o.h);
+    all.into_iter().filter(|o| !o.h.all_day && !o.h.event.free && o.h.overlaps(h) && own(o) && draw::sure(&o.h) != Sure::No && !(o.h.event.id == h.event.id && o.h.event.calendar == h.event.calendar) && !(o.h.event.uid == h.event.uid && !h.event.uid.is_empty() && o.h.start == h.start)).collect()
 }
 
 /// Where a click on words leads.
@@ -283,6 +287,8 @@ enum Piece {
     Field { mark: Option<Mark>, field: Box<Element>, high: f32 },
     /// A change that Google holds up, and what can be done about it.
     Held { words: Words, buttons: Vec<(SharedString, &'static str)> },
+    /// A meeting room, and what it said. In amber it needs another one.
+    Room { g: Guest, words: Words, sign: Mark, may: bool, amber: bool },
     Join { name: String, may: bool },
     Guest { g: Guest, organiser: bool, may: bool },
     Fold(String),
@@ -302,6 +308,7 @@ impl Piece {
             Piece::Field { mark: None, high, .. } => (*high, 0.0),
             Piece::Field { high, .. } => (*high, z.card_gap()),
             Piece::Held { words, .. } => (words.para.h + BUTTONS, z.card_gap()),
+            Piece::Room { words, amber, .. } => (words.para.h + if *amber { BUTTONS } else { 0.0 }, z.card_gap()),
             Piece::Join { .. } => (24.0, z.card_gap()),
             Piece::Guest { .. } | Piece::Fold(_) => (z.guest(), 0.0),
             Piece::Add => (z.guest(), z.card_gap() - 3.0),
@@ -497,18 +504,23 @@ fn pieces(v: &Main, c: &Card, wide: f32, p: &Palette, mut field: Option<(What, E
         let said = w("Google Meet makes a link when this is saved");
         out.push(ink.line(Mark::Video, &[Run::quiet(&said)], None));
     }
-    let rooms: Vec<String> = e.guests.iter().filter(|g| g.room && g.reply != Reply::No).map(|g| g.called().to_owned()).collect();
-    let own_place = !e.place.trim().is_empty();
-    let place = if own_place { e.place.trim().to_owned() } else { rooms.join(", ") };
+    let instead = c.edit.as_ref().and_then(|e| e.instead.clone());
+    for g in places::of(e) {
+        // (The field for another one stands where it stood.)
+        let goes = instead.as_ref().is_some_and(|a| a.eq_ignore_ascii_case(&g.address));
+        out.push(goes.then(|| typed(What::Room, Some(Mark::Door))).flatten().unwrap_or_else(|| room(v, c, g, &ink, p)));
+    }
+    out.extend(typed(What::Room, Some(Mark::Door)));
+    let place = fields::own_place(e);
     if let Some(f) = typed(What::Place, Some(Mark::Pin)) {
         out.push(f);
     } else if !place.is_empty() && e.video.as_ref().is_none_or(|v| place != v.url) {
         // (An address of the meeting itself is on the button already.)
         let link = is_address(&place).then_some(place.as_str());
         let run = Run::new(&place).web(link);
-        let mut line = if own_place && rest { Ink { p, room: ink.room - MAP }.line(Mark::Pin, &[run], Some("edit:place")) } else { ink.line(Mark::Pin, &[run], own_place.then_some("map")) };
+        let mut line = if rest { Ink { p, room: ink.room - MAP }.line(Mark::Pin, &[run], Some("edit:place")) } else { ink.line(Mark::Pin, &[run], Some("map")) };
         if let Piece::Line { end, .. } = &mut line {
-            *end = if own_place && rest { End::Map } else { End::None };
+            *end = if rest { End::Map } else { End::None };
         }
         out.push(line);
     }
@@ -591,6 +603,44 @@ fn pieces(v: &Main, c: &Card, wide: f32, p: &Palette, mut field: Option<(What, E
         out.push(Piece::Add);
     }
     out
+}
+
+/// The line of a meeting room: its name with what it said, or in amber that it
+/// said no, or is taken at a time that isn't sent yet.
+fn room(v: &Main, c: &Card, g: &Guest, ink: &Ink, p: &Palette) -> Piece {
+    let h = &c.item.h;
+    let e = &h.event;
+    let may = change::is_google(&e.calendar) && v.may(h, Touch::Guests) && !e.more_guests;
+    let another = may && !h.is_over(&v.now) && rooms::account(v, h).is_some();
+    let called = places::parts(g.called()).0;
+    let alone = !places::of(e).any(|o| o.reply != Reply::No);
+    // (At a new time what it said was about the old one.)
+    let moved = c.fresh.is_some() || c.parts.contains_key("when") || c.parts.contains_key("recurrence");
+    let unsent = rooms::unsent(v) && (moved || g.reply == Reply::Waiting);
+    let wrong = match () {
+        () if !another => None,
+        () if unsent => rooms::taken(called, v.rooms.of(&g.address), &h.start),
+        () if g.reply == Reply::No && alone => Some(say!("{} said no", called)),
+        () => None,
+    };
+    if let Some(said) = wrong {
+        let amber = style::c(p.hue_text(Hue::Yellow));
+        let words = Ink { p, room: ink.room - SIGN - 8.0 }.words(&[Run::new(&said)], sized().plain(), Some(amber));
+        return Piece::Room { g: g.clone(), words, sign: Mark::Blank, may, amber: true };
+    }
+    let has = rooms::has(g.called());
+    let has = if has.is_empty() { has } else { format!("  {has}") };
+    let sign = match g.reply {
+        _ if c.fresh.is_some() => Mark::Blank,
+        _ if moved => Mark::Waiting,
+        Reply::Yes => Mark::Yes,
+        Reply::Maybe => Mark::Maybe,
+        Reply::Waiting => Mark::Waiting,
+        Reply::No => Mark::No,
+    };
+    let name = if g.reply == Reply::No && !moved { Run::quiet(called) } else { Run::new(called) };
+    let words = Ink { p, room: ink.room - SIGN - 8.0 }.words(&[name, Run::quiet(&has)], sized().plain(), None);
+    Piece::Room { g: g.clone(), words, sign, may, amber: false }
 }
 
 /// The room a place leaves for the button with the map.
@@ -752,6 +802,67 @@ fn guest(g: Guest, organiser: bool, may: bool, new: bool, (wide, high): (f32, f3
                 let mut menu = Menu::new(name.clone()).item(w("Copy Address"), format!("copy:{address}")).english("Copy Address");
                 if may {
                     menu = menu.separator().item(w("Remove Guest"), format!("uninvite:{address}")).english("Remove Guest");
+                }
+                v.menu_at(menu, e.position, cx);
+            }),
+        )
+        .into_element()
+}
+
+/// A line of a room. The cross under the pointer takes it off the event.
+fn room_line(g: &Guest, words: Words, sign: Mark, may: bool, amber: bool, wide: f32, cx: &mut Cx<Main>) -> Element {
+    let points = sized().plain();
+    let (high, said) = (words.para.h, words.said.trim().to_owned());
+    let look = style::key((&g.address, &said, sign, may, amber, wide.to_bits(), high.to_bits(), points.to_bits()));
+    let answer = match sign {
+        Mark::Yes => w("yes"),
+        Mark::Maybe => w("maybe"),
+        Mark::Waiting => w("not answered"),
+        Mark::No => w("no"),
+        _ => SharedString::default(),
+    };
+    let para = Rc::new(words);
+    let row = control(format!("room-{}", g.address), wide, high, move |gr, b, s| {
+        let p = theme::palette();
+        let quiet = marks::quiet(&p, p.document_background);
+        let level = marks::level(gr, b.top() + px(points * style::LINE_HEIGHT / 2.0), points);
+        let (door, ink) = if amber { (Mark::Warning, style::c(p.hue_text(Hue::Yellow))) } else { (Mark::Door, quiet) };
+        marks::mark(gr, door, point(b.left() + px(LEFT + SIGN / 2.0), level), ink);
+        para.para.paint(gr, point(b.left() + px(TEXT), b.top()));
+        let (k, ink) = match sign {
+            _ if may && s.hovered => (Mark::Cross, style::c(p.document_text)),
+            Mark::Yes => (sign, style::c(p.hue_text(Hue::Green))),
+            _ => (sign, quiet),
+        };
+        marks::mark(gr, k, point(b.right() - px(LEFT + SIGN / 2.0), level), ink);
+    })
+    .look(look)
+    .agent_value("ListItem", said, answer);
+    let (gone, address) = (g.address.clone(), g.address.clone());
+    let name: SharedString = places::parts(g.called()).0.to_owned().into();
+    let row = if may {
+        // (Only on the cross itself.)
+        row.on_click(cx.listener(move |v: &mut Main, e: &olo_kit::ClickEvent, cx| {
+            let right = v.card.as_ref().and_then(|c| c.at.get()).map(|(b, _)| b.right());
+            commit(v, cx);
+            if right.is_some_and(|r| e.position().x > r - px(LEFT + SIGN + 8.0)) {
+                rooms::remove(v, &gone, cx);
+            }
+        }))
+    } else {
+        row
+    };
+    div()
+        .w_full()
+        .flex_shrink_0()
+        .child(row)
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |v: &mut Main, e: &MouseDownEvent, cx| {
+                cx.stop_propagation();
+                let mut menu = Menu::new(name.clone()).item(w("Copy Address"), format!("copy:{address}")).english("Copy Address");
+                if may {
+                    menu = menu.separator().item(w("Remove Room"), format!("remove-room:{address}")).english("Remove Room");
                 }
                 v.menu_at(menu, e.position, cx);
             }),
@@ -1126,6 +1237,16 @@ pub fn view(v: &mut Main, wide: f32, high: f32, cx: &mut Cx<Main>) -> Element {
                     row = row.child(Button::new(said).id(command).small().beside(style::PLAIN_SIZE).on_click(does(cx, command)));
                 }
                 div().w_full().flex_shrink_0().flex().flex_col().child(block(id, words, Some((Mark::Warning, amber)), None, text, cx)).child(row).into_element()
+            }
+            Piece::Room { g, words, sign, may, amber } => {
+                let line = room_line(&g, words, sign, may, amber, w_, cx);
+                if !amber {
+                    line
+                } else {
+                    let button = Button::new(w("Choose Another")).id(format!("another-{}", g.address)).small().beside(style::PLAIN_SIZE).on_click(does_that(cx, format!("another-room:{}", g.address)));
+                    let row = div().w_full().h(px(BUTTONS)).flex_shrink_0().pl(px(TEXT)).flex().flex_row().items_end().child(button);
+                    div().w_full().flex_shrink_0().flex().flex_col().child(line).child(row).into_element()
+                }
             }
             Piece::Add => {
                 let add = control("card-add", w_ - LEFT, high, move |g, b, s| {

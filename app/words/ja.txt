@@ -1505,3 +1505,66 @@ other: {0}が{1}の「予定あり」ブロック{n}件を拒否しました。
 
 “{}” would change {n} “Busy” blocks in {}.
 other: 「{0}」によって{1}の「予定あり」ブロック{n}件が変更されます。
+
+Room
+会議室
+
+Add a room
+会議室を追加
+
+A room, or its address
+会議室、またはそのアドレス
+
+Book {}
+{}を予約
+
+Add Room
+会議室の追加
+
+Change Room
+会議室の変更
+
+Remove Room
+会議室の削除
+
+Choose Another
+別の会議室を選択
+
+taken
+予約済み
+
+taken until {}
+{}まで予約済み
+
+taken {} of {} times
+{1}回中{0}回予約済み
+
+{} is taken
+{}は予約済み
+
+{} is taken until {}
+{0}は{1}まで予約済み
+
+{} is taken {} of {} times
+{0}は{2}回中{1}回予約済み
+
+{} said no
+{}を予約できませんでした
+
+No room is known yet. In Google Calendar you can add one with Other calendars ▸ Browse resources, or paste its address here.
+会議室はまだありません。Google カレンダーの「他のカレンダー」▸「リソースのブラウジング」で追加するか、ここにアドレスを貼り付けてください。
+
+None of your rooms is called that. The address of another one can be pasted here.
+その名前の会議室はありません。別の会議室のアドレスをここに貼り付けられます。
+
+This event has a room, or one of its days does, so it can’t go to another account.
+この予定、またはその中の1日に会議室があるため、別のアカウントには移せません。
+
+{}. It has no room now.
+{}。現在、会議室がありません。
+
+{n} people
+other: {n}人
+
+{}, and {n} more days. They have no room now.
+other: {}、ほか{n}日。現在、会議室がありません。

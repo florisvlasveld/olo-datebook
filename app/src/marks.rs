@@ -116,6 +116,8 @@ pub enum Mark {
     Away,
     Home,
     Office,
+    /// A meeting room.
+    Door,
     /// A person, with whether the guests come: all said so, some haven't,
     /// and nobody does.
     Come,
@@ -167,6 +169,7 @@ const DRAWN: &[(Mark, &[P])] = &[
     (Mark::Away, &[P::Line(1.2, "M6.5 1 C9.54 1 12 3.46 12 6.5 C12 9.54 9.54 12 6.5 12 C3.46 12 1 9.54 1 6.5 C1 3.46 3.46 1 6.5 1 Z"), P::Line(1.6, "M3.75 6.5 L9.25 6.5")]),
     (Mark::Home, &[P::Line(1.2, "M1 6.5 L6.5 1.5 L12 6.5 M2.5 5.25 L2.5 11.5 L10.5 11.5 L10.5 5.25 M5 11.5 L5 8 L8 8 L8 11.5")]),
     (Mark::Office, &[P::Line(1.2, "M2.5 11.5 L2.5 1.5 L10.5 1.5 L10.5 11.5 M1 11.5 L12 11.5 M5 4 L5 5 M8 4 L8 5 M5 6.75 L5 7.75 M8 6.75 L8 7.75 M6.5 11.5 L6.5 9.75")]),
+    (Mark::Door, &[P::Line(1.2, "M1 12 L12 12 M3 12 L3 1 L10 1 L10 12 M8 6 L8 7.5")]),
     (Mark::Day, &[P::Line(1.2, "M2.5 2 L10.5 2 C11.4 2 12 2.6 12 3.5 L12 10.5 C12 11.4 11.4 12 10.5 12 L2.5 12 C1.6 12 1 11.4 1 10.5 L1 3.5 C1 2.6 1.6 2 2.5 2 Z M1 5 L12 5 M4 0.5 L4 2 M9 0.5 L9 2")]),
 ];
 

@@ -241,6 +241,55 @@ neither changes anything, so all of them work with changes off.
 
 Which times suit is worked out here (`people::suits`), in steps of a quarter of an hour.
 
+### Rooms
+
+Approved on 2026-12-30 and built that day. What one sees is in `UX.md`, section 6.
+
+A room is one of the `attendees`, with `resource: true`. Google books it when the event is saved,
+and there is no other request for it. So a room goes through the queue as a guest does.
+
+**What is new**
+
+- **Which rooms there are** is worked out from the copy, for each account: the address of every
+  room in its events of the past year, how often it was there, the newest name it had, and the
+  calendars whose ID ends in `@resource.calendar.google.com`. Nothing is asked or stored for it.
+- **A name** is what Google makes of it: `Building-Floor-Section-Name (8) [Screen]`. The end, from
+  the bracket on, is shown as “8 people, Screen”. The rest stays whole, because buildings and rooms
+  can have a hyphen themselves.
+- **Whether they are free** is one `freeBusy` question by the event's own account, when the list
+  opens or the time changes. The second question of this section, for titles, isn't asked for a room.
+- **`resource: true` goes along** with a room that Datebook adds, also with an address that was pasted. So
+  our own copy knows at once that it isn't a person, and `has_guests` stays about people.
+- **After a change that asks a room**, the account has another round after 5 and after 20 seconds.
+  Then come the ordinary rounds of section 4.
+- **A room that says no** is found by the service: it looks through the copy for events of the person's
+  own that have none left, and waits three minutes. Those of an account's first read are written down
+  without a word. What was shown is written down before it shows, as with reminders. Several days of one
+  series are one notification, and it goes when the event has a room again or is over.
+- **The place** is Google's to keep: it puts the names in and takes them out. Datebook shows it
+  without them, and puts them back around what the person types.
+
+**What a series can have.** Google refuses a room for the whole series when it is taken more than 8
+times, or more than half of the times. Otherwise it says no for those days alone. It looks a year ahead.
+
+**Left out**
+
+- **A list of every room of the organisation**, by building or by what is in it. That is another API
+  (`admin.directory.resource.calendar.readonly`), and Olo's sign-in doesn't have that permission.
+- **Booking at a CalDAV server.** A room there is shown, as now.
+
+**What a trial with a real room showed** on 2026-12-30 (`HACKING.md`)
+
+| Question | The answer |
+| --- | --- |
+| Does a room answer when nobody gets mail (`sendUpdates=none`)? | Yes, within 6 seconds. It answers again when the time changes |
+| Does Google write the name in the place when a program adds the room, and not its own pages? | Yes, as soon as the event is saved, behind what is there already. It takes the name out when the room goes |
+| Does an account see when a room is taken that it may book? | Yes, that one did. Another organisation can have it otherwise, and then the list says “not shared” |
+
+**Tests.** The stand-in has rooms: some that are free, one that is taken, one that takes nobody, one that
+shares nothing, and one that Google replaces. They answer after a moment, by the rules above. The
+trial build for a few calendars (`HACKING.md`) also has to name the one room that it may book.
+
 ## 8b. Focus time, absence and working location
 
 They are ordinary events with an `eventType` of their own, and only an organisation's main
@@ -876,6 +925,7 @@ New tests, beside those of section 13, which run for both providers where they c
 | E | Changes there without guests: New Event, dragging, editing, repeats, moving between accounts, blocks, calendar files, undo | The same, in one calendar that its owner names |
 | F | Guests, replies, busy times and Find a Time there. The README, the pictures and `NEWS.md` | Between accounts of that one person |
 | G | A whole calendar as busy (section 8c) | From a calendar with only a trial's own events into one that its owner names |
+| H | Meeting rooms (section 8a) | One room that its owner names, for an event of a trial's own, freed at the end |
 
 Each ends with a report and pictures. A and B together are the first version to
 publish. D, E and F were built on 2026-12-28, and that day an account at Fastmail was read too.

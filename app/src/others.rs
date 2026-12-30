@@ -9,6 +9,7 @@ use datebook_core::{
     days::{Happening, midnight},
     net::Fault,
     people::{self, Busy, Hours, Person, Sees, Span},
+    rooms,
 };
 use jiff::{Timestamp, Zoned, civil::Date};
 use olo_kit::{Bounds, Cx, Menu, Painter, Pixels, agent, person, point, px, style, theme};
@@ -54,6 +55,19 @@ impl Who {
         person::Someone { handle: self.name.clone().into(), name: self.name.clone().into(), tip: tip.into() }
     }
 
+    pub fn is_room(&self) -> bool {
+        rooms::is_room(&self.address)
+    }
+
+    /// Their letter, or a door for a room.
+    pub fn paint(&self, g: &mut Painter, middle: olo_kit::Point<Pixels>, across: f32, someone: &person::Someone, ground: Rgba, p: &Palette) {
+        if self.is_room() {
+            marks::mark(g, Mark::Door, middle, marks::quiet(p, ground));
+        } else {
+            person::mark(g, middle, across, someone, ground);
+        }
+    }
+
     /// What is in the way between two moments: something they have, or the
     /// hours they don't work.
     pub fn why(&self, (from, to): Span) -> String {
@@ -63,6 +77,7 @@ impl Who {
         match has.iter().find(|b| !b.title.is_empty()).or(has.first()) {
             Some(b) if you && !b.title.is_empty() => say!("You have “{}”", b.title),
             Some(_) if you => w("You are busy").into(),
+            _ if self.is_room() => say!("{} is taken", self.name),
             Some(b) if !b.title.is_empty() => say!("{} has “{}”", name, b.title),
             Some(_) => say!("{} is busy", name),
             None if you => w("You don’t work then").into(),
@@ -389,10 +404,10 @@ pub fn paint_name(v: &Main, g: &mut olo_kit::Painter, b: Bounds<olo_kit::Pixels>
         someone.handle = v.book.accounts.first().map_or_else(String::new, |a| login(&a.account.address).to_owned()).into();
     }
     if wide < across * 2.0 + 24.0 {
-        person::mark(g, b.center(), across, &someone, p.document_background);
+        who.paint(g, b.center(), across, &someone, p.document_background, &p);
     } else {
         let x = b.left() + px(8.0);
-        person::mark(g, point(x + px(across / 2.0), cy), across, &someone, p.document_background);
+        who.paint(g, point(x + px(across / 2.0), cy), across, &someone, p.document_background, &p);
         let x = x + px(across + 6.0);
         let room = b.right() - px(4.0) - x;
         let half = px(z.agenda_second() / 2.0);
@@ -404,7 +419,7 @@ pub fn paint_name(v: &Main, g: &mut olo_kit::Painter, b: Bounds<olo_kit::Pixels>
         let two = all.iter().enumerate().all(|(n, w)| fits(&about(n, w), z.small(), marks::plain()));
         let about = about(n, who);
         let y = if two && !about.is_empty() { cy - half } else { cy };
-        let name = if fits(&who.name, z.plain(), marks::bold()) { who.name.as_str() } else { first_word(&who.name) };
+        let name = if fits(&who.name, z.plain(), marks::bold()) { who.name.as_str() } else if who.is_room() { rooms::short(&who.name) } else { first_word(&who.name) };
         style::label_fit(g, x, y, style::Align::Left, name.to_owned(), z.plain(), marks::bold(), style::c(p.document_text), room);
         if two {
             style::label_fit(g, x, cy + half, style::Align::Left, about, z.small(), marks::plain(), quiet, room);

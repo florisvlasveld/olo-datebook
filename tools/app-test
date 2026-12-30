@@ -55,7 +55,7 @@ class T:
         self.name, self.d, self.now, self.motion = "t-" + name, desk.Desk("t-" + name), now, motion
         r = subprocess.run([HERE / "tools/desk", "start", self.name, size, "--light", "--scale", "2", *start], env={**os.environ, **({"DATEBOOK_NOW": now} if now else {})}, capture_output=True, text=True, timeout=90)
         assert r.returncode == 0, r.stdout + r.stderr
-        self.procs, self.held = [], self.d.dir / "hold"
+        self.procs, self.held, self.patience = [], self.d.dir / "hold", None
         # (No held keys: on a busy computer a key is let go late, and "the"
         # was typed as "tthe".)
         kept = json.loads(self.ts("ipc", '{"type":"get_settings"}'))["settings"]
@@ -72,6 +72,8 @@ class T:
             e["DATEBOOK_MOTION"] = str(self.motion)
         if self.held.exists():
             e["DATEBOOK_HOLD"] = str(self.held)
+        if self.patience is not None:
+            e["DATEBOOK_PATIENCE"] = str(self.patience)
         return e
 
     def hold(self, *what):
@@ -448,11 +450,14 @@ class T:
     def rang(self, title):
         return json.dumps(self.noted() or {}, ensure_ascii=False).count(json.dumps(title, ensure_ascii=False))
 
-    def answer(self, word):
+    def answer(self, word, of=""):
         """Presses a button of the notification that shows. (By its name:
-        a card may be sliding in or out under a pointer.)"""
+        a card may be sliding in or out under a pointer.) `of`: something
+        it says, when there are more."""
         def find():
             for n in self.noted()["notifications"]:
+                if of not in json.dumps(n, ensure_ascii=False):
+                    continue
                 for key, said in n["actions"]:
                     # (After some seconds it is only in the list, where it
                     # still has its buttons.)
@@ -4765,6 +4770,191 @@ def olo_and_datebook_ring_once_together():
     t.cli("--sync")
     t.start("--service")
     t.wait("the reminder of theirs", lambda: t.rang("One of theirs"), 30)
+
+
+QUAY, BOX, ROOM_1, LOFT = (f"c_{r}@resource.calendar.google.com" for r in ("quay", "box", "studio1", "loft"))
+
+
+def with_rooms(name, *start, now=None):
+    return T(name, *start, "--accounts", "rooms", now=now)
+
+
+def of_room(e, address):
+    """What a room answered at Google. None: it isn't asked."""
+    return next((g.get("responseStatus") for g in e.get("attendees", []) if g["email"] == address), None)
+
+
+@test
+def a_room_is_booked_from_the_card():
+    """It answers by itself, and nobody gets mail. Its name stands in the
+    place at Google, beside what the person wrote there, and goes with it."""
+    t = yield with_rooms("room")
+    t.app()
+    t.do("new-at:2027-01-14T14:00+60")
+    t.type("Cover meeting")
+    # A private account has no rooms of its own to offer.
+    t.do(f"into:{STUDIO}/{STUDIO}")
+    t.do("edit:place")
+    t.type("Second floor")
+    t.key(ENTER)
+    t.do("edit:room")
+    # Those that are free stand first, and the taken one says until when.
+    t.sees("HAR-1-Quay Room", "taken until 14:30", "not shared")
+    names = [n["name"] for n in t.nodes() if n["role"] == "ListItem" and n["name"].startswith("HAR-")]
+    assert names[-2].startswith("HAR-2-Studio 1") and names[-1].startswith("HAR-0-Canteen"), names
+    t.type("quay")
+    t.key(ENTER)
+    t.sees("HAR-1-Quay Room", "8 people, Screen", "Second floor")
+    t.do("add-event")
+    e = t.at_google("Cover meeting", lambda e: of_room(e, QUAY), STUDIO)
+    assert next(g for g in e["attendees"] if g["email"] == QUAY).get("resource"), e
+    # (Nobody asks for a round here: Datebook looks again by itself.)
+    t.wait("its answer", lambda: "accepted" in str([g for g in t.kept("SELECT json FROM events") if "Cover meeting" in g[0] and QUAY in g[0]]))
+    e = t.at_google("Cover meeting", lambda e: of_room(e, QUAY) == "accepted", STUDIO)
+    assert "Second floor" in e["location"] and "Quay Room" in e["location"], e["location"]
+    assert t.mail() == [], t.mail()
+    t.do("close-card")
+    t.do("event:" + t.key_of("Cover meeting", "2027-01-14"))
+    t.wait("the card", lambda: t.node("Dialog", "Cover meeting"))
+    t.do(f"remove-room:{QUAY}")
+    e = t.at_google("Cover meeting", lambda e: of_room(e, QUAY) is None, STUDIO)
+    assert e["location"] == "Second floor", e["location"]
+    assert t.mail() == [], t.mail()
+
+
+@test
+def another_room_takes_the_place_of_one_that_said_no():
+    t = yield with_rooms("room-no")
+    t.app()
+    t.do("new-at:2027-01-14T14:00+60")
+    t.type("Cover meeting")
+    t.do(f"into:{STUDIO}/{STUDIO}")
+    t.do(f"room:{BOX}")
+    t.do("add-event")
+    t.at_google("Cover meeting", lambda e: of_room(e, BOX), STUDIO)
+    t.wait("its answer", lambda: "declined" in str([g for g in t.kept("SELECT json FROM events") if "Cover meeting" in g[0]]))
+    if not t.node("Dialog", "Cover meeting"):
+        t.do("event:" + t.key_of("Cover meeting", "2027-01-14"))
+    t.sees("HAR-1-Box said no")
+    t.press("Button", "Choose Another")
+    t.sees("HAR-2-Loft")
+    t.type("loft")
+    t.key(ENTER)
+    e = t.at_google("Cover meeting", lambda e: of_room(e, LOFT), STUDIO)
+    assert of_room(e, BOX) is None, e
+    t.wait("no more trouble", lambda: "said no" not in t.text())
+    # Both in one step back.
+    t.do("undo")
+    e = t.at_google("Cover meeting", lambda e: of_room(e, LOFT) is None, STUDIO)
+    assert of_room(e, BOX) and t.mail() == [], (e, t.mail())
+
+
+@test
+def a_room_that_said_no_is_told_of_once():
+    """Only for an event of one's own, and not for one of before Datebook
+    knew the account. Its button opens the list of rooms."""
+    t = yield with_rooms("room-told", *RINGS, now=clock("10:15"))
+    t.patience = 1
+    own = {"organizer": {"email": STUDIO, "self": True}, "creator": {"email": STUDIO, "self": True}}
+    no = lambda id, title, day: {"id": id, "summary": title, "start": {"dateTime": f"2027-01-{day}T14:00:00+01:00"}, "end": {"dateTime": f"2027-01-{day}T15:00:00+01:00"}, "attendees": [{"email": STUDIO, "self": True, "organizer": True, "responseStatus": "accepted"}, {"email": BOX, "displayName": "HAR-1-Box (2)", "resource": True, "responseStatus": "declined"}], **own}
+    t.tell(put={"account": STUDIO, "calendar": STUDIO, "event": no("oldnoroom", "Before all this", 15)})
+    t.cli("--sync")
+    t.notifications()
+    p = t.start("--service")
+    t.wait("what was there is written down", lambda: any(k.startswith("rooms-since") for k in t.meta()))
+    t.tell(put={"account": STUDIO, "calendar": STUDIO, "event": no("newnoroom", "Cover meeting", 14)})
+    t.cli("--sync")
+    t.wait("the notification", lambda: t.rang("HAR-1-Box said no"), 40)
+    assert "Cover meeting, tomorrow at 14:00. It has no room now." in json.dumps(t.noted(), ensure_ascii=False), t.noted()
+    assert "Before all this" not in json.dumps(t.noted()), t.noted()
+    # Not again by one that starts later.
+    p.kill()
+    p.wait(10)
+    n = t.rang("HAR-1-Box said no")
+    p = t.start("--service")
+    time.sleep(4)
+    assert t.rang("HAR-1-Box said no") == n, t.noted()
+    p.kill()
+    p.wait(10)
+    # The button of one that shows, which is another event's.
+    t.start("--service")
+    t.tell(put={"account": STUDIO, "calendar": STUDIO, "event": no("nextnoroom", "Paper choice", 15)})
+    t.cli("--sync")
+    t.wait("the next notification", lambda: "Paper choice" in json.dumps(t.noted()), 40)
+    # (The one of before is still in the list, and who showed it is gone.)
+    t.answer("Choose Another", "Paper choice")
+    t.wait("the window", lambda: t.d.window("Datebook"))
+    t.wait("its card", lambda: t.node("Dialog", "Paper choice"))
+    t.wait("the field", lambda: t.node("TextInput", "Room"))
+    t.sees("HAR-2-Loft")
+    t.type("loft")
+    t.key(ENTER)
+    e = t.at_google("Paper choice", lambda e: of_room(e, LOFT), STUDIO)
+    assert of_room(e, BOX) is None, e
+    t.wait("the notification gone", lambda: not any(n["shown"] and "Paper choice" in json.dumps(n) for n in t.noted()["notifications"]))
+
+
+@test
+def new_event_offers_the_room_that_is_typed():
+    """It is booked with a click and not by itself, and it is no guest: the
+    button says Add Event, and nobody gets mail."""
+    t = yield with_rooms("room-new")
+    t.app()
+    t.do("new-event:Lunch talk thu 12:00 at Quay Room")
+    t.wait("the window", lambda: t.d.window("New Event"))
+    # (Each account has rooms of its own, and the other one knows none.)
+    t.do(f"into:{PRIVATE}/{PRIVATE}", "New Event")
+    t.wait("the place", lambda: t.node("Button", "Place: Quay Room", "New Event"))
+    t.wait("no room to book", lambda: t.node("Button", "Room: Add a room", "New Event"))
+    t.do(f"into:{STUDIO}/{STUDIO}", "New Event")
+    t.press("Button", "Room: Book HAR-1-Quay Room", "New Event")
+    t.wait("it is booked", lambda: t.node("Button", "Room: HAR-1-Quay Room", "New Event"))
+    t.wait("no place beside it", lambda: t.node("Button", "Place: Add a place", "New Event"))
+    t.wait("free", lambda: (t.node("Button", "Room: HAR-1-Quay Room", "New Event") or {}).get("value") == "free")
+    assert t.node("Button", "Guests: Add a guest", "New Event"), t.text("New Event")
+    # An address among the guests is a room as well, and its cross takes it
+    # away again.
+    t.do("guests", "New Event")
+    t.type(LOFT)
+    t.sees(f"Book {LOFT}", title="New Event")
+    t.key(ENTER)
+    t.wait("the loft", lambda: t.node("Button", "HAR-2-Loft", "New Event"))
+    t.do(f"unbook:{LOFT}", "New Event")
+    t.wait("no loft", lambda: not t.node("Button", "HAR-2-Loft", "New Event"))
+    t.press("Button", "Add Event", "New Event")
+    e = t.at_google("Lunch talk", lambda e: of_room(e, QUAY) == "accepted", STUDIO)
+    assert of_room(e, LOFT) is None, e
+    assert "Quay Room" in e["location"] and t.mail() == [], (e, t.mail())
+
+
+@test
+def find_a_time_has_a_column_for_a_room():
+    """Times at which it is taken don't suit everyone. What stands in a
+    room's own calendar takes none of the person's time."""
+    t = yield with_rooms("room-plan")
+    t.app()
+    # (The loft's own calendar is in the list. Thursday is free from eleven
+    # until three.)
+    lesson = {"id": "lesson", "summary": "Lesson", "start": {"dateTime": "2027-01-14T12:00:00+01:00"}, "end": {"dateTime": "2027-01-14T13:00:00+01:00"}}
+    t.tell(calendar={"account": STUDIO, "item": {"id": LOFT, "selected": True}})
+    t.tell(put={"account": STUDIO, "calendar": LOFT, "event": lesson})
+    t.tell(rooms={"take": LOFT, "event": lesson})
+    t.sync()
+    t.wait("the lesson", lambda: t.key_of("Lesson", "2027-01-14"))
+    free = lambda said: [(x["from"][:16], x["to"][:16]) for x in said["times"] if x["from"].startswith("2027-01-14")]
+    assert ("2027-01-14T11:00", "2027-01-14T15:00") in free(json.loads(t.cli("--free", "1h"))), t.cli("--free", "1h")
+    said = json.loads(t.cli("--free", "1h", LOFT))
+    assert said["not_shared"] == [] and ("2027-01-14T13:00", "2027-01-14T15:00") in free(said), said
+    t.do("new-at:2027-01-14T13:00+60")
+    t.type("Cover meeting")
+    t.do(f"into:{STUDIO}/{STUDIO}")
+    t.do(f"room:{LOFT}")
+    t.do("invite:karim@harbour.example")
+    t.do("find-time")
+    t.sees("Everyone is free", "HAR-2-Loft", "14 people, Screen", "HAR-2-Loft is taken")
+    # A room goes from here too.
+    t.do(f"remove-room:{LOFT}")
+    t.wait("no column", lambda: "14 people" not in t.text())
 
 
 class NotHere(Exception):

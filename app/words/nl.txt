@@ -1552,3 +1552,68 @@ other: {} weigerde {n} blokken ‘Bezet’ in {}.
 “{}” would change {n} “Busy” blocks in {}.
 one: ‘{}’ zou {n} blok ‘Bezet’ in {} wijzigen.
 other: ‘{}’ zou {n} blokken ‘Bezet’ in {} wijzigen.
+
+Room
+Ruimte
+
+Add a room
+Ruimte toevoegen
+
+A room, or its address
+Een ruimte, of het adres ervan
+
+Book {}
+{} boeken
+
+Add Room
+Ruimte toevoegen
+
+Change Room
+Ruimte wijzigen
+
+Remove Room
+Ruimte verwijderen
+
+Choose Another
+Andere kiezen
+
+taken
+bezet
+
+taken until {}
+bezet tot {}
+
+taken {} of {} times
+{} van de {} keer bezet
+
+{} is taken
+{} is bezet
+
+{} is taken until {}
+{} is bezet tot {}
+
+{} is taken {} of {} times
+{} is {} van de {} keer bezet
+
+{} said no
+{} heeft geweigerd
+
+No room is known yet. In Google Calendar you can add one with Other calendars ▸ Browse resources, or paste its address here.
+Er is nog geen ruimte bekend. In Google Agenda kunt u er een toevoegen met Andere agenda’s ▸ Door faciliteiten browsen, of plak het adres hier.
+
+None of your rooms is called that. The address of another one can be pasted here.
+Geen van uw ruimtes heet zo. Het adres van een andere kan hier worden geplakt.
+
+This event has a room, or one of its days does, so it can’t go to another account.
+Deze afspraak of een van de dagen ervan heeft een ruimte, dus die kan niet naar een ander account.
+
+{}. It has no room now.
+{}. Er is nu geen ruimte.
+
+{n} people
+one: {n} persoon
+other: {n} personen
+
+{}, and {n} more days. They have no room now.
+one: {}, en nog {n} dag. Er is nu geen ruimte.
+other: {}, en nog {n} dagen. Er is nu geen ruimte.

@@ -282,7 +282,7 @@ impl State {
     }
 
     /// Stores an event with a new version.
-    fn keep(&mut self, whose: &str, calendar: &str, v: &Value) -> Value {
+    pub(super) fn keep(&mut self, whose: &str, calendar: &str, v: &Value) -> Value {
         let change = self.change;
         let mut v = v.clone();
         v["etag"] = json!(format!("\"{change}\""));
@@ -354,7 +354,9 @@ impl State {
             return no(400, "invalid");
         }
         self.meet(&mut v, q);
+        self.ask_rooms(&mut v, None, true);
         let v = self.keep(whose, calendar, &v);
+        self.waits(whose, calendar, &v);
         self.post(&v, whose, "invitation", q);
         self.spread(whose, &v);
         (200, v)
@@ -406,7 +408,8 @@ impl State {
         }
         // At another time every guest is asked again.
         let at = |v: &Value, k: &str| when(v.get(k), None).map(|w| w.moment(&TimeZone::UTC).timestamp());
-        if organiser && ["start", "end"].iter().any(|k| at(&v, k) != at(&now, k)) {
+        let moved = ["start", "end"].iter().any(|k| at(&v, k) != at(&now, k));
+        if organiser && moved {
             for g in v["attendees"].as_array_mut().into_iter().flatten().filter(|g| !yes(g, "self") && !yes(g, "resource")) {
                 g["responseStatus"] = json!("needsAction");
             }
@@ -421,7 +424,15 @@ impl State {
             return no(400, why);
         }
         self.meet(&mut v, q);
+        if organiser {
+            let back = text(&now, "status") == "cancelled" && text(&v, "status") != "cancelled";
+            let again = back || moved || v["recurrence"] != now["recurrence"];
+            self.ask_rooms(&mut v, Some(&now), again);
+        }
         let v = self.keep(whose, calendar, &v);
+        if organiser {
+            self.waits(whose, calendar, &v);
+        }
         if v.get("recurrence").is_some() {
             self.settle(whose, calendar, &v);
         }
@@ -494,7 +505,7 @@ impl State {
 
     /// An organiser's event in the calendars of its other guests, as far as
     /// they are here.
-    fn spread(&mut self, whose: &str, v: &Value) {
+    pub(super) fn spread(&mut self, whose: &str, v: &Value) {
         let guests: Vec<String> = v["attendees"].as_array().into_iter().flatten().map(mail_of).filter(|a| a != whose).collect();
         for a in guests.iter().filter(|a| self.accounts.contains_key(*a)).cloned().collect::<Vec<_>>() {
             let mut copy = v.clone();

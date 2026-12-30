@@ -73,6 +73,8 @@ struct Talk {
     again: Option<Instant>,
     /// The next change that waits can go.
     send: Option<Instant>,
+    /// A room was asked, and has its answer in a moment: when to look.
+    rooms: Vec<Instant>,
     /// The server won't have this account before the person did something.
     stuck: bool,
     /// Someone asked for it: also calendars that were refused before.
@@ -84,6 +86,10 @@ struct Talk {
 /// A change that goes to Google within so many seconds is waited for by a
 /// program that ends. (A deletion can be taken back for ten.)
 pub const SOON: i64 = 15;
+
+/// So long after a room was asked the account is read again, in seconds. Most
+/// answer within six.
+const ANSWERS: [u64; 2] = [5, 20];
 
 struct Shared {
     book: Arc<Book>,
@@ -625,9 +631,11 @@ impl Hub {
                     }
                     // (A change doesn't wake an account that can't be reached:
                     // it goes with the next round.)
-                    let send = t.send.filter(|_| t.again.is_none() && !t.stuck);
-                    match [t.due, send].into_iter().flatten().min() {
+                    let may = |_: &Instant| t.again.is_none() && !t.stuck;
+                    let (send, rooms) = (t.send.filter(may), t.rooms.first().copied().filter(may));
+                    match [t.due, send, rooms].into_iter().flatten().min() {
                         Some(due) if due <= now => {
+                            t.rooms.retain(|r| *r > now);
                             (t.due, t.send, t.running) = (None, None, true);
                             break std::mem::take(&mut t.thorough);
                         }
@@ -685,8 +693,11 @@ impl Hub {
                         }
                     }
                 };
-                if done.is_ok() {
+                if let Ok(r) = &done {
                     t.tries = 0;
+                    if r.asked {
+                        t.rooms = ANSWERS.map(|s| Instant::now() + Duration::from_secs(s)).into();
+                    }
                 }
                 t.stuck = matches!(done, Err(Failure::Net(Fault::SignIn | Fault::ApiOff(_) | Fault::NotAllowed | Fault::NoHttps)));
                 let busy = matches!(done, Err(Failure::Busy));

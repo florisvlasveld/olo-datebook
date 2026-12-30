@@ -10,7 +10,9 @@ use datebook_core::{
     change::{self, Parts},
     days::Happening,
     model::{Access, Calendar, Decline, EVENT_COLOURS, Event, Guard, Kind, Reply, Work},
-    notes, remind, status,
+    notes, remind,
+    rooms::{self as places, Room},
+    status,
     typed::{self, Person},
     when::Context,
 };
@@ -29,7 +31,7 @@ use serde_json::{Value, json};
 use crate::{
     acts::{NEW, Touch, one, when_part},
     marks::{self},
-    say,
+    rooms, say,
     sizes::sized,
     win::{Main, Opens, colour_of},
     words::{self, plus, w},
@@ -48,6 +50,7 @@ pub enum What {
     Title,
     When,
     Place,
+    Room,
     Notes,
     Guest,
     Repeat,
@@ -58,7 +61,7 @@ pub enum What {
 }
 
 impl What {
-    const ALL: [(What, &'static str); 8] = [(What::Title, "title"), (What::When, "when"), (What::Place, "place"), (What::Notes, "notes"), (What::Guest, "guests"), (What::Repeat, "repeat"), (What::Note, "note"), (What::Declined, "declined")];
+    const ALL: [(What, &'static str); 9] = [(What::Title, "title"), (What::When, "when"), (What::Place, "place"), (What::Room, "room"), (What::Notes, "notes"), (What::Guest, "guests"), (What::Repeat, "repeat"), (What::Note, "note"), (What::Declined, "declined")];
 
     pub fn word(self) -> &'static str {
         Self::ALL.iter().find(|w| w.0 == self).map_or("", |w| w.1)
@@ -71,7 +74,7 @@ impl What {
     fn touch(self) -> Touch {
         match self {
             What::When => Touch::Time,
-            What::Guest => Touch::Guests,
+            What::Guest | What::Room => Touch::Guests,
             What::Note => Touch::Answer,
             _ => Touch::Rest,
         }
@@ -92,8 +95,11 @@ pub struct Edit {
     /// The month that shows under a time.
     month: (i32, u8),
     people: Rc<Vec<Person>>,
+    pub rooms: Rc<Vec<Room>>,
+    /// The room that goes when another is chosen.
+    pub instead: Option<String>,
     /// Which of the offers Return takes.
-    at: usize,
+    pub at: usize,
 }
 
 impl Edit {
@@ -166,18 +172,19 @@ fn field(what: What, v: &Main, h: &Happening, cx: &mut Cx<Main>) -> (Child<TextF
         What::Title => e.title.clone(),
         What::Place => match &e.work {
             Some(Work::Office(s) | Work::Elsewhere(s)) => s.clone(),
-            _ => e.place.clone(),
+            _ => own_place(e),
         },
         What::Notes => notes::plain(&e.notes),
         What::Declined => e.guard.as_ref().map(|g| if g.words.is_empty() { words::declined_words(e.kind).into() } else { g.words.clone() }).unwrap_or_default(),
         What::Note => e.guests.iter().find(|g| g.me).map(|g| g.note.clone()).unwrap_or_default(),
-        What::When | What::Guest | What::Repeat => String::new(),
+        What::When | What::Guest | What::Room | What::Repeat => String::new(),
     };
     let (name, hint) = match what {
         What::Title => (w("Title"), if h.event.calendar == v.home_of_new(h) { w("New Event") } else { w("Title") }),
         What::When => (w("When"), w("fri 9-10:30 or for 2 hours")),
         What::Place if e.kind == Kind::Place => (w("Place"), w("Where you work")),
         What::Place => (w("Place"), w("A room, an address or a link")),
+        What::Room => (w("Room"), w("A room, or its address")),
         What::Notes => (w("Notes"), w("Notes")),
         What::Guest => (w("Guest"), w("A name or a mail address")),
         What::Repeat => (w("Repeat"), w("every 2 weeks until june")),
@@ -214,13 +221,19 @@ fn said(what: What, text: &str) -> String {
 
 /// The part of an event that a field is about, if that is a text, and what
 /// it says.
-fn text_of(what: What, e: &Event) -> Option<(&'static str, &str)> {
+fn text_of(what: What, e: &Event) -> Option<(&'static str, String)> {
     match what {
-        What::Title => Some(("summary", &e.title)),
-        What::Place if e.kind != Kind::Place => Some(("location", &e.place)),
-        What::Notes => Some(("description", &e.notes)),
+        What::Title => Some(("summary", e.title.clone())),
+        What::Place if e.kind != Kind::Place => Some(("location", own_place(e))),
+        What::Notes => Some(("description", e.notes.clone())),
         _ => None,
     }
+}
+
+/// The place of an event without the names of its rooms, which have lines of
+/// their own.
+pub fn own_place(e: &Event) -> String {
+    places::without(&e.place, &places::names(e))
 }
 
 /// When an event is, as a part of it.
@@ -277,21 +290,43 @@ pub fn edit(v: &mut Main, what: What, cx: &mut Cx<Main>) -> bool {
     field.focus(cx);
     let d = h.first_day();
     let people = if what == What::Guest { typed::people(&v.book) } else { Vec::new() };
+    let rooms = if what == What::Room { rooms::account(v, &h).map(|a| places::known(&v.book, &a, &v.now)).unwrap_or_default() } else { Vec::new() };
     let first = v.real(&key).and_then(|i| text_of(what, &i.h.event).map(|(k, text)| (k.to_owned(), json!(text))));
     if let Some(c) = &mut v.card {
         // (One that waits to be sent, or outlived an upgrade, began earlier.)
         if let Some((k, text)) = first {
             c.first.entry(k).or_insert(text);
         }
-        c.edit = Some(Edit { what, field, was, month: (d.year().into(), d.month() as u8), people: Rc::new(people), at: 0 });
+        c.edit = Some(Edit { what, field, was, month: (d.year().into(), d.month() as u8), people: Rc::new(people), rooms: Rc::new(rooms), instead: None, at: 0 });
+    }
+    if what == What::Room {
+        v.rooms.renew();
+        rooms::ask(v, cx);
     }
     v.opens(Opens::Card, cx);
     cx.invalidate();
     true
 }
 
+/// Another room in the place of this one.
+pub fn another(v: &mut Main, address: &str, cx: &mut Cx<Main>) -> bool {
+    if !edit(v, What::Room, cx) {
+        return false;
+    }
+    if let Some(e) = v.card.as_mut().and_then(|c| c.edit.as_mut()) {
+        e.instead = Some(address.to_owned());
+    }
+    true
+}
+
 /// All events are here, and with them everyone who can be offered.
 pub fn know(v: &mut Main) {
+    if let Some(c) = v.card.as_ref().filter(|c| c.edit.as_ref().is_some_and(|e| e.what == What::Room)) {
+        let all = rooms::account(v, c.happening()).map(|a| places::known(&v.book, &a, &v.now)).unwrap_or_default();
+        if let Some(e) = v.card.as_mut().and_then(|c| c.edit.as_mut()) {
+            e.rooms = Rc::new(all);
+        }
+    }
     if let Some(e) = v.card.as_mut().and_then(|c| c.edit.as_mut()).filter(|e| e.what == What::Guest) {
         e.people = Rc::new(typed::people(&v.book));
     }
@@ -367,6 +402,11 @@ fn save(v: &mut Main, e: &Edit, cx: &mut Cx<Main>) {
                 invite(v, &text, "", cx);
             }
         }
+        What::Room => {
+            if places::is_room(&text) {
+                choose(v, &text, e.instead.as_deref(), &e.rooms, cx);
+            }
+        }
         What::Note => {
             // (Without an answer yet, it goes with that.)
             match h.event.reply {
@@ -379,6 +419,20 @@ fn save(v: &mut Main, e: &Edit, cx: &mut Cx<Main>) {
             }
         }
     }
+}
+
+/// Books a room by its address, with the name that is known for it.
+fn choose(v: &mut Main, address: &str, instead: Option<&str>, known: &[Room], cx: &mut Cx<Main>) {
+    let name = known.iter().find(|r| r.address.eq_ignore_ascii_case(address)).map(|r| r.name.as_str()).unwrap_or_default();
+    rooms::book(v, &address.to_lowercase(), name, instead, cx);
+}
+
+/// The one that was picked, which closes the field.
+fn pick(v: &mut Main, address: &str, cx: &mut Cx<Main>) {
+    let Some(e) = v.card.as_ref().and_then(|c| c.edit.as_ref()) else { return };
+    let (instead, known) = (e.instead.clone(), e.rooms.clone());
+    cancel(v, cx);
+    choose(v, address, instead.as_deref(), &known, cx);
 }
 
 /// Lets the open field go without saving. False: there is none.
@@ -400,6 +454,7 @@ pub fn half(v: &Main, cx: &Cx<Main>) -> bool {
     !text.is_empty()
         && match e.what {
             What::Guest => !typed::is_address(&text),
+            What::Room => !places::is_room(&text),
             What::When => read_when(v, c.happening(), &text).is_none(),
             What::Repeat => read_repeat(v, c.happening(), &text).is_none(),
             _ => false,
@@ -420,6 +475,14 @@ pub fn entered(v: &mut Main, cx: &mut Cx<Main>) {
                 clear(v, cx);
             } else if text.is_empty() {
                 commit(v, cx);
+            }
+        }
+        What::Room => {
+            let picked = rooms::listed(v, &text).into_iter().nth(e.at).map(|r| r.address).or_else(|| places::is_room(&text).then(|| text.clone()));
+            match picked {
+                Some(address) => pick(v, &address, cx),
+                None if text.is_empty() => commit(v, cx),
+                None => {}
             }
         }
         // (What can't be read stays, in red.)
@@ -530,7 +593,7 @@ pub fn view(v: &Main, room: f32, cx: &mut Cx<Main>) -> Option<(Element, f32)> {
             _ => return,
         };
         let Some(text) = v.card.as_ref().and_then(|c| c.edit.as_ref()).map(|e| e.field.read(cx).text().trim().to_owned()) else { return };
-        let n = offers(v, &text).len();
+        let n = offers(v, &text).len() + rooms::listed(v, &text).len();
         if let Some(e) = v.card.as_mut().and_then(|c| c.edit.as_mut()).filter(|_| n > 0) {
             e.at = (e.at as isize + by).clamp(0, n as isize - 1) as usize;
             cx.stop_propagation();
@@ -556,6 +619,12 @@ pub fn view(v: &Main, room: f32, cx: &mut Cx<Main>) -> Option<(Element, f32)> {
         What::Declined => {
             col = col.child(says(w("People get this when their invitation is declined."), false));
             high += SAYS;
+        }
+        What::Room => {
+            let z = sized();
+            let (list, tall) = rooms::list(&e.rooms, &text, &v.rooms, &rooms::of(&h.event), e.at, &h.start, (room, OFFER), (z.plain(), z.small()), |v: &mut Main, r, cx| pick(v, &r.address, cx), cx);
+            col = col.child(list);
+            high += tall;
         }
         What::Guest => {
             for (n, p) in offers(v, &text).into_iter().enumerate() {
@@ -726,7 +795,8 @@ fn calendars_menu(v: &Main, h: &Happening, fresh: bool) -> Menu {
         menu = menu.heading(a.name.clone());
         for c in of {
             let on = c.id == *now;
-            let can = if fresh { v.takes(c) && (h.event.guests.is_empty() || v.book.invites(&c.id) == Invites::Yes) } else { v.can_move(h, c) };
+            // (A room is one of its account.)
+            let can = if fresh { v.takes(c) && (c.id.account == now.account || places::of(&h.event).next().is_none()) && (h.event.guests.is_empty() || v.book.invites(&c.id) == Invites::Yes) } else { v.can_move(h, c) };
             menu = menu.item(v.calendar_name(c), format!("into:{}", c.id.key())).swatch(colour_of(c.colour)).checked(on).enabled(on || can);
         }
     }
@@ -843,6 +913,7 @@ fn more_menu(v: &Main, h: &Happening) -> Menu {
     };
     let takes = |part: &str| status::takes(e.kind, part);
     add("Place", "edit:place", e.place.trim().is_empty() && takes("location"), rest);
+    add("Room", "edit:room", true, rooms::account(v, h).is_some());
     add("Guests", "edit:guests", true, guests && !e.more_guests);
     add("Google Meet", "add-meet", e.video.is_none() && !e.meet_comes && takes("conferenceData") && change::is_google(&e.calendar), rest);
     add("Notes", "edit:notes", e.notes.trim().is_empty() && takes("description"), rest);

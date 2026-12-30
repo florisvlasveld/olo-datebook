@@ -1555,3 +1555,68 @@ other: {0} ने {1} में {n} “व्यस्त” ब्लॉक अ
 “{}” would change {n} “Busy” blocks in {}.
 one: “{0}” से {1} में {n} “व्यस्त” ब्लॉक बदलेगा।
 other: “{0}” से {1} में {n} “व्यस्त” ब्लॉक बदलेंगे।
+
+Room
+कमरा
+
+Add a room
+कमरा जोड़ें
+
+A room, or its address
+कमरा या उसका पता
+
+Book {}
+{} बुक करें
+
+Add Room
+कमरा जोड़ना
+
+Change Room
+कमरा बदलना
+
+Remove Room
+कमरा हटाएँ
+
+Choose Another
+दूसरा चुनें
+
+taken
+बुक है
+
+taken until {}
+{} तक बुक है
+
+taken {} of {} times
+{1} में से {0} बार बुक है
+
+{} is taken
+{} बुक है
+
+{} is taken until {}
+{0} {1} तक बुक है
+
+{} is taken {} of {} times
+{0} {2} में से {1} बार बुक है
+
+{} said no
+{} ने मना कर दिया
+
+No room is known yet. In Google Calendar you can add one with Other calendars ▸ Browse resources, or paste its address here.
+अभी कोई कमरा नहीं मिला है। Google Calendar में Other calendars ▸ Browse resources से कमरा जोड़ें, या उसका पता यहाँ पेस्ट करें।
+
+None of your rooms is called that. The address of another one can be pasted here.
+आपके किसी कमरे का यह नाम नहीं है। दूसरे कमरे का पता यहाँ पेस्ट किया जा सकता है।
+
+This event has a room, or one of its days does, so it can’t go to another account.
+इस इवेंट में या इसके किसी एक दिन में कमरा है, इसलिए यह दूसरे खाते में नहीं जा सकता।
+
+{}. It has no room now.
+{}। अब इसके लिए कोई कमरा नहीं है।
+
+{n} people
+one: {n} व्यक्ति
+other: {n} लोग
+
+{}, and {n} more days. They have no room now.
+one: {}, और {n} दिन। अब इनके लिए कोई कमरा नहीं है।
+other: {}, और {n} दिन। अब इनके लिए कोई कमरा नहीं है।

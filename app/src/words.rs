@@ -226,6 +226,16 @@ pub fn date_long(d: Date, today: Date) -> String {
     capital(&date_within(d, today))
 }
 
+/// The same within a sentence: “tomorrow”.
+pub fn day_within(d: Date, today: Date) -> String {
+    if !(-1..=1).contains(&away(d, today)) {
+        return date_within(d, today);
+    }
+    let said = day(d, today);
+    let mut rest = said.chars();
+    rest.next().map(|c| c.to_lowercase().chain(rest).collect()).unwrap_or_default()
+}
+
 /// “Wed 13 Jan”, for a narrow place.
 pub fn date_short(d: Date) -> String {
     clock::with_weekday(d.weekday().to_monday_zero_offset() as u8, &written(d, true, false), true)

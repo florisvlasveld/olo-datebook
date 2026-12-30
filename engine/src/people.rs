@@ -12,6 +12,7 @@ use crate::{
     account,
     model::{Event, Kind, Reply, Status, text, yes},
     net::Fault,
+    rooms,
     server::Server,
 };
 
@@ -41,6 +42,11 @@ impl Default for Hours {
 }
 
 impl Hours {
+    /// A room has no hours of its own.
+    pub fn always() -> Hours {
+        Hours { zone: None, days: std::array::from_fn(|_| vec![(0, 24 * 60)]) }
+    }
+
     /// From Google's calendar, which has them for the main one of a
     /// Workspace account. None: not there, or turned off.
     pub fn read(calendar: &Value) -> Option<Hours> {
@@ -155,6 +161,27 @@ pub struct Own {
 pub fn ask_from(accounts: &[String], who: &[String], within: Span, own: Option<&Own>) -> Result<Vec<Person>, (String, Fault)> {
     let all: Vec<_> = accounts.iter().map(|a| account::connect(a)).collect();
     ask(&all.iter().map(|s| &**s).collect::<Vec<_>>(), who, within, own)
+}
+
+/// The same for an event of the account `home`: its rooms are asked by that
+/// account alone, and only for their times.
+pub fn ask_for(home: &str, accounts: &[String], who: &[String], within: Span, own: Option<&Own>) -> Result<Vec<Person>, (String, Fault)> {
+    let (places, people): (Vec<String>, Vec<String>) = who.iter().cloned().partition(|a| rooms::is_room(a));
+    let mut said = if people.is_empty() { Vec::new() } else { ask_from(accounts, &people, within, own)? }.into_iter();
+    let times = if places.is_empty() {
+        Vec::new()
+    } else {
+        let q = rooms::Question { who: places, times: vec![within], own: own.map(|o| (o.from, o.to)).into_iter().collect(), with: own.map(|o| o.with.clone()).unwrap_or_default() };
+        rooms::ask_from(home, &q).map_err(|e| (account::keeper_name(home).to_owned(), e))?
+    };
+    let mut times = times.into_iter();
+    let room = |address: &String, busy: Option<Vec<Span>>| Person {
+        address: address.clone(),
+        sees: if busy.is_some() { Sees::Busy } else { Sees::Nothing },
+        busy: busy.unwrap_or_default().into_iter().map(Busy::only).collect(),
+        hours: Some(Hours::always()),
+    };
+    Ok(who.iter().filter_map(|a| if rooms::is_room(a) { Some(room(a, times.next()?)) } else { said.next() }).collect())
 }
 
 /// Asks when people are busy. The first account asks for everyone, and each

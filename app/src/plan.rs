@@ -10,8 +10,8 @@ use datebook_core::{
     days::{Happening, Pick, between, midnight},
     model::{Calendar, Kind, Reply},
     net::Fault,
-    people::{self, Busy, Own, Person, Sees, Slot, Span},
-    status,
+    people::{self, Busy, Hours, Own, Person, Sees, Slot, Span},
+    rooms as places, status,
 };
 use jiff::{ToSpan as _, Zoned, civil::Date};
 use olo_kit::{
@@ -28,7 +28,7 @@ use crate::{
     marks::{self, Mark},
     motion::Here,
     others::{self, Who, at, seconds},
-    say,
+    rooms, say,
     sizes::sized,
     view::{HEADER, does, does_that, tool},
     week::Col,
@@ -247,7 +247,9 @@ fn of_another(c: &Calendar) -> bool {
 /// main one of each account.
 pub fn own_time(book: &Book, shows: &dyn Fn(&Calendar) -> bool, from: &Zoned, to: &Zoned) -> Vec<Happening> {
     let counts = |c: &Calendar| (shows(c) || c.primary) && !of_another(c);
-    between(book, from, to, &Pick { calendar: &counts, declined: false })
+    let mut all = between(book, from, to, &Pick { calendar: &counts, declined: false });
+    all.retain(|h| !places::only(book, h));
+    all
 }
 
 pub fn takes(o: &Happening) -> bool {
@@ -298,16 +300,19 @@ pub fn lay(v: &mut Main, cx: &mut Cx<Main>) {
     let accounts: Vec<String> = v.book.accounts.iter().filter(|a| v.book.of(&a.account.address).iter().any(|c| counts(c))).map(|a| a.name.clone()).collect();
     let you = Who { address: String::new(), name: w("You").into(), sees: Some(Sees::Details), busy: p.mine.iter().filter(|o| takes(o)).map(as_busy).collect(), hours: v.hours.clone(), about: words::list(accounts) };
     p.who = vec![you];
-    for g in h.event.guests.iter().filter(|g| !g.me && !g.address.is_empty()) {
+    // (A room that said no is out of it once there is another.)
+    let other = places::of(&h.event).any(|g| g.reply != Reply::No);
+    for g in h.event.guests.iter().filter(|g| !g.me && !g.address.is_empty() && !(g.room && g.reply == Reply::No && other)) {
+        let room = places::is_room(&g.address);
         let known = p.people.iter().find(|x| x.address.eq_ignore_ascii_case(&g.address));
         let sees = known.map(|k| k.sees);
         p.who.push(Who {
             address: g.address.clone(),
-            name: g.called().to_owned(),
+            name: if room { places::parts(g.called()).0 } else { g.called() }.to_owned(),
             sees,
             busy: known.map(|k| k.busy.clone()).unwrap_or_default(),
-            hours: known.and_then(|k| k.hours.clone()).unwrap_or_else(|| v.hours.clone()),
-            about: others::about(sees),
+            hours: known.and_then(|k| k.hours.clone()).unwrap_or_else(|| if room { Hours::always() } else { v.hours.clone() }),
+            about: if room && sees == Some(Sees::Busy) { rooms::has(g.called()) } else { others::about(sees) },
         });
     }
     // (Only those whose time can be seen say anything about it.)
@@ -338,7 +343,9 @@ pub fn lay(v: &mut Main, cx: &mut Cx<Main>) {
         p.asking = missing.clone();
         let (run, span) = (p.run, (seconds(&from), seconds(&to)));
         p.of = accounts.first().map(|a| keeper_name(a).to_owned()).unwrap_or_default();
-        cx.work(move || people::ask_from(&accounts, &missing, span, own.as_ref()), move |r| Msg::Planned(run, r));
+        // (Its rooms are asked by that account alone.)
+        let home = h.event.calendar.account.to_string();
+        cx.work(move || people::ask_for(&home, &accounts, &missing, span, own.as_ref()), move |r| Msg::Planned(run, r));
     }
     v.plan = Some(p);
 }
@@ -512,7 +519,7 @@ pub fn act(v: &mut Main, name: &str, rest: &str, cx: &mut Cx<Main>) -> Option<bo
             return None;
         }
         (
-            "edit" | "invite" | "uninvite" | "copy" | "nudge" | "hours" | "bigger" | "smaller" | "usual-text" | "text-size" | "spacing" | "animations" | "reminders" | "invitations" | "read-only" | "about" | "letters"
+            "edit" | "invite" | "uninvite" | "room" | "remove-room" | "another-room" | "copy" | "nudge" | "hours" | "bigger" | "smaller" | "usual-text" | "text-size" | "spacing" | "animations" | "reminders" | "invitations" | "read-only" | "about" | "letters"
             | "new-key" | "start-service" | "integrations",
             _,
         ) => return None,
@@ -715,10 +722,12 @@ fn link(id: &'static str, said: String, command: &'static str, left: f32, wide: 
 /// takes them off the list.
 fn guest(who: &Who, busy: bool, may: bool, wide: f32, cx: &mut Cx<Main>) -> Element {
     let someone = who.mark();
+    let room = who.is_room();
     let (name, address) = (who.name.clone(), who.address.clone());
     let state: SharedString = match who.sees {
         None => "".into(),
         Some(Sees::Nothing) => w("not shared"),
+        Some(_) if busy && room => w("taken"),
         Some(_) if busy => w("busy"),
         Some(_) => "".into(),
     };
@@ -731,7 +740,12 @@ fn guest(who: &Who, busy: bool, may: bool, wide: f32, cx: &mut Cx<Main>) -> Elem
             let p = theme::palette();
             let ground = sidebar::row_behind(&p, false, false);
             let (cy, across) = (b.center().y, z.grown(18.0, 1.0));
-            person::mark(g, point(b.left() + px(LEFT + across / 2.0), cy), across, &someone, ground);
+            let middle = point(b.left() + px(LEFT + across / 2.0), cy);
+            if room {
+                marks::mark(g, Mark::Door, middle, marks::quiet(&p, ground));
+            } else {
+                person::mark(g, middle, across, &someone, ground);
+            }
             let quiet = marks::quiet(&p, ground);
             let mut end = b.right() - px(LEFT);
             if may && s.hovered {
@@ -752,7 +766,7 @@ fn guest(who: &Who, busy: bool, may: bool, wide: f32, cx: &mut Cx<Main>) -> Elem
     let row = if may {
         row.on_click(cx.listener(move |v: &mut Main, e: &ClickEvent, cx| {
             if e.position().x > px(self::wide(v.wide) - LEFT - 18.0) {
-                fields::uninvite(v, &gone, cx);
+                if room { rooms::remove(v, &gone, cx) } else { fields::uninvite(v, &gone, cx) }
             }
         }))
     } else {
@@ -766,7 +780,9 @@ fn guest(who: &Who, busy: bool, may: bool, wide: f32, cx: &mut Cx<Main>) -> Elem
             MouseButton::Right,
             cx.listener(move |v: &mut Main, e: &MouseDownEvent, cx| {
                 let mut menu = Menu::new(name.clone()).item(w("Copy Address"), format!("copy:{address}")).english("Copy Address");
-                if may {
+                if may && room {
+                    menu = menu.separator().item(w("Remove Room"), format!("remove-room:{address}")).english("Remove Room");
+                } else if may {
                     menu = menu.separator().item(w("Remove Guest"), format!("uninvite:{address}")).english("Remove Guest");
                 }
                 v.menu_at(menu, e.position, cx);
@@ -871,7 +887,7 @@ pub fn panel(v: &mut Main, wide: f32, cx: &mut Cx<Main>) -> Element {
     }
     let across = z.grown(18.0, 1.0);
     if invites {
-        let typing = v.card.as_ref().and_then(|c| c.edit.as_ref()).is_some_and(|e| e.what == What::Guest);
+        let typing = v.card.as_ref().and_then(|c| c.edit.as_ref()).is_some_and(|e| matches!(e.what, What::Guest | What::Room));
         let field = if typing { fields::view(v, wide - 2.0 * LEFT, cx) } else { None };
         col = col.child(match field {
             Some((field, _)) => div().w_full().flex_shrink_0().px(px(LEFT)).py(px(3.0)).child(field).into_element(),

@@ -49,6 +49,8 @@ pub struct Report {
     pub whole: usize,
     /// Changes of the person that Google got.
     pub sent: usize,
+    /// One of them asked a room, which answers in a moment.
+    pub asked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -188,7 +190,8 @@ struct Round<'a> {
 impl Round<'_> {
     fn run(&self, thorough: bool) -> Result<Report, Failure> {
         let store = self.ask.store;
-        let mut report = Report { sent: send::all(&Sender { server: self.server, ask: Ask { stop: &|| false, ..self.ask }, stop: self.ask.stop })?, ..Report::default() };
+        let (sent, asked) = send::all(&Sender { server: self.server, ask: Ask { stop: &|| false, ..self.ask }, stop: self.ask.stop })?;
+        let mut report = Report { sent, asked, ..Report::default() };
         let (listed, signs) = self.list()?;
         self.settings()?;
         let all = store.calendars(self.address)?;

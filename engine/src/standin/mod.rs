@@ -16,6 +16,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
 use jiff::Timestamp;
@@ -27,6 +28,7 @@ use crate::model::{text, yes};
 pub mod accounts;
 pub mod dav;
 mod people;
+mod rooms;
 mod write;
 
 pub use write::Sent;
@@ -119,6 +121,10 @@ struct State {
     accounts: BTreeMap<String, Account>,
     /// Others, whose time an account may see.
     people: Vec<people::Other>,
+    rooms: Vec<rooms::Room>,
+    /// How long a room thinks about it, and what they were asked.
+    room_wait: Duration,
+    waiting: Vec<rooms::Waits>,
     /// Access tokens and whose they are.
     tokens: HashMap<String, String>,
     given: u64,
@@ -146,7 +152,7 @@ impl Standin {
     pub fn at(accounts: &str, port: u16) -> Standin {
         let listener = TcpListener::bind(("127.0.0.1", port)).expect("a port of this computer");
         let port = listener.local_addr().unwrap().port();
-        let mut state = State { page: 250, ..State::default() };
+        let mut state = State { page: 250, room_wait: Duration::from_secs(2), ..State::default() };
         accounts::fill(&mut state, accounts);
         let state = Arc::new(Mutex::new(state));
         let stop = Arc::new(AtomicBool::new(false));
@@ -380,6 +386,7 @@ fn serve(stream: TcpStream, state: &Mutex<State>, stop: &AtomicBool) {
     };
     let (path, query) = target.split_once('?').unwrap_or((&target, ""));
     let mut s = state.lock().unwrap();
+    s.rooms_answer(false);
     if path == "/standin" {
         let answer = s.told(&serde_json::from_slice(&body).unwrap_or_default());
         drop(s);
@@ -470,6 +477,9 @@ impl State {
     /// - `{"other": {"account", "address", "shares": "details"|"busy"|
     ///   "nothing", "event": {…}}}`: someone whose time that account may
     ///   see, and something they have.
+    /// - `{"rooms": {"wait": 2}}`: after how many seconds a room answers.
+    ///   `{"rooms": {"now": true}}`: those that were asked, at once.
+    ///   `{"rooms": {"take": ADDRESS, "event": {…}}}`: someone else has it.
     /// - `{"mail": true}`: what Google would have mailed. `{"event":
     ///   {"account", "calendar", "id"}}`: how one is now.
     /// - `{"api": {"account", "on"}}`, `{"end-tokens": true}`,
@@ -541,6 +551,11 @@ impl State {
         }
         if let Some(p) = v.get("other") {
             self.other(p);
+        }
+        if let Some(p) = v.get("rooms")
+            && self.told_rooms(p).is_none()
+        {
+            return json!({ "error": "no such room" });
         }
         if yes(v, "mail") {
             return self.mail.iter().map(|m| json!({ "to": m.to, "kind": m.kind, "title": m.title, "unasked": m.unasked })).collect();

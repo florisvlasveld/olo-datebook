@@ -3,6 +3,19 @@
 The newest first. The top part also stands with each release, where What’s New in
 Datebook leads.
 
+## Meeting rooms
+
+- Book a meeting room of your organisation with an event at Google: Add ▸ Room in its card, or the row
+  Room in New Event. The list has the rooms you use most, how many people fit, what is in them,
+  and whether they are free at that time.
+- The card says whether the room said yes. When it says no, or is taken at a new time, Choose Another
+  puts another room in its place. A notification tells you when an event of yours has no room any more.
+- Type “at Quay Room” in New Event, and Datebook offers to book the room that is called that.
+- In Find a Time a room has a column of its own, and a time when everyone is free is one when the room
+  is free too.
+- Booking a room sends nobody any mail.
+- When you show a room's own calendar, what is in it no longer counts as your time.
+
 ## A whole calendar shown as busy, and small mends
 
 ### A whole calendar shown as busy

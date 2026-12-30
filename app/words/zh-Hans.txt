@@ -1505,3 +1505,66 @@ other: {0} 拒绝了 {1} 中的 {n} 个“忙碌”时段。
 
 “{}” would change {n} “Busy” blocks in {}.
 other: “{0}”会更改 {1} 中的 {n} 个“忙碌”时段。
+
+Room
+会议室
+
+Add a room
+添加会议室
+
+A room, or its address
+会议室或其地址
+
+Book {}
+预订 {}
+
+Add Room
+添加会议室
+
+Change Room
+更改会议室
+
+Remove Room
+移除会议室
+
+Choose Another
+选择其他会议室
+
+taken
+已被预订
+
+taken until {}
+{} 前已被预订
+
+taken {} of {} times
+{1} 次中有 {0} 次已被预订
+
+{} is taken
+{} 已被预订
+
+{} is taken until {}
+{0} 在 {1} 前已被预订
+
+{} is taken {} of {} times
+{0} 在 {2} 次中有 {1} 次已被预订
+
+{} said no
+{} 已拒绝
+
+No room is known yet. In Google Calendar you can add one with Other calendars ▸ Browse resources, or paste its address here.
+还没有已知的会议室。您可以在 Google 日历中通过“其他日历”▸“浏览资源”添加，或在此粘贴其地址。
+
+None of your rooms is called that. The address of another one can be pasted here.
+您的会议室中没有这个名称。可以在此粘贴其他会议室的地址。
+
+This event has a room, or one of its days does, so it can’t go to another account.
+此日程或其中某一天有会议室，因此无法移到其他账户。
+
+{}. It has no room now.
+{}。现在没有会议室。
+
+{n} people
+other: {n} 人
+
+{}, and {n} more days. They have no room now.
+other: {}，以及另外 {n} 天。现在没有会议室。

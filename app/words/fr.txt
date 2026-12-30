@@ -1552,3 +1552,68 @@ other: {} a refusé {n} blocs « Occupé » dans {}.
 “{}” would change {n} “Busy” blocks in {}.
 one: « {} » modifierait {n} bloc « Occupé » dans {}.
 other: « {} » modifierait {n} blocs « Occupé » dans {}.
+
+Room
+Salle
+
+Add a room
+Ajouter une salle
+
+A room, or its address
+Une salle ou son adresse
+
+Book {}
+Réserver {}
+
+Add Room
+Ajouter une salle
+
+Change Room
+Changer de salle
+
+Remove Room
+Retirer la salle
+
+Choose Another
+En choisir une autre
+
+taken
+occupée
+
+taken until {}
+occupée jusqu’à {}
+
+taken {} of {} times
+occupée {} fois sur {}
+
+{} is taken
+{} est occupée
+
+{} is taken until {}
+{} est occupée jusqu’à {}
+
+{} is taken {} of {} times
+{} est occupée {} fois sur {}
+
+{} said no
+{} a refusé
+
+No room is known yet. In Google Calendar you can add one with Other calendars ▸ Browse resources, or paste its address here.
+Aucune salle n’est encore connue. Dans Google Agenda, vous pouvez en ajouter une avec Autres agendas ▸ Parcourir les ressources, ou collez son adresse ici.
+
+None of your rooms is called that. The address of another one can be pasted here.
+Aucune de vos salles ne s’appelle ainsi. L’adresse d’une autre peut être collée ici.
+
+This event has a room, or one of its days does, so it can’t go to another account.
+Cet événement, ou l’un de ses jours, a une salle : il ne peut pas aller dans un autre compte.
+
+{}. It has no room now.
+{}. Il n’y a plus de salle.
+
+{n} people
+one: {n} personne
+other: {n} personnes
+
+{}, and {n} more days. They have no room now.
+one: {}, et {n} autre jour. Il n’y a plus de salle.
+other: {}, et {n} autres jours. Il n’y a plus de salle.

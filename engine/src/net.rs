@@ -12,6 +12,7 @@ use crate::{
     change::{self, Change, Mail},
     ics,
     model::{CalId, text},
+    rooms,
     server::Mails,
     store::{Store, Trouble},
     texts::Text,
@@ -210,7 +211,8 @@ pub enum Mode {
     Only(String),
     /// Changes in these calendars alone, and nobody invited but the people
     /// they are of. The build that tries invitations between two accounts
-    /// of one person is made with `DATEBOOK_ONLY_BETWEEN`.
+    /// of one person is made with `DATEBOOK_ONLY_BETWEEN`. (A room in it may
+    /// be booked, and its own calendar stays as it is.)
     Between(Vec<String>),
     Everything,
 }
@@ -243,7 +245,7 @@ impl Mode {
     /// Whether anything may change in a calendar.
     pub fn takes(&self, calendar: &CalId) -> bool {
         let named = |id: &str| match account::keeper(&calendar.account) {
-            account::Keeper::Google => *calendar.id == *id,
+            account::Keeper::Google => *calendar.id == *id && !rooms::is_room(id),
             _ => id.split_once(' ') == Some((&*calendar.account, &*calendar.id)),
         };
         match self {
@@ -357,7 +359,7 @@ fn guard(mode: &Mode, method: &str, path: &str, body: Option<&Value>) -> Result<
             Ok(())
         }
         Mode::Between(ids) => {
-            let one_of = |c: &str| ids.iter().any(|id| escape(id) == c);
+            let one_of = |c: &str| ids.iter().any(|id| escape(id) == c && !rooms::is_room(id));
             let guests = || body.and_then(|b| b.get("attendees")).and_then(Value::as_array).into_iter().flatten();
             let known = |g: &Value| ids.iter().any(|id| whose(id).eq_ignore_ascii_case(text(g, "email")));
             if !about.is_some_and(one_of) || field("destination").is_some_and(|d| !one_of(d)) || !guests().all(known) {
@@ -562,6 +564,12 @@ mod tests {
         assert!(every(here).iter().chain(&every(there)).all(|w| try_it(&between, w)) && try_it(&between, &asks(here, &[here, there])) && try_it(&between, &asks(there, &[])));
         assert!(!try_it(&between, &asks("a@example.com", &[here])) && !try_it(&between, &asks(here, &[there, "a@example.com"])) && !try_it(&between, &asks(here, &[""])));
         assert!(!try_it(&between, &write(To::Move { calendar: here, event: "a", to: "a@example.com" }, Mail::Nobody, None)) && !try_it(&between, &write(To::MakeCalendar, Mail::Nobody, None)));
+        // One room may be booked, and nothing changes in its own calendar.
+        let quay = "c_quay@resource.calendar.google.com";
+        let booking = Mode::Between(vec![here.into(), quay.into()]);
+        assert!(try_it(&booking, &asks(here, &[here, quay])) && !try_it(&booking, &asks(here, &["c_loft@resource.calendar.google.com"])) && !try_it(&booking, &asks(here, &[quay, there])));
+        assert!(!every(quay).iter().any(|w| try_it(&booking, w)) && !try_it(&booking, &write(To::Move { calendar: here, event: "a", to: quay }, Mail::Nobody, None)));
+        assert!(booking.takes(&CalId::new(there, here)) && !booking.takes(&CalId::new(there, quay)));
         // A kind it doesn't know, and one that leaves the mail to Google.
         assert!(guard(&Mode::Everything, "DELETE", "calendars/a", None).is_err());
         assert!(guard(&Mode::Everything, "POST", "calendars/a/events/quickAdd?sendUpdates=none", None).is_err());

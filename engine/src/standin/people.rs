@@ -20,7 +20,7 @@ pub(super) struct Other {
 }
 
 /// Whether an event takes the time of whoever has it.
-fn counts(v: &Value) -> bool {
+pub(super) fn counts(v: &Value) -> bool {
     let no = |g: &Value| yes(g, "self") && text(g, "responseStatus") == "declined";
     text(v, "transparency") != "transparent" && text(v, "status") != "cancelled" && !v["attendees"].as_array().into_iter().flatten().any(no)
 }
@@ -50,6 +50,9 @@ impl State {
 
     /// What someone has in this time. None: this account can't see them.
     fn times(&self, whose: &str, id: &str, from: i64, to: i64) -> Option<Vec<Value>> {
+        if let Some(r) = self.rooms.iter().find(|r| r.address == id) {
+            return (r.account == whose && r.shares).then(|| self.in_room(r, from, to));
+        }
         if let Some(c) = self.accounts.get(whose)?.calendars.iter().find(|c| text(&c.item, "id") == id) {
             return Some(c.each_day(from, to));
         }

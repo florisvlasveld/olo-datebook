@@ -1505,3 +1505,66 @@ other: {0}에서 {1}의 ‘바쁨’ 블록 {n}개를 거부했습니다.
 
 “{}” would change {n} “Busy” blocks in {}.
 other: ‘{0}’ 때문에 {1}의 ‘바쁨’ 블록 {n}개가 변경됩니다.
+
+Room
+회의실
+
+Add a room
+회의실 추가
+
+A room, or its address
+회의실 또는 회의실 주소
+
+Book {}
+{} 예약
+
+Add Room
+회의실 추가
+
+Change Room
+회의실 변경
+
+Remove Room
+회의실 제거
+
+Choose Another
+다른 회의실 선택
+
+taken
+예약됨
+
+taken until {}
+{}까지 예약됨
+
+taken {} of {} times
+{1}번 중 {0}번 예약됨
+
+{} is taken
+{}: 예약됨
+
+{} is taken until {}
+{0}: {1}까지 예약됨
+
+{} is taken {} of {} times
+{0}: {2}번 중 {1}번 예약됨
+
+{} said no
+{} 예약이 거절됨
+
+No room is known yet. In Google Calendar you can add one with Other calendars ▸ Browse resources, or paste its address here.
+아직 알려진 회의실이 없습니다. Google Calendar의 다른 캘린더 ▸ 리소스 찾아보기에서 추가하거나 여기에 주소를 붙여넣으세요.
+
+None of your rooms is called that. The address of another one can be pasted here.
+그런 이름의 회의실이 없습니다. 다른 회의실의 주소를 여기에 붙여넣을 수 있습니다.
+
+This event has a room, or one of its days does, so it can’t go to another account.
+이 일정 또는 그중 하루에 회의실이 있어 다른 계정으로 옮길 수 없습니다.
+
+{}. It has no room now.
+{}. 이제 회의실이 없습니다.
+
+{n} people
+other: {n}명
+
+{}, and {n} more days. They have no room now.
+other: {} 외 {n}일. 이제 회의실이 없습니다.

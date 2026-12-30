@@ -147,6 +147,7 @@ pub fn why(no: &No) -> String {
         No::Rule => w("This event repeats in a way that can’t follow to that day.").into(),
         No::Guests => w("Google didn’t send all guests of this event, so they can’t be changed here.").into(),
         No::Meeting => w("This event has guests, or one of its days does, so it can’t go to another account.").into(),
+        No::Room => w("This event has a room, or one of its days does, so it can’t go to another account.").into(),
         No::Off => w("Changes are off.").into(),
         No::Store(Trouble::DiskFull) => w("The disk is full. Nothing was changed.").into(),
         No::Store(e) => say!("Nothing was changed: {}", e),
@@ -1175,9 +1176,9 @@ impl Main {
     }
 
     /// Whether an event can go to that calendar: not to another account
-    /// when it has guests, who would get a cancellation.
+    /// when it has guests, who would get a cancellation, or a room.
     pub fn can_move(&self, h: &Happening, to: &Calendar) -> bool {
-        self.takes(to) && self.copy_for(h, Touch::Rest).is_ok_and(|on| on.event.kind == Kind::Ordinary && (change::is_one_move(&on.event.calendar, &to.id) || on.event.others().next().is_none() && self.book.told(&on.event) == 0))
+        self.takes(to) && self.copy_for(h, Touch::Rest).is_ok_and(|on| on.event.kind == Kind::Ordinary && (change::is_one_move(&on.event.calendar, &to.id) || on.event.others().next().is_none() && datebook_core::rooms::of(&on.event).next().is_none() && self.book.told(&on.event) == 0))
     }
 
     /// The same event again: beside it, or at another time.

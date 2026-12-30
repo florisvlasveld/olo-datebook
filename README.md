@@ -102,6 +102,9 @@ then shows your calendars and sends no change to them.
   is free at the time you type.
 - Find a Time (F) puts your guests' days beside yours and lists the times that
   suit everyone. A guest whose times you can't see is marked as such.
+- Add ▸ Room in the card of an event, and Room in New Event, book a meeting room of your
+  organisation at Google. The list has the rooms you use most, and says which are free then. When
+  a room says no, Datebook tells you, and Choose Another puts another in its place.
 - View ▸ Colleague… shows when somebody is busy, beside your own days.
 - Event ▸ Show as Busy In puts a private “Busy” in another calendar of yours, such
   as your work calendar. It goes along when you move the event.
@@ -174,10 +177,14 @@ datebook --update                   the same, and installs it
   Google refuses that. You can change a duplicate.
 - Focus time, out of office and working locations need an account of an
   organisation. Google gives them to no one else.
+- The list of meeting rooms has the ones in your events of the past year, and those whose calendar
+  you added in Google Calendar. Olo's sign-in can't ask for all of them, so paste the address of
+  another one. At a CalDAV server a room is only shown.
 - A whole-day event rings only for reminders you added to it. Google tells no
   other program about the standard ones that its own apps use.
 - Datebook is new. It was tried with two real accounts, also with invitations and
-  replies between them. A whole calendar as busy was tried from Fastmail into Google.
+  replies between them, and one meeting room. A whole calendar as busy was tried from
+  Fastmail into Google.
   The other directions, a “Busy” block for a single event, and moving an event to
   another account were only tried with a stand-in server.
 - CalDAV was tried with an account at Fastmail, also with invitations and replies between it and

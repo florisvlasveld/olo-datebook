@@ -1,17 +1,18 @@
 //! The New Event window: a line is typed, and the event it makes shows
 //! under it and in the week.
 
-use std::{ops::Range, rc::Rc, sync::Arc};
+use std::{ops::Range, rc::Rc, sync::Arc, time::Duration};
 
 use datebook_core::{
     Book, CalId,
     account::{keeper_name, login},
-    change::{Act, Draft, Mail, No, Parts},
+    change::{self, Act, Draft, Mail, No, Parts},
     days::{Happening, Pick, between, midnight},
     model::{Access, Calendar, Decline, Event, Guard, Kind, Rgb, Work},
     net::{Fault, Mode, READ_ONLY},
     people::{self, Sees, Span},
     queue::Done,
+    rooms::{self as places, Question, Room},
     sets::Sets,
     status,
     typed::{self, Named, Person, Typed},
@@ -44,6 +45,7 @@ use crate::{
     marks::{self, Mark, SIGN},
     others::{GREY, about, first_word, seconds},
     plan::unheard,
+    rooms::{self, Heard},
     say,
     win::{self, Main, Settings, colour_of},
     words::{self, away, count, plus, w},
@@ -62,6 +64,8 @@ const LANE: f32 = 19.0;
 const LANES: usize = 8;
 /// So many days are asked about at once, from a week before the event's.
 const DAYS: i32 = 21;
+/// Rooms are asked for once the line stands still for this long.
+const STILL: Duration = Duration::from_millis(250);
 
 /// The width of the rows' names, which takes the longest of them: Dutch
 /// has "Uitnodigingen".
@@ -69,7 +73,7 @@ fn labels() -> f32 {
     thread_local!(static WIDE: std::cell::Cell<(&'static str, f32)> = const { std::cell::Cell::new(("", LABELS)) });
     let language = words::language();
     if WIDE.get().0 != language {
-        let all = [w("Kind"), w("When"), w("Repeat"), w("Calendar"), w("Place"), w("Guests"), w("Invitations"), w("Reminder"), w("Notes")];
+        let all = [w("Kind"), w("When"), w("Repeat"), w("Calendar"), w("Place"), w("Room"), w("Guests"), w("Invitations"), w("Reminder"), w("Notes")];
         let widest = all.iter().map(|t| style::text_width_app(t, style::PLAIN_SIZE, &marks::plain()).ceil() + 8.0).fold(LABELS, f32::max);
         WIDE.set((language, widest));
     }
@@ -190,7 +194,7 @@ impl Known {
     fn crossing(&self, h: &Happening) -> Vec<Happening> {
         let shows = |c: &Calendar| self.sets.shows(c);
         let all = between(&self.book, &h.start, &h.end, &Pick { calendar: &shows, declined: false });
-        all.into_iter().filter(|o| !o.all_day && !o.event.free && o.overlaps(h)).collect()
+        all.into_iter().filter(|o| !o.all_day && !o.event.free && o.overlaps(h) && !places::only(&self.book, o)).collect()
     }
 }
 
@@ -198,6 +202,7 @@ impl Known {
 enum Field {
     When,
     Place,
+    Room,
     Guests,
 }
 
@@ -213,6 +218,10 @@ pub enum Msg {
     Times(u64, Box<Result<Vec<people::Person>, (String, Fault)>>),
     /// That isn't there yet, and it takes long enough to say so.
     Late(u64),
+    /// The same of rooms, and that it is time to ask.
+    Rooms(u64, Result<Vec<Option<Vec<Span>>>, Fault>),
+    RoomsLate(u64),
+    RoomsNow(u64),
 }
 
 /// When the guests are busy, as far as it was heard.
@@ -260,6 +269,8 @@ pub struct Saved {
     calendar: Option<String>,
     place: Option<String>,
     guests: Vec<(String, String)>,
+    /// The rooms that are booked with it: account, address and name.
+    rooms: Vec<(String, String, String)>,
     kind: String,
     declines: Option<u8>,
     /// What the line was at first.
@@ -367,6 +378,15 @@ pub struct Quick {
     calendar: Option<CalId>,
     place: Option<String>,
     guests: Vec<(String, String)>,
+    /// The rooms that were chosen: account, address and name.
+    booked: Vec<(String, String, String)>,
+    /// Those that the event's account knows. None: not looked for yet.
+    known_rooms: Option<(String, Rc<Vec<Room>>)>,
+    heard: Heard,
+    /// Which of a list Return takes.
+    at: usize,
+    /// Numbers the changes, until rooms are asked for.
+    still: u64,
     kind: Kind,
     declines: Decline,
     field: Option<(Field, Child<TextField>)>,
@@ -480,7 +500,7 @@ pub fn typed(v: &mut Main, t: Told2Main, cx: &mut Cx<Main>) {
 
 impl Quick {
     fn new(cx: &mut Cx<Self>, saved: Saved, to: Option<Messenger<win::Msg>>) -> Quick {
-        let Saved { text, plain, from, when, calendar, place, guests, kind, declines, first, stays, given, offers, account, file } = saved;
+        let Saved { text, plain, from, when, calendar, place, guests, rooms, kind, declines, first, stays, given, offers, account, file } = saved;
         let kind = kind_of(&kind);
         let line = text_field(cx, |f| f.name(w("New Event")).hint(hint(kind)).with_text(text.clone()));
         cx.subscribe(&line, |_: &mut Quick, e: &TextFieldEvent, cx| match e {
@@ -508,6 +528,11 @@ impl Quick {
             calendar: None,
             place: None,
             guests,
+            booked: rooms,
+            known_rooms: None,
+            heard: Heard::default(),
+            at: 0,
+            still: 0,
             kind,
             declines: Decline::Nothing,
             field: None,
@@ -549,7 +574,7 @@ impl Quick {
 
     /// Another event in its place, unless something was done here already.
     fn instead(&mut self, s: Saved, cx: &mut Cx<Self>) {
-        let set = self.when.is_some() || self.calendar.is_some() || self.place.is_some() || !self.guests.is_empty() || self.field.is_some() || self.kind != Kind::Ordinary;
+        let set = self.when.is_some() || self.calendar.is_some() || self.place.is_some() || !self.guests.is_empty() || !self.booked.is_empty() || self.field.is_some() || self.kind != Kind::Ordinary;
         if set || self.made || self.line_text(cx) != self.first {
             return;
         }
@@ -629,6 +654,14 @@ impl Quick {
                     d.guests.push(g.clone());
                 }
             }
+            // (The name of a room that is booked isn't an address as well.)
+            for (_, address, name) in self.booked.iter().filter(|r| *r.0 == *d.calendar.account) {
+                let room = Room { address: address.clone(), name: name.clone(), times: 0 };
+                if places::named(std::slice::from_ref(&room), &d.place).is_some() {
+                    d.place.clear();
+                }
+                d.guests.push((address.clone(), name.clone()));
+            }
             if self.kind != Kind::Ordinary {
                 d.guests.clear();
                 // (Without a time it is for the whole day, as people say it.)
@@ -669,12 +702,89 @@ impl Quick {
             let f = self.draft.as_ref().map(|d| Box::new(Fresh { calendar: d.calendar.clone(), event: event(d), touched: true, sent: false }));
             to.send(win::Msg::Typed(Box::new(Told2Main::Shows(f))));
         }
+        // (The calendar it goes in now has no rooms.)
+        if self.home().is_none() && self.field.as_ref().is_some_and(|f| f.0 == Field::Room) {
+            self.field = None;
+            self.line.focus(cx);
+        }
         self.ask(cx);
+        self.ask_rooms(self.field.as_ref().is_some_and(|f| f.0 == Field::Room), cx);
         cx.invalidate();
+    }
+
+    /// Whose rooms the event can have. None: there are none for it.
+    fn home(&self) -> Option<String> {
+        let c = &self.draft.as_ref().filter(|_| self.kind == Kind::Ordinary)?.calendar;
+        (change::is_google(c) && status::home(&self.known.book, &c.account).is_some()).then(|| c.account.to_string())
+    }
+
+    /// The rooms of that account. They are looked for once.
+    fn rooms(&mut self) -> Rc<Vec<Room>> {
+        let Some(home) = self.home() else { return Rc::default() };
+        if self.known_rooms.as_ref().is_none_or(|k| k.0 != home) {
+            let all = places::known(&self.known.book, &home, &self.known.now);
+            self.known_rooms = Some((home, Rc::new(all)));
+        }
+        self.known_rooms.as_ref().map(|k| k.1.clone()).unwrap_or_default()
+    }
+
+    /// The room that the place is about, when it isn't booked.
+    fn offered(&mut self) -> Option<Room> {
+        let all = self.rooms();
+        let d = self.draft.as_ref()?;
+        let room = places::named(&all, &d.place)?;
+        (!d.guests.iter().any(|g| g.0.eq_ignore_ascii_case(&room.address))).then(|| room.clone())
+    }
+
+    /// Asks when the rooms are taken that show, and those of an open list.
+    fn ask_rooms(&mut self, now: bool, cx: &mut Cx<Self>) {
+        let (all, offered) = (self.rooms(), self.offered());
+        let (Some(home), Some(d), Some(h)) = (self.home(), &self.draft, &self.shows) else { return };
+        let mut who: Vec<String> = d.guests.iter().filter(|g| places::is_room(&g.0)).map(|g| g.0.to_lowercase()).chain(offered.map(|r| r.address)).collect();
+        if self.field.as_ref().is_some_and(|f| f.0 == Field::Room) {
+            for r in all.iter().filter(|r| !who.contains(&r.address)).map(|r| r.address.clone()).collect::<Vec<_>>() {
+                who.push(r);
+            }
+        }
+        let q = Question { who, times: places::times(h, &h.event.repeat), ..Question::default() };
+        if self.made || self.heard.has(&home, &q) {
+            return;
+        }
+        if !now {
+            self.still += 1;
+            return cx.after(STILL, Msg::RoomsNow(self.still));
+        }
+        let Some(run) = self.heard.wants(&home, &q) else { return };
+        cx.work(move || places::ask_from(&home, &q), move |r| Msg::Rooms(run, r));
+        cx.after(win::LATE, Msg::RoomsLate(run));
+    }
+
+    /// The rooms under the field, for what is typed in it.
+    fn listed(&self, text: &str) -> Vec<Room> {
+        let (Some((_, all)), Some(d)) = (&self.known_rooms, &self.draft) else { return Vec::new() };
+        rooms::offers(all, text, &self.heard, &d.guests.iter().map(|g| g.0.clone()).collect::<Vec<_>>()).into_iter().map(|r| r.0).collect()
+    }
+
+    /// Books a room with the event.
+    fn book(&mut self, address: &str, cx: &mut Cx<Self>) {
+        let all = self.rooms();
+        let Some(home) = self.home().filter(|_| places::is_room(address)) else { return };
+        if !self.booked.iter().any(|b| b.1.eq_ignore_ascii_case(address)) {
+            let name = all.iter().find(|r| r.address.eq_ignore_ascii_case(address)).map(|r| r.name.clone()).unwrap_or_default();
+            self.booked.push((home, address.to_lowercase(), name));
+        }
+        self.work_out(cx);
+    }
+
+    /// How many people it invites.
+    fn invited(&self) -> usize {
+        self.draft.as_ref().map_or(0, invited)
     }
 
     /// Asks when the guests are busy, for those it isn't known of yet.
     fn ask(&mut self, cx: &mut Cx<Self>) {
+        // (A room that is only offered has its day in the strip too.)
+        let offered = self.offered().map(|r| r.address);
         let Some((d, h)) = self.draft.as_ref().zip(self.shows.as_ref()).filter(|_| !self.made) else { return };
         let t = &mut self.times;
         if t.from.is_none_or(|f| !(0..DAYS).contains(&away(h.first_day(), f))) {
@@ -682,7 +792,7 @@ impl Quick {
             let from = plus(win::week_of(h.first_day(), self.known.book.week_start()), -7);
             *t = Times { from: Some(from), run: t.run, ..Times::default() };
         }
-        let missing: Vec<String> = d.guests.iter().filter(|g| t.of(&g.0).is_none()).map(|g| g.0.clone()).collect();
+        let missing: Vec<String> = d.guests.iter().map(|g| g.0.clone()).chain(offered).filter(|a| t.of(a).is_none()).collect();
         // (Nor is it asked again right after a server didn't say.)
         if missing.is_empty() || missing == t.asking {
             return;
@@ -696,7 +806,8 @@ impl Quick {
         t.of = accounts.first().map(|a| keeper_name(a).to_owned()).unwrap_or_default();
         t.asking.clone_from(&missing);
         let run = t.run;
-        cx.work(move || people::ask_from(&accounts, &missing, within, None), move |r| Msg::Times(run, Box::new(r)));
+        let home = d.calendar.account.to_string();
+        cx.work(move || people::ask_for(&home, &accounts, &missing, within, None), move |r| Msg::Times(run, Box::new(r)));
         cx.after(win::LATE, Msg::Late(run));
     }
 
@@ -718,7 +829,7 @@ impl Quick {
     }
 
     /// The guests' parts of the strip.
-    fn lanes(&self, d: &Draft, (from, to): Span) -> Vec<Lane> {
+    fn lanes(&self, guests: &[(String, String)], (from, to): Span) -> Vec<Lane> {
         let t = &self.times;
         let lane = |(address, name): &(String, String)| {
             let known = t.of(address);
@@ -733,18 +844,21 @@ impl Quick {
             };
             let busy = known.map(|p| people::together(p.busy.iter().map(|b| (b.from.max(from), b.to.min(to))).collect())).unwrap_or_default();
             let name = if name.is_empty() { address } else { name };
+            if places::is_room(address) {
+                return Lane { name: places::parts(name).0.to_owned(), called: places::short(name).to_owned(), busy, says };
+            }
             // (Two of one name have the rest of it too.)
             let first = first_word(name);
-            let alone = d.guests.iter().filter(|g| first_word(&g.1).eq_ignore_ascii_case(first)).count() < 2;
+            let alone = guests.iter().filter(|g| first_word(&g.1).eq_ignore_ascii_case(first)).count() < 2;
             Lane { name: name.clone(), called: if alone { first } else { name }.to_owned(), busy, says }
         };
         // (With too many of them, those who share nothing go first.)
-        let hides = |n: &usize| t.of(&d.guests[*n].0).is_some_and(|p| p.sees == Sees::Nothing);
-        let mut on: Vec<usize> = (0..d.guests.len()).collect();
+        let hides = |n: &usize| t.of(&guests[*n].0).is_some_and(|p| p.sees == Sees::Nothing);
+        let mut on: Vec<usize> = (0..guests.len()).collect();
         on.sort_by_key(hides);
         on.truncate(LANES);
         on.sort_unstable();
-        on.into_iter().map(|n| lane(&d.guests[n])).collect()
+        on.into_iter().map(|n| lane(&guests[n])).collect()
     }
 
     /// Who the file names beside the person, by what they are called here.
@@ -784,7 +898,7 @@ impl Quick {
 
     /// Why the guests can't be invited from the calendar it goes in.
     fn no_guests(&self) -> Option<String> {
-        self.draft.as_ref().filter(|d| !d.guests.is_empty()).and_then(|d| acts::no_guests(&self.known.book, &d.calendar))
+        self.draft.as_ref().filter(|d| invited(d) > 0).and_then(|d| acts::no_guests(&self.known.book, &d.calendar))
     }
 
     fn become_kind(&mut self, kind: Kind, cx: &mut Cx<Self>) {
@@ -800,7 +914,7 @@ impl Quick {
         self.keep(cx);
         let ready = self.ready(cx);
         // (A server that mails by itself does so, whatever it is told.)
-        let quiet = |d: &Draft| mail == Mail::Nobody && !d.guests.is_empty() && acts::mailer(&d.calendar).is_some();
+        let quiet = |d: &Draft| mail == Mail::Nobody && invited(d) > 0 && acts::mailer(&d.calendar).is_some();
         let Some(d) = self.draft.as_ref().filter(|d| ready && !quiet(d)) else { return };
         let Some((event, days)) = &self.event else { return };
         let act = step(d, event, days, mail);
@@ -836,20 +950,29 @@ impl Quick {
 
     fn edit(&mut self, k: Field, cx: &mut Cx<Self>) {
         self.keep(cx);
+        if k == Field::Room && self.home().is_none() {
+            return;
+        }
         let (name, hint, text) = match k {
             Field::When => (w("When"), w("fri 9-10:30 or for 2 hours"), String::new()),
             Field::Place => (w("Place"), w("A room, an address or a link"), self.draft.as_ref().map(|d| d.place.clone()).unwrap_or_default()),
+            Field::Room => (w("Room"), w("A room, or its address"), String::new()),
             Field::Guests => (w("Guest"), w("A name or a mail address"), String::new()),
         };
         let f = text_field(cx, |f| f.name(name).hint(hint).with_text(text));
-        cx.subscribe(&f, |_: &mut Quick, e: &TextFieldEvent, cx| {
+        cx.subscribe(&f, |v: &mut Quick, e: &TextFieldEvent, cx| {
             if matches!(e, TextFieldEvent::Changed) {
+                v.at = 0;
                 cx.invalidate();
             }
         });
         f.update(cx, |f, cx| f.caret_to_end(cx));
         f.focus(cx);
-        self.field = Some((k, f));
+        (self.field, self.at) = (Some((k, f)), 0);
+        if k == Field::Room {
+            self.heard.renew();
+            self.ask_rooms(true, cx);
+        }
         cx.invalidate();
     }
 
@@ -857,6 +980,18 @@ impl Quick {
     fn taken(&mut self, cx: &mut Cx<Self>) {
         let Some((k, f)) = &self.field else { return };
         let text = f.read(cx).text().trim().to_owned();
+        if *k == Field::Room {
+            let picked = self.listed(&text).into_iter().nth(self.at).map(|r| r.address).or_else(|| Some(text.clone()).filter(|t| places::is_room(t)));
+            if picked.is_none() && !text.is_empty() {
+                return;
+            }
+            self.field = None;
+            if let Some(address) = picked {
+                self.book(&address, cx);
+            }
+            self.line.focus(cx);
+            return cx.invalidate();
+        }
         if text.is_empty() || *k == Field::Place || *k == Field::When && self.reads(&text).is_some() || *k == Field::Guests && self.guest(&text).is_some() {
             self.keep(cx);
             self.line.focus(cx);
@@ -879,6 +1014,9 @@ impl Quick {
         match k {
             Field::When if !text.is_empty() => self.when = self.reads(&text).or(self.when.take()),
             Field::Place => self.place = Some(text),
+            Field::Room if places::is_room(&text) => return self.book(&text, cx),
+            // (The address of a room, among the guests.)
+            Field::Guests if places::is_room(&text) => return self.book(&text, cx),
             Field::Guests if !text.is_empty() => {
                 if let Some(g) = self.guest(&text) {
                     self.guests.push(g);
@@ -938,6 +1076,12 @@ impl Quick {
             "when" => self.edit(Field::When, cx),
             "place" => self.edit(Field::Place, cx),
             "guests" => self.edit(Field::Guests, cx),
+            "room" => self.edit(Field::Room, cx),
+            "book" => self.book(rest, cx),
+            "unbook" => {
+                self.booked.retain(|b| b.1 != rest);
+                self.work_out(cx);
+            }
             // (The one of a file that is there already.)
             "there" => match self.file.as_ref().and_then(|f| f.there.as_ref()) {
                 Some((key, ..)) => crate::service::show(key, None),
@@ -955,6 +1099,10 @@ impl Quick {
             // (One, or all that are offered.)
             "invite" => {
                 for one in rest.split(',') {
+                    if places::is_room(one) {
+                        self.book(one, cx);
+                        continue;
+                    }
                     let offered = self.offers.iter().position(|o| o.0 == one).map(|n| self.offers.remove(n));
                     let named = offered.map(|(a, n)| (a.clone(), Some(self.known.name_of(&a)).filter(|k| !k.is_empty()).unwrap_or(n)));
                     self.guests.extend(named.or_else(|| self.guest(one)));
@@ -973,7 +1121,12 @@ impl Quick {
 
 /// The new event, with its days that are otherwise.
 fn step(d: &Draft, event: &Value, days: &[(Value, Parts)], mail: Mail) -> Act {
-    datebook_core::files::act([(event, days)], &d.calendar, (!d.guests.is_empty()).then_some(mail))
+    datebook_core::files::act([(event, days)], &d.calendar, (invited(d) > 0).then_some(mail))
+}
+
+/// How many people an event invites. A room isn't one.
+fn invited(d: &Draft) -> usize {
+    d.guests.iter().filter(|g| !places::is_room(&g.0)).count()
 }
 
 /// No more than three names, or two and how many more.
@@ -1224,6 +1377,7 @@ impl View for Quick {
         match message {
             Msg::Told => {
                 self.known = Known::new(hub().book(), Settings::shared());
+                self.known_rooms = None;
                 if self.times.trouble.is_some() {
                     self.times.asking.clear();
                 }
@@ -1247,6 +1401,25 @@ impl View for Quick {
                 cx.invalidate();
             }
             Msg::Times(..) | Msg::Late(_) => {}
+            Msg::Rooms(run, said) => {
+                // (The marked one stays marked, wherever it stands now.)
+                let text = self.field.as_ref().map(|f| f.1.read(cx).text().trim().to_owned()).unwrap_or_default();
+                let was = self.listed(&text).into_iter().nth(self.at).filter(|_| self.at > 0);
+                if self.heard.heard(run, said) {
+                    self.at = was.and_then(|w| self.listed(&text).iter().position(|r| r.address == w.address)).unwrap_or(0);
+                    cx.invalidate();
+                }
+            }
+            Msg::RoomsLate(run) => {
+                if self.heard.is_late(run) {
+                    cx.invalidate();
+                }
+            }
+            Msg::RoomsNow(n) => {
+                if n == self.still {
+                    self.ask_rooms(true, cx);
+                }
+            }
             Msg::Made(m) => {
                 let (done, open) = *m;
                 match done {
@@ -1282,6 +1455,7 @@ impl View for Quick {
             calendar: self.calendar.as_ref().map(CalId::key),
             place: self.place.clone(),
             guests: self.guests.clone(),
+            rooms: self.booked.clone(),
             kind: word_of(self.kind).into(),
             declines: DECLINES.iter().position(|d| *d == self.declines).map(|n| n as u8),
             first: Some(self.first.clone()),
@@ -1337,6 +1511,7 @@ impl View for Quick {
         col = col.child(line);
 
         let mut rows: Vec<Element> = Vec::new();
+        let offered = self.offered();
         let open = self.field.as_ref().map(|f| f.0);
         let field = |v: &Quick, label: SharedString, mark: Mark, cx: &mut Cx<Quick>| -> Element {
             let Some((k, f)) = &v.field else { return div().into_element() };
@@ -1351,11 +1526,12 @@ impl View for Quick {
                     None if text.is_empty() => (None, false),
                     None => (Some(w("That isn’t a time Datebook knows.")), true),
                 },
+                Field::Guests if places::is_room(&text) => (Some(say!("Book {}", text).into()), false),
                 Field::Guests => match v.guest(&text) {
                     Some((a, n)) if !text.is_empty() => (Some(say!("Return invites {}", if n.is_empty() { a } else { format!("{n}, {a}") }).into()), false),
                     _ => (None, false),
                 },
-                Field::Place => (None, false),
+                Field::Place | Field::Room => (None, false),
             };
             let left = cx.listener(|v: &mut Quick, on: &bool, cx| {
                 if !on {
@@ -1376,9 +1552,21 @@ impl View for Quick {
             // (Before the default button has it: Return here closes the
             // field, and adds nothing yet.)
             let taken = cx.listener(|v: &mut Quick, e: &KeyDownEvent, cx| {
-                if e.keystroke.key == "enter" {
+                let by: isize = match e.keystroke.key.as_str() {
+                    "enter" => {
+                        cx.stop_propagation();
+                        return v.taken(cx);
+                    }
+                    "up" => -1,
+                    "down" => 1,
+                    _ => return,
+                };
+                let Some(text) = v.field.as_ref().filter(|f| f.0 == Field::Room).map(|f| f.1.read(cx).text().trim().to_owned()) else { return };
+                let n = v.listed(&text).len();
+                if n > 0 {
+                    v.at = (v.at as isize + by).clamp(0, n as isize - 1) as usize;
                     cx.stop_propagation();
-                    v.taken(cx);
+                    cx.invalidate();
                 }
             });
             let field = div().absolute().left(px(values_at() - 6.0)).right(px(0.0)).top(px(0.0)).bottom(px(0.0)).capture_key_down(taken).on_focus_changed(left).child(TextControl::new(cx, f).width(INNER - values_at() + 6.0).error(bad));
@@ -1450,6 +1638,40 @@ impl View for Quick {
                 row.empty = place.is_empty();
                 rows.push(row.view(cx));
             }
+            if let Some(home) = self.home() {
+                let mut label = w("Room");
+                for (address, name) in d.guests.iter().filter(|g| places::is_room(&g.0)) {
+                    let name = if name.is_empty() { address } else { name };
+                    let mut row = Row::new(&format!("room-{address}"), std::mem::take(&mut label), Mark::Door, places::parts(name).0, "");
+                    row.cross = self.booked.iter().any(|b| b.1 == *address).then(|| format!("unbook:{address}"));
+                    row.more = self.heard.of(address).said(&h.start);
+                    row.keeps = !row.more.is_empty();
+                    rows.push(row.view(cx));
+                }
+                let named = offered.as_ref();
+                if open == Some(Field::Room) {
+                    rows.push(field(self, label, Mark::Door, cx));
+                    let f = self.field.as_ref().map(|f| f.1.read(cx).text().trim().to_owned()).unwrap_or_default();
+                    let there: Vec<String> = d.guests.iter().map(|g| g.0.clone()).collect();
+                    let all = self.known_rooms.as_ref().filter(|k| k.0 == home).map(|k| k.1.clone()).unwrap_or_default();
+                    let wide = INNER - values_at() + 6.0;
+                    let picked = |v: &mut Quick, r: &Room, cx: &mut Cx<Quick>| {
+                        v.field = None;
+                        v.book(&r.address, cx);
+                        v.line.focus(cx);
+                    };
+                    let (list, _) = rooms::list(&all, &f, &self.heard, &there, self.at, &h.start, (wide, ROW), (style::PLAIN_SIZE, style::DETAIL_SIZE), picked, cx);
+                    rows.push(div().w_full().flex_shrink_0().pl(px(values_at() - 6.0)).pb(px(m::TIGHT)).child(list).into_element());
+                } else if let Some(r) = named {
+                    let mut row = Row { link: true, ..Row::new("book", label, Mark::Door, say!("Book {}", r.called()), format!("book:{}", r.address)) };
+                    row.more = self.heard.of(&r.address).said(&h.start);
+                    row.keeps = !row.more.is_empty();
+                    rows.push(row.view(cx));
+                } else if !label.is_empty() {
+                    rows.push(Row { empty: true, ..Row::new("room", label, Mark::Door, w("Add a room").to_string(), "room") }.view(cx));
+                }
+            }
+            let people: Vec<(String, String)> = d.guests.iter().filter(|g| !places::is_room(&g.0)).cloned().collect();
             let mut label = w("Guests");
             // (Who a file names is said, and not asked.)
             let named = self.in_file();
@@ -1458,8 +1680,8 @@ impl View for Quick {
                 (row.more, row.keeps) = (w("not invited").into(), true);
                 rows.push(row.view(cx));
             }
-            let widest = d.guests.iter().map(|(a, n)| style::text_width_app(if n.is_empty() { a } else { n }, style::PLAIN_SIZE, &marks::plain()).ceil()).fold(0.0, f32::max);
-            for (address, name) in &d.guests {
+            let widest = people.iter().map(|(a, n)| style::text_width_app(if n.is_empty() { a } else { n }, style::PLAIN_SIZE, &marks::plain()).ceil()).fold(0.0, f32::max);
+            for (address, name) in &people {
                 let mut row = Row::new(&format!("guest-{address}"), std::mem::take(&mut label), Mark::People, if name.is_empty() { address } else { name }.clone(), "");
                 row.cross = self.guests.iter().any(|g| g.0 == *address).then(|| format!("leave-out:{address}"));
                 let has = self.has(&(address.clone(), name.clone()), h);
@@ -1490,7 +1712,7 @@ impl View for Quick {
                     false => Row { link: true, ..Row::new("offer", label, Mark::Plus, say!("Invite {}", words::list(names)), format!("invite:{}", addresses.join(","))) },
                     true => Row { empty: true, ..Row::new("guests", label, Mark::Plus, w("Add a guest").to_string(), "guests") },
                 };
-                if row.label.is_empty() && !row.link && !d.guests.is_empty() {
+                if row.label.is_empty() && !row.link && !people.is_empty() {
                     row.value = w("Add another").into();
                 }
                 rows.push(row.view(cx));
@@ -1515,9 +1737,10 @@ impl View for Quick {
             let (from, to) = (datebook_core::days::midnight(day, zone), datebook_core::days::midnight(plus(day, 1), zone));
             let mut mine = h.clone();
             mine.colours = vec![self.known.colour(&d.calendar)];
-            let all: Vec<Happening> = between(&self.known.book, &from, &to, &Pick { calendar: &shows, declined: false }).into_iter().filter(|h| !h.all_day).collect();
-            let lanes = self.lanes(d, (seconds(&from), seconds(&to)));
-            col = col.child(strip(all, mine, lanes, d.guests.len()));
+            let all: Vec<Happening> = between(&self.known.book, &from, &to, &Pick { calendar: &shows, declined: false }).into_iter().filter(|h| !h.all_day && !places::only(&self.known.book, h)).collect();
+            let others: Vec<(String, String)> = d.guests.iter().cloned().chain(offered.map(|r| (r.address, r.name))).collect();
+            let lanes = self.lanes(&others, (seconds(&from), seconds(&to)));
+            col = col.child(strip(all, mine, lanes, others.len()));
         } else {
             // (What a file says can be read where nothing can be added.)
             if let Some((f, h)) = self.file.as_ref().and_then(|f| Some((&f.found, crate::files::shown(&f.found)?))) {
@@ -1544,7 +1767,7 @@ impl View for Quick {
             col = col.child(div().pt(px(m::TIGHT)).child(StringView::new(t).small(true).wrap(true).color(style::c(p.hue_text(Hue::Red)))));
         }
 
-        let n = self.draft.as_ref().map_or(0, |d| d.guests.len());
+        let n = self.invited();
         let verb: SharedString = if n > 0 { count(n, "Invite 1 Person", "Invite {n} People").into() } else { w("Add Event") };
         let ready = self.ready(cx);
         let least = button_width(&w("Cancel"), false).max(button_width(&w("Add Event"), false));

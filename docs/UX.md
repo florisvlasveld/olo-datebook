@@ -331,6 +331,56 @@ and the days. It works on the open card, also of an event that isn't made yet.
 - A click in the hours puts the event there. Back to the Event, with This Time keeps it.
   Escape puts everything back. Nobody hears of anything before you send it.
 
+### Meeting rooms
+
+Approved on 2026-12-30 and built that day.
+
+At Google a room is a guest with an address of its own. It answers by itself, within seconds: yes
+when it is free and you may book it, and otherwise no. Here a room has a line of its own, with a door.
+
+**Choosing.** Add ▸ Room in the card, and the row Room in New Event, open a field with a list
+under it. First come the rooms you use most that are free then, each with how many people fit and
+what it has, then the others: “taken until 14:30”, or “not shared” when Google doesn't say. Typing
+looks through all the names, and Return takes the marked one. A room that is taken can be chosen too,
+because its answer is Google's to give. For a series it says “taken 2 of 8 times”.
+
+**Which rooms.** Those in your events of the past year, and the room calendars that you added in
+Google (Other calendars ▸ Browse resources). The address of any other room can be pasted, here or
+under Guests. Each account has its own rooms. Room is only offered for an organisation's account,
+because Google has rooms for no one else. When no room is known, the field says how to add one.
+
+**On the card**
+
+| The room | Its line |
+| --- | --- |
+| Said yes | Its name, with a tick |
+| Hasn't answered yet | Its name, with the sign of a guest who hasn't |
+| Said no, and there is no other | “HAR-1-Quay Room said no” in amber, with Choose Another |
+| Said no, and another said yes | Its name, quiet, with a cross |
+| Is taken at a new time that wasn't sent yet | “HAR-1-Quay Room is taken until 15:30” in amber, with Choose Another |
+
+- The cross under the pointer takes a room off, and a right click has Remove Room and Copy Address.
+- Choose Another puts one room in the place of the other. That is one step for Undo.
+- Google writes the rooms that said yes in the event's place too. The line Place then only shows what
+  else is there, such as an address, and typing there leaves the rooms alone.
+
+**Who gets mail.** For a room alone nobody is asked anything, as for an event without guests. With
+guests, a room is a change as any other: Send Changes or Save Without Mail.
+
+**When a room says no** to an event of your own that is still to come, a notification says so:
+“HAR-1-Quay Room said no”, “Cover meeting, tomorrow at 14:00. It has no room now.”, with Show and
+Choose Another. It waits three minutes, because Google may find another room by itself.
+
+**In New Event** “at Quay Room” is a place, as always. When you have a room with that name,
+the row Room offers to book it, and says whether it is free. It never does so by itself. A
+room has its day in the strip, as a guest has.
+
+**In Find a Time** a room has a column, with a door in the place of a letter. A time when
+everyone is free is one when the room is free as well. Working hours don't count for a room.
+
+**A room's own calendar**, when you show it, isn't your time. What is in it no longer counts
+for “Overlaps”, “You’re free” and Find a Time, unless you are in it yourself.
+
 ### Colleagues beside your own days
 
 View ▸ Colleague… or Add a Colleague under Calendars asks for a name or address. In the

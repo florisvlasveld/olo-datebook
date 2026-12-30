@@ -16,7 +16,7 @@ use datebook_core::{
     days::{self, Happening, Pick, between, neighbour},
     model::{Access, Calendar, Id, Reply},
     net::Fault,
-    people::{Hours, Person},
+    people::{Hours, Person, Span},
     sets::Sets,
     store::Trouble,
     templates::{self, Templates},
@@ -42,7 +42,7 @@ use crate::{
     keys, month,
     motion::{self, Here},
     opens::{self, Where},
-    others, plan, quick, say, shows, side,
+    others, plan, quick, rooms, say, shows, side,
     sizes::{self, Sizes, Spacing, sized},
     strip, tasks,
     update::{self, Update},
@@ -249,6 +249,9 @@ pub enum Msg {
     Planned(u64, Result<Vec<Person>, (String, Fault)>),
     /// The same of the colleagues beside the person's days.
     Others(u64, Result<Vec<Person>, (String, Fault)>),
+    /// When the rooms that were asked are taken, and that this takes long.
+    Rooms(u64, Result<Vec<Option<Vec<Span>>>, Fault>),
+    RoomsLate(u64),
 }
 
 /// What a search found.
@@ -337,6 +340,8 @@ pub struct Main {
     /// A time is being found for the card's event.
     pub plan: Option<plan::Plan>,
     pub others: others::Others,
+    /// When the rooms of the card are taken.
+    pub rooms: rooms::Heard,
 
     pub search: Child<SearchField>,
     /// The last words that were searched for, and how many searches there
@@ -360,6 +365,8 @@ pub struct Main {
     _ear: Ear,
     /// The event to open once the copy is read.
     starting: Option<String>,
+    /// The room that it needs another one for.
+    starting_room: Option<String>,
     pub acts: acts::State,
     pub drag: Option<drag::Drag>,
     /// Where an event was just clicked, for as long as a second click can
@@ -482,6 +489,7 @@ impl Main {
             hours: Hours::default(),
             plan: None,
             others: others::Others::default(),
+            rooms: rooms::Heard::default(),
             search,
             sought: String::new(),
             searches: 0,
@@ -497,6 +505,7 @@ impl Main {
             update: Update::default(),
             _ear: ear,
             starting: saved.on.filter(|_| saved.card),
+            starting_room: None,
             acts: acts::State::default(),
             drag: None,
             second: None,
@@ -804,10 +813,14 @@ impl Main {
             && let Some(key) = self.starting.take()
         {
             self.take_up(&key, cx);
+            if let Some(room) = self.starting_room.take() {
+                fields::another(self, &room, cx);
+            }
         }
         if !card::lay(self) {
             self.say_at(&w("This event was deleted elsewhere, and your changes to it with it."), self.top(), cx);
         }
+        rooms::ask(self, cx);
         self.wake(cx);
         cx.invalidate();
     }
@@ -1740,7 +1753,7 @@ impl Main {
     fn act(&mut self, command: &str, cx: &mut Cx<Self>) -> bool {
         let (name, rest) = command.split_once(':').unwrap_or((command, ""));
         let rest = rest.to_owned();
-        if !matches!(name, "about" | "letters" | "sync" | "accounts" | "turn-on" | "integrations" | "welcomed" | "close" | "quit" | "reminders" | "invitations" | "new-key" | "read-only" | "show" | "check" | "calendar-files" | "calendar-files-later" | "ask-files" | "check-updates" | "updates" | "update-install" | "update-stop" | "update-page" | "update-sure" | "update-later") && (self.welcomes() || !self.loaded) {
+        if !matches!(name, "about" | "letters" | "sync" | "accounts" | "turn-on" | "integrations" | "welcomed" | "close" | "quit" | "reminders" | "invitations" | "new-key" | "read-only" | "show" | "room-for" | "check" | "calendar-files" | "calendar-files-later" | "ask-files" | "check-updates" | "updates" | "update-install" | "update-stop" | "update-page" | "update-sure" | "update-later") && (self.welcomes() || !self.loaded) {
             return false;
         }
         if name == "finish" {
@@ -1823,6 +1836,19 @@ impl Main {
             }
             "invite" => fields::invite(self, &rest, "", cx),
             "uninvite" => fields::uninvite(self, &rest, cx),
+            // (A room by its address: booked, off the list, or another for it.)
+            "room" => rooms::book(self, &rest, "", None, cx),
+            "remove-room" => {
+                card::commit(self, cx);
+                rooms::remove(self, &rest, cx);
+            }
+            "another-room" => {
+                if self.card.is_none() {
+                    let Some(key) = self.on.clone() else { return false };
+                    self.open(&key, cx);
+                }
+                return fields::another(self, &rest, cx);
+            }
             "copy" => view::copy(rest),
             "reply" => {
                 let Some(answer) = answer_of(&rest) else { return false };
@@ -2100,7 +2126,7 @@ impl Main {
             },
             "google" => return follow(self.about().map(|i| i.h.event.link.clone()).as_deref()),
             "map" => {
-                let Some(place) = self.about().map(|i| i.h.event.place.clone()).filter(|p| !p.is_empty()) else { return false };
+                let Some(place) = self.about().map(|i| fields::own_place(&i.h.event)).filter(|p| !p.is_empty()) else { return false };
                 return follow(Some(&card::map(&place)));
             }
             "next-meeting" => {
@@ -2136,6 +2162,15 @@ impl Main {
             "letters" => forms::letters(&mut self.picker),
             "about" => forms::about(cx),
             // From another launch: an event, or a day.
+            // (From a notification: ADDRESS/KEY.)
+            "room-for" => {
+                let Some((room, key)) = rest.split_once('/') else { return false };
+                if !self.finds(key) {
+                    (self.starting, self.starting_room) = (Some(key.to_owned()), Some(room.to_owned()));
+                    return true;
+                }
+                return self.open_lit(key, cx) && fields::another(self, room, cx);
+            }
             "show" => {
                 if rest.contains('/') {
                     if !self.finds(&rest) {
@@ -2338,6 +2373,12 @@ impl View for Main {
             Msg::Acted(a) => self.acted(*a, cx),
             Msg::Planned(run, said) => plan::heard(self, run, said, cx),
             Msg::Others(run, said) => others::heard(self, run, said, cx),
+            Msg::Rooms(run, said) => rooms::heard(self, run, said, cx),
+            Msg::RoomsLate(run) => {
+                if self.rooms.is_late(run) {
+                    cx.invalidate();
+                }
+            }
             Msg::Typed(t) => quick::typed(self, *t, cx),
             Msg::Told(Told::Sync) => {
                 let was = std::mem::replace(&mut self.running, hub().running());

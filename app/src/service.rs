@@ -26,6 +26,7 @@ use datebook_core::{
     model::{Access, Event, Reply, Status},
     net::{Mode, READ_ONLY},
     remind::{self, Ring},
+    rooms::{self, Refused},
 };
 use jiff::{Timestamp, Zoned};
 use olo_kit::{
@@ -54,6 +55,11 @@ const FEW: usize = 2;
 const LATE: i64 = 120;
 /// From when on this copy reminds.
 const SINCE: &str = "reminds-since";
+/// The rooms of an account that had said no at first have been written down.
+const ROOMS: &str = "rooms-since";
+/// Google may find another room by itself in this time. (A test doesn't
+/// have it.)
+const PATIENCE: i64 = 3 * 60;
 /// The invitations that were there at first have been written down.
 const INVITED: &str = "invitations-since";
 
@@ -124,6 +130,8 @@ enum Shown {
     Several,
     Ring(Ring),
     Invite(Box<Happening>),
+    /// A room said no.
+    Room(Box<Refused>),
 }
 
 type Showing = Mutex<HashMap<NoteId, Shown>>;
@@ -148,6 +156,8 @@ pub fn run() -> ExitCode {
                     (Shown::Several, _) => show("today", token),
                     (Shown::Ring(Ring { of, .. }), "show" | "default") => show(&of.key(), token),
                     (Shown::Invite(of), "show" | "default") => show(&of.key(), token),
+                    (Shown::Room(r), "show" | "default") => show(&r.of.key(), token),
+                    (Shown::Room(r), _) => start(&["--show", &r.of.key(), "--another-room", &r.room.address], token),
                     _ => {
                         asked.lock().unwrap().push((id, key, shown));
                         waker.wake();
@@ -173,6 +183,8 @@ pub fn run() -> ExitCode {
     // Answers that couldn't be written down.
     let failed: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
     let mut tried = seconds();
+    // When each room was first seen to say no.
+    let mut no: HashMap<String, i64> = HashMap::new();
     loop {
         if replaced() {
             let Some(exe) = program().filter(|p| p.is_file()) else { return ExitCode::SUCCESS };
@@ -203,7 +215,7 @@ pub fn run() -> ExitCode {
                         waker.wake();
                     });
                 }
-                Shown::Several => {}
+                Shown::Several | Shown::Room(_) => {}
             }
         }
         for (title, why) in std::mem::take(&mut *failed.lock().unwrap()) {
@@ -243,6 +255,7 @@ pub fn run() -> ExitCode {
         }
         if loaded {
             invitations(&notes, &showing, &book, settings.invitations);
+            said_no(&notes, &showing, &book, &mut no).into_iter().for_each(&mut by);
         }
         if loaded && settings.reminders {
             ring(&notes, &showing, &book).into_iter().for_each(&mut by);
@@ -484,7 +497,7 @@ fn invitations(notes: &Notifier, showing: &Showing, book: &Book, tell: bool) {
     };
     let new: Vec<(String, Happening)> = open.into_iter().filter(|(k, _)| !known.contains_key(k)).collect();
     // (Kept for as long as the event is ahead.)
-    let keys: Vec<(String, Option<i64>)> = new.iter().map(|(k, h)| (k.clone(), Some(h.end.timestamp().as_second()))).collect();
+    let keys: Vec<(String, Option<i64>)> = new.iter().map(|(k, h)| (k.clone(), Some(ahead(h)))).collect();
     // (A mail program reads here whether Datebook told of it: 0 is no.)
     let rings = tell && !first;
     if new.is_empty() || !written_down(&keys, if rings { seconds() } else { 0 }) || !rings {
@@ -510,6 +523,99 @@ fn invitations(notes: &Notifier, showing: &Showing, book: &Book, tell: bool) {
         let id = notes.new_id();
         showing.lock().unwrap().insert(id, Shown::Invite(Box::new(h)));
         notes.show(Some(id), note.action("show", w("Show")));
+    }
+}
+
+/// Until when it matters that something was told of an event. A series goes on
+/// after its first time.
+fn ahead(h: &Happening) -> i64 {
+    let end = h.end.timestamp().as_second();
+    if h.event.repeat.is_empty() { end } else { end.max(seconds()) + 366 * 24 * 3600 }
+}
+
+fn patience() -> i64 {
+    std::env::var("DATEBOOK_PATIENCE").ok().and_then(|n| n.parse().ok()).unwrap_or(PATIENCE)
+}
+
+/// Tells of the rooms that said no to an event of the person's own, a while
+/// after they did, and when to look again. Those that had said so before
+/// Datebook knew the account stay quiet.
+fn said_no(notes: &Notifier, showing: &Showing, book: &Book, no: &mut HashMap<String, i64>) -> Option<i64> {
+    let z = now();
+    let at = z.timestamp().as_second();
+    let mut all: Vec<Refused> = Vec::new();
+    for a in &book.accounts {
+        let address = &*a.account.address;
+        let mark = format!("{ROOMS} {address}");
+        let those = rooms::refused(book, address, &z);
+        if book.meta.contains_key(&mark) {
+            all.extend(those);
+        } else if !a.account.allowed || a.state.synced.is_some() {
+            let keys: Vec<(String, Option<i64>)> = those.iter().map(|r| (r.key.clone(), Some(ahead(&r.of)))).collect();
+            if keys.is_empty() || written_down(&keys, 0) {
+                hub().write(move |s| s.set_meta(&mark, "1"));
+            }
+        }
+    }
+    // (One that got a room, or is over, needs no notification any more.)
+    let gone: Vec<NoteId> = showing.lock().unwrap().iter().filter(|(_, s)| matches!(s, Shown::Room(r) if !all.iter().any(|a| a.key == r.key))).map(|(id, _)| *id).collect();
+    for id in gone {
+        showing.lock().unwrap().remove(&id);
+        notes.close(id);
+    }
+    no.retain(|k, _| all.iter().any(|r| r.key == *k));
+    if all.is_empty() {
+        return None;
+    }
+    let known = match hub().wait(|s| s.rang()) {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!("reading what rooms said: {e}");
+            return Some(at + 60);
+        }
+    };
+    all.retain(|r| !known.contains_key(&r.key));
+    let since: Vec<i64> = all.iter().map(|r| *no.entry(r.key.clone()).or_insert(at)).collect();
+    let patience = patience();
+    let next = since.iter().map(|s| s + patience).filter(|t| *t > at).min();
+    let mut due: Vec<Refused> = all.into_iter().zip(since).filter(|(_, s)| at - s >= patience).map(|r| r.0).collect();
+    let keys: Vec<(String, Option<i64>)> = due.iter().map(|r| (r.key.clone(), Some(ahead(&r.of)))).collect();
+    if keys.is_empty() {
+        return next;
+    }
+    if !written_down(&keys, at) {
+        return Some(at + 60);
+    }
+    // Several days of one series are told of once, with the first of them.
+    let mut told: Vec<Refused> = Vec::new();
+    for r in due.drain(..) {
+        match told.iter_mut().find(|t| t.of.event.uid == r.of.event.uid && t.room.address == r.room.address) {
+            Some(t) => t.more += 1,
+            None => told.push(r),
+        }
+    }
+    let mode = Mode::read(book.meta.get(READ_ONLY).map(String::as_str));
+    for r in told {
+        let mut note = Note::new(say!("{} said no", rooms::parts(r.room.called()).0)).body(roomless(&r, &z)).icon(APP_ID).accent(accent(&r.of)).shows(["--show".to_owned(), r.of.key()]).action("show", w("Show"));
+        if mode.takes(&r.of.event.calendar) {
+            note = note.action("another", w("Choose Another"));
+        }
+        let id = notes.new_id();
+        showing.lock().unwrap().insert(id, Shown::Room(Box::new(r)));
+        notes.show(Some(id), note);
+    }
+    next
+}
+
+/// “Cover meeting, tomorrow at 14:00. It has no room now.”
+fn roomless(r: &Refused, now: &Zoned) -> String {
+    let (h, today) = (&r.of, now.date());
+    let day = words::day_within(h.first_day(), today);
+    let when = if h.all_day { day } else { say!("{} at {}", day, words::time(h.start.time())) };
+    let of = say!("{}, {}", words::title(&h.event), when);
+    match r.more {
+        0 => say!("{}. It has no room now.", of),
+        n => words::count(n, "{}, and 1 more day. They have no room now.", "{}, and {n} more days. They have no room now.").replace("{}", &of),
     }
 }
 

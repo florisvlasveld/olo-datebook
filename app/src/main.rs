@@ -20,6 +20,7 @@ mod opens;
 mod others;
 mod plan;
 mod quick;
+mod rooms;
 mod service;
 mod shows;
 mod side;
@@ -58,8 +59,10 @@ pub fn version() -> String {
 
 /// What a launch asks of the window.
 fn command(args: &[String]) -> Option<String> {
-    let at = args.iter().position(|a| a == "--show")?;
-    Some(format!("show:{}", args.get(at + 1)?))
+    let after = |name: &str| args.iter().position(|a| a == name).and_then(|at| args.get(at + 1));
+    let what = after("--show")?;
+    // (From a notification: another room for this one.)
+    Some(after("--another-room").map_or_else(|| format!("show:{what}"), |room| format!("room-for:{room}/{what}")))
 }
 
 /// `--new`: New Event alone, with this in it.

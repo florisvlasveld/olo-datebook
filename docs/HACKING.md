@@ -24,6 +24,7 @@ invitations and `tasks.rs` Tickbox's tasks.
 In the engine, `people.rs` asks who is busy, `status.rs` has focus time and its like,
 `busy.rs` the blocks in another calendar and `tasks.rs` reads Tickbox's copy. `whole.rs` says which
 blocks a whole calendar needs, and `shape.rs` at what times each is. Their window is `shows.rs`.
+`rooms.rs` has the meeting rooms, in the engine and in the app.
 `change.rs` says what a change is, `queue.rs` keeps it, `send.rs` brings
 it to Google and `net.rs` has the two guards.
 
@@ -54,7 +55,7 @@ refs/tags/TAG:refs/tags/TAG`) and build: most of what is built already is used a
 | --- | --- |
 | `tools/build TAG --test --clippy` | The engine against the stand-ins, and the app's own rules |
 | `tools/app-test [--jobs N] [NAME...]` | The whole program on headless desktops, each test on its own |
-| `tools/ui-lint --review --screen 2560x1600 --scales 1,1.25,1.5,1.75,2` | The layout of 81 windows, light and dark |
+| `tools/ui-lint --review --screen 2560x1600 --scales 1,1.25,1.5,1.75,2` | The layout of 86 windows, light and dark |
 | `tools/ui-lint --tiles --screen 2560x1600 --scales 2` | The same in every tiling layout |
 | `tools/caldav-servers test [radicale] [cyrus]` | Reading, changing and inviting at two real CalDAV servers, in containers without a network |
 | `tools/pictures [FOLDER]` | Takes the pictures in `docs/pictures` |
@@ -83,6 +84,9 @@ window's tree never shows a movement: a test of one looks at a colour in the pic
 that is `T.hold`, `T.go` and `T.again`. With `all` held, nothing that is written reaches the
 disk, and an upgrade in place waits for it too.
 
+`DATEBOOK_PATIENCE=1` makes the service tell after a second that a room said no, and not after
+three minutes.
+
 `the-keys-for-a-new-event-work-everywhere` uses the desktop's real portal: this
 computer's `xdg-desktop-portal` with Olo's `olo-portal`, both on the test's own bus. On
 a computer without them it says that it didn't run.
@@ -95,7 +99,7 @@ back, whatever a window allows:
 | Variable | What it does |
 | --- | --- |
 | `DATEBOOK_ONLY_CALENDAR=ID` | Changes go to the calendar with that ID alone. At another server than Google's that is the account and the path: `"fastmail:ADDRESS /dav/…/"` |
-| `DATEBOOK_ONLY_BETWEEN=ID,ID` | Changes go to those calendars alone, and nobody is invited but the people they are of |
+| `DATEBOOK_ONLY_BETWEEN=ID,ID` | Changes go to those calendars alone, and nobody is invited but the people they are of. An ID can be the address of a meeting room: that one may then be booked, and no other |
 | `DATEBOOK_READ_ONLY=1` | Changes are off until the person turns them on |
 
 The first try with a real account is always built with one of the first two.
@@ -238,6 +242,26 @@ later.
 
 Rehearse it first against the stand-in (`ordinary+fastmail`), with a debug build for its two calendars.
 
+## The first room
+
+`tools/first-room` tries what a meeting room does, with a room that its owner names. The build is for
+the account's main calendar and that one room:
+
+    DATEBOOK_ONLY_BETWEEN=ACCOUNT,ROOM cargo build --release -p datebook-core --example first_room
+    tools/first-room
+
+It makes one private event without guests, early on a Saturday some weeks ahead on which the room is
+free. It books the room, moves the event, writes a place beside the room, takes the room off and books
+it again. At the end it deletes the event, which frees the room, and looks whether anything is left.
+`--clean` only does that last part.
+
+On 2026-12-30 it ran once. What the room and Google did is in `DESIGN.md`, section 8a, and the stand-in
+does the same. One line of the trial was wrong, because it expected Google to write the name of the room
+before the place, and it stands behind it. Not seen there: a room that says no, one that Google replaces,
+one that somebody has to approve, and a series with a room.
+
+Rehearse it first against the stand-in (`rooms`), with a debug build for its calendar and a room of its.
+
 ## The stand-in Google
 
 `engine/examples/standin.rs` serves invented accounts on 127.0.0.1. Three variables
@@ -256,8 +280,15 @@ A test tells it what goes wrong with a POST to `<api>/standin`:
 | `{"cancel": {"account": …, "calendar": …, "id": …}}` | Somebody deletes one |
 | `{"vanish": …}`, `{"forget": …}` | An event is missing without word, a sync token is refused |
 | `{"api": {"account": …, "on": true}}` | The Google Calendar API is turned on |
+| `{"rooms": {"wait": 2}}`, `{"rooms": {"now": true}}` | After how many seconds a room answers, and that those that were asked do so at once |
+| `{"rooms": {"take": ADDRESS, "event": {…}}}` | Somebody else has a room at that time |
 | `{"releases": […], "files": {NAME: PATH}}` | It is GitHub as well: these are the releases of Datebook |
 | `{"asked": true}` | Answers with every request so far |
+
+`tools/desk start NAME --accounts rooms` has six meeting rooms at the studio beside the ordinary
+accounts (`engine/src/standin/rooms.rs`). `c_quay@resource.calendar.google.com` is free, `c_studio1@` is
+taken on Thursday until half past two, `c_box@` says no to everyone, `c_canteen@` doesn't say when it is
+taken, and Google puts another in the place of `c_pier@` on Thursday.
 
 ### The one for Fastmail and CalDAV
 
@@ -310,6 +341,8 @@ To check when the first real account is read:
 - `freeBusy` has an event among the times of everyone who was invited and didn't decline.
 - A status event in another calendar than a main one, or with guests, is refused with 400.
   Which words Google uses for it isn't known.
+- A room says no to a whole series when it is taken on more than 8 of its days in the coming year, or
+  on more than half of them, and otherwise for those days alone. That is what the documentation says.
 - An event from an email (`fromGmail`) takes only its reminders, colour, visibility, status and
   extended properties, isn't moved and can't be made: so say Google's pages. What it answers to
   anything else wasn't tried, and the stand-in says 400 `invalid`.

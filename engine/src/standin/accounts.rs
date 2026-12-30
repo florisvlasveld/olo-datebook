@@ -5,8 +5,12 @@
 use jiff::{ToSpan as _, civil::Date, tz::TimeZone};
 use serde_json::{Value, json};
 
-use super::{Account, Cal, State, dav, people::Other};
-use crate::zones;
+use super::{
+    Account, Cal, State, dav,
+    people::Other,
+    rooms::{Kind, Room},
+};
+use crate::{model::text, zones};
 
 pub const PRIVATE: &str = "sam@example.com";
 pub const STUDIO: &str = "sam@harbour.example";
@@ -14,11 +18,25 @@ pub const STUDIO: &str = "sam@harbour.example";
 /// The studio's shared calendar.
 pub const SHARED: &str = "studio@group.calendar.google.com";
 
+/// The meeting rooms of the studio, with "rooms".
+pub const QUAY: &str = "c_quay@resource.calendar.google.com";
+pub const LOFT: &str = "c_loft@resource.calendar.google.com";
+/// It says no to everyone.
+pub const BOX: &str = "c_box@resource.calendar.google.com";
+/// Someone else has it on Thursday, until half past two.
+pub const STUDIO_1: &str = "c_studio1@resource.calendar.google.com";
+/// Nobody sees when it is taken.
+pub const CANTEEN: &str = "c_canteen@resource.calendar.google.com";
+/// Google puts another in its place when it is taken, as it is on Thursday.
+/// No event has had it yet.
+pub const PIER: &str = "c_pier@resource.calendar.google.com";
+
 /// - "ordinary": a private account and one of a small studio.
 /// - "one": the private one alone. "empty": one with nothing in it.
 /// - "off": as ordinary, with the Calendar API off for the studio.
 /// - "readers": one where nothing can be changed.
 /// - "full": as ordinary, with twenty thousand events more.
+/// - "rooms": as ordinary, with meeting rooms at the studio.
 /// - "none": no account at all.
 pub(super) fn fill(s: &mut State, which: &str) {
     let w = Week::now();
@@ -26,12 +44,15 @@ pub(super) fn fill(s: &mut State, which: &str) {
         "none" => {}
         "one" => _ = s.accounts.insert(PRIVATE.into(), private(&w)),
         "empty" => _ = s.accounts.insert(PRIVATE.into(), Account { calendars: vec![w.calendar(PRIVATE, PRIVATE, "#0b8043", "owner", true, vec![])], settings: settings(&w), ..Account::default() }),
-        "ordinary" | "off" | "full" => {
+        "ordinary" | "off" | "full" | "rooms" => {
             s.accounts.insert(PRIVATE.into(), private(&w));
             s.accounts.insert(STUDIO.into(), Account { off: which == "off", ..studio(&w) });
             s.people = others(&w);
             if which == "full" {
                 full(s, &w);
+            }
+            if which == "rooms" {
+                rooms(s, &w);
             }
         }
         "readers" => {
@@ -290,6 +311,45 @@ fn others(w: &Week) -> Vec<Other> {
         other(STUDIO, "karim@harbour.example", "Karim Aziz", "busy", Value::Null, karim),
         other(PRIVATE, "eva@example.com", "Eva de Wit", "details", Value::Null, eva),
     ]
+}
+
+/// The rooms, what is in them, and the events of the past months that the
+/// studio had them for.
+fn rooms(s: &mut State, w: &Week) {
+    let named = [
+        (QUAY, "HAR-1-Quay Room (8) [Screen]", Kind::Ordinary),
+        (LOFT, "HAR-2-Loft (14) [Screen]", Kind::Ordinary),
+        (BOX, "HAR-1-Box (2)", Kind::Nobody),
+        (STUDIO_1, "HAR-2-Studio 1 (6)", Kind::Ordinary),
+        (CANTEEN, "HAR-0-Canteen (40)", Kind::Ordinary),
+        (PIER, "HAR-3-Pier, North (10) [Screen, Phone]", Kind::Replaced),
+    ];
+    let has = |room: &str| match room {
+        STUDIO_1 => vec![w.event(3, 13.0, 14.3, "Workshop", json!({}))],
+        PIER => vec![w.event(3, 9.0, 18.0, "Open day", json!({}))],
+        LOFT => vec![w.event(4, 9.0, 11.0, "Print class", json!({}))],
+        _ => Vec::new(),
+    };
+    s.rooms = named.iter().map(|(a, n, kind)| Room { account: STUDIO.into(), address: (*a).into(), name: (*n).into(), shares: *a != CANTEEN, kind: *kind, calendar: w.calendar(a, n, "#616161", "reader", false, has(a)) }).collect();
+    let name = |room: &str| named.iter().find(|n| n.0 == room).map_or("", |n| n.1);
+    let booked = |rooms: &[&str]| {
+        let place = rooms.iter().map(|r| name(r)).collect::<Vec<_>>().join(", ");
+        let me = with(me(STUDIO, "accepted"), json!({ "organizer": true }));
+        let all: Vec<Value> = std::iter::once(me).chain(rooms.iter().map(|r| with(guest(name(r), r, "accepted"), json!({ "resource": true })))).collect();
+        json!({ "location": place, "attendees": all })
+    };
+    let of = &mut s.accounts.get_mut(STUDIO).unwrap().calendars;
+    let past = [(-7, "Paper samples", vec![QUAY]), (-14, "Paper samples", vec![QUAY]), (-21, "Cover choice", vec![QUAY, LOFT]), (-28, "Press day", vec![LOFT]), (-35, "Call with the bank", vec![BOX]), (-42, "Sketches", vec![STUDIO_1]), (-49, "New year drinks", vec![CANTEEN])];
+    for (day, title, rooms) in past {
+        let e = with(w.event(day, 13.0, 14.0, title, booked(&rooms)), json!({ "organizer": { "email": STUDIO, "displayName": STUDIO, "self": true } }));
+        of[0].events.insert(text(&e, "id").to_owned(), (e, 1));
+    }
+    // (The design review is in one, and the loft's own calendar is in the list.)
+    if let Some((e, _)) = of[1].events.values_mut().find(|(e, _)| text(e, "summary") == "Design review") {
+        e["location"] = json!(name(QUAY));
+        e["attendees"].as_array_mut().unwrap().push(with(guest(name(QUAY), QUAY, "accepted"), json!({ "resource": true })));
+    }
+    of.push(w.calendar(LOFT, name(LOFT), "#795548", "reader", false, has(LOFT)));
 }
 
 /// Years of a busy person: twenty thousand events more in the studio's

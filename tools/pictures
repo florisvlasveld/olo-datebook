@@ -1,14 +1,17 @@
 #!/bin/bash
 # Datebook's own pictures, from the program itself on headless desktops with
-# the stand-in Google: docs/pictures/*.png. Nine desktops at once.
+# the stand-in Google: docs/pictures/*.png. Ten desktops at once.
 #
-#   tools/pictures [FOLDER]
+#   tools/pictures [FOLDER [PART...]]
+#
+# A part is one of the functions below, such as "rooms".
 #
 # Run tools/build TAG first.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=$(realpath -m "${1:-docs/pictures}")
 mkdir -p "$out"
+only="${*:2}"
 desk=tools/desk
 # (Nothing is caught on its way.)
 export DATEBOOK_MOTION=0
@@ -69,8 +72,21 @@ dark() {
     begin p2 --dark
     shot p2 week-dark
     shot p2 month-dark view:month
-    shot p2 event-dark view:week sidebar next-meeting
     $desk stop p2 > /dev/null
+}
+
+# A meeting with a room, and the rooms for a new one.
+rooms() {
+    begin p11 --dark --accounts rooms
+    shot p11 event-dark sidebar next-meeting
+    $desk theme p11 light > /dev/null
+    $desk do p11 close-card > /dev/null
+    $desk do p11 "new-at:2027-01-14T14:00+60" > /dev/null
+    sleep 0.6
+    $desk type p11 "Cover meeting" > /dev/null
+    sleep 0.4
+    shot p11 room "into:sam@harbour.example/sam@harbour.example" "invite:mona@harbour.example" edit:room
+    $desk stop p11 > /dev/null
 }
 
 sizes() {
@@ -83,14 +99,15 @@ sizes() {
 }
 
 together() {
-    begin p7 --light
+    begin p7 --light --accounts rooms
     $desk do p7 "new-at:2027-01-14T09:00+60" > /dev/null
     sleep 0.6
     $desk type p7 "Cover meeting" > /dev/null
     sleep 0.4
+    $desk do p7 "into:sam@harbour.example/sam@harbour.example" > /dev/null
     $desk do p7 "invite:mona@harbour.example" > /dev/null
     $desk do p7 "invite:joost@harbour.example" > /dev/null
-    $desk do p7 "invite:karim@harbour.example" > /dev/null
+    $desk do p7 "room:c_quay@resource.calendar.google.com" > /dev/null
     $desk do p7 find-time > /dev/null
     sleep 2
     shot p7 people free:1
@@ -140,7 +157,7 @@ shown() {
 }
 
 parts=()
-for part in light changes dark sizes together beside others elsewhere shown; do
+for part in ${only:-light changes dark rooms sizes together beside others elsewhere shown}; do
     $part &
     parts+=($!)
 done

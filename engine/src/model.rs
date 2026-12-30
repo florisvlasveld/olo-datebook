@@ -235,7 +235,7 @@ impl Guest {
             organiser: yes(v, "organizer"),
             me: yes(v, "self"),
             optional: yes(v, "optional"),
-            room: yes(v, "resource"),
+            room: yes(v, "resource") || crate::rooms::is_room(text(v, "email")),
             unreached: Some(text(v, crate::texts::UNREACHED)).filter(|s| !s.is_empty()).map(str::to_owned),
         }
     }

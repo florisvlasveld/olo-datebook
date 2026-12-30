@@ -1593,3 +1593,70 @@ many: {}: отклонено {n} блоков «Занято» в календа
 one: «{}» изменит {n} блок «Занято» в календаре «{}».
 few: «{}» изменит {n} блока «Занято» в календаре «{}».
 many: «{}» изменит {n} блоков «Занято» в календаре «{}».
+
+Room
+Переговорная
+
+Add a room
+Добавить переговорную
+
+A room, or its address
+Переговорная или её адрес
+
+Book {}
+Забронировать {}
+
+Add Room
+Добавить переговорную
+
+Change Room
+Изменить переговорную
+
+Remove Room
+Удалить переговорную
+
+Choose Another
+Выбрать другую
+
+taken
+занято
+
+taken until {}
+занято до {}
+
+taken {} of {} times
+занято {} из {} раз
+
+{} is taken
+{}: занято
+
+{} is taken until {}
+{}: занято до {}
+
+{} is taken {} of {} times
+{}: занято {} из {} раз
+
+{} said no
+{}: отказ
+
+No room is known yet. In Google Calendar you can add one with Other calendars ▸ Browse resources, or paste its address here.
+Пока не известна ни одна переговорная. Добавьте её в Google Календаре: Другие календари ▸ Доступные ресурсы, или вставьте сюда её адрес.
+
+None of your rooms is called that. The address of another one can be pasted here.
+Среди ваших переговорных такой нет. Сюда можно вставить адрес другой.
+
+This event has a room, or one of its days does, so it can’t go to another account.
+У этого события или у одного из его дней есть переговорная, поэтому его нельзя перенести в другую учётную запись.
+
+{}. It has no room now.
+{}. Теперь переговорной нет.
+
+{n} people
+one: {n} человек
+few: {n} человека
+many: {n} человек
+
+{}, and {n} more days. They have no room now.
+one: {}, и ещё {n} день. Теперь переговорной нет.
+few: {}, и ещё {n} дня. Теперь переговорной нет.
+many: {}, и ещё {n} дней. Теперь переговорной нет.

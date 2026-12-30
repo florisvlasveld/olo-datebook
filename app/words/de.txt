@@ -1549,3 +1549,68 @@ other: {} hat {n} „Belegt“-Blöcke in {} abgelehnt.
 “{}” would change {n} “Busy” blocks in {}.
 one: „{}“ würde {n} „Belegt“-Block in {} ändern.
 other: „{}“ würde {n} „Belegt“-Blöcke in {} ändern.
+
+Room
+Raum
+
+Add a room
+Raum hinzufügen
+
+A room, or its address
+Ein Raum oder seine Adresse
+
+Book {}
+{} buchen
+
+Add Room
+Raum hinzufügen
+
+Change Room
+Raum ändern
+
+Remove Room
+Raum entfernen
+
+Choose Another
+Anderen wählen
+
+taken
+belegt
+
+taken until {}
+belegt bis {}
+
+taken {} of {} times
+{} von {} Malen belegt
+
+{} is taken
+{} ist belegt
+
+{} is taken until {}
+{} ist belegt bis {}
+
+{} is taken {} of {} times
+{} ist {} von {} Malen belegt
+
+{} said no
+{} hat abgelehnt
+
+No room is known yet. In Google Calendar you can add one with Other calendars ▸ Browse resources, or paste its address here.
+Es ist noch kein Raum bekannt. In Google Kalender können Sie einen über Weitere Kalender ▸ Ressourcen ansehen hinzufügen, oder fügen Sie seine Adresse hier ein.
+
+None of your rooms is called that. The address of another one can be pasted here.
+Keiner Ihrer Räume heißt so. Die Adresse eines anderen kann hier eingefügt werden.
+
+This event has a room, or one of its days does, so it can’t go to another account.
+Dieser Termin oder einer seiner Tage hat einen Raum, daher kann er nicht in ein anderes Konto.
+
+{}. It has no room now.
+{}. Es gibt jetzt keinen Raum.
+
+{n} people
+one: {n} Person
+other: {n} Personen
+
+{}, and {n} more days. They have no room now.
+one: {}, und {n} weiterer Tag. Es gibt jetzt keinen Raum.
+other: {}, und {n} weitere Tage. Es gibt jetzt keinen Raum.
