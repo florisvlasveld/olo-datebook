@@ -1570,7 +1570,9 @@ impl View for Quick {
                 }
             });
             let field = div().absolute().left(px(values_at() - 6.0)).right(px(0.0)).top(px(0.0)).bottom(px(0.0)).capture_key_down(taken).on_focus_changed(left).child(TextControl::new(cx, f).width(INNER - values_at() + 6.0).error(bad));
-            let mut whole = div().w_full().flex_shrink_0().py(px(1.0)).flex().flex_col().child(div().relative().w_full().h(px(m::CONTROL_HEIGHT)).child(names).child(field));
+            // (The rooms are a list right under it, without a gap.)
+            let under = if *k == Field::Room { 0.0 } else { 1.0 };
+            let mut whole = div().w_full().flex_shrink_0().pt(px(1.0)).pb(px(under)).flex().flex_col().child(div().relative().w_full().h(px(m::CONTROL_HEIGHT)).child(names).child(field));
             if let Some(said) = said {
                 let line = StringView::new(said).small(true).cut(true);
                 whole = whole.child(div().h(px(18.0)).pl(px(values_at())).flex().items_center().child(if bad { line.color(style::c(p.hue_text(Hue::Red))) } else { line.dim(true) }));
