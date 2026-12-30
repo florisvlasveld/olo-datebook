@@ -377,6 +377,12 @@ Unbeantwortete Einladungen
 From event to event
 Von Termin zu Termin
 
+Back and forward
+Zurück und vorwärts
+
+A day back or forward
+Einen Tag zurück oder vorwärts
+
 Show a set of calendars
 Ein Kalenderset zeigen
 

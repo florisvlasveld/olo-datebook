@@ -385,6 +385,12 @@ Unanswered invitations
 From event to event
 От события к событию
 
+Back and forward
+Назад и вперёд
+
+A day back or forward
+На день назад или вперёд
+
 Show a set of calendars
 Показать набор календарей
 

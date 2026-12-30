@@ -32,7 +32,7 @@ use crate::{
     sizes::sized,
     view::{HEADER, does, does_that, tool},
     week::Col,
-    win::{Item, Main, Msg, week_of},
+    win::{Item, Main, Msg, SavedRun, week_of},
     words::{self, away, count, plus, w},
 };
 
@@ -53,17 +53,17 @@ pub struct Was {
     parts: Parts,
     /// The days that showed.
     day: Option<String>,
-    run: Option<(String, usize)>,
+    run: Option<SavedRun>,
 }
 
 impl Was {
     fn of(v: &Main, c: &card::Card) -> Was {
-        Was { fresh: c.fresh.clone(), parts: c.parts.clone(), day: v.day.map(|d| d.to_string()), run: v.run.map(|(d, n)| (d.to_string(), n)) }
+        Was { fresh: c.fresh.clone(), parts: c.parts.clone(), day: v.day.map(|d| d.to_string()), run: v.run.map(SavedRun::of) }
     }
 
     fn days(&self, v: &mut Main) {
         v.day = self.day.as_ref().and_then(|d| d.parse().ok());
-        v.run = self.run.as_ref().and_then(|(d, n)| Some((d.parse().ok()?, *n)));
+        v.run = self.run.as_ref().and_then(SavedRun::read);
     }
 }
 

@@ -378,10 +378,13 @@ To check when the first real account is read:
   another language takes a picture. (The Russian line about an app password didn't, and wraps now.)
 - The kit takes ⌃⌘N for ⌘N while a window of the app is in front.
 - Not every key reaches an app. Olo keeps ⌃1 to ⌃9 for its workspaces. ⌘ with an arrow comes
-  as Home or End, and ⌘[ and ⌘] as Alt with an arrow, but for apps whose ID begins with
-  `olo.` (`translate` and `press` in Olo's `app_server/src/keymap.rs`). The command key comes
+  as Home or End, ⌥ with one as Control with it, and ⌘[ and ⌘] as Alt with an arrow, but for apps
+  whose ID begins with `olo.` (`translate` and `press` in Olo's `app_server/src/keymap.rs`).
+  `Main::key` takes them as they arrive, so the real Home and End go back and forward too, and so
+  does ⌃ with an arrow by a day, where somebody has taken that from Olo's workspaces. A menu can't
+  show ⌘←: its keys are those that arrive. The command key comes
   as Control, so a key of our own with Control takes the menu's away. Up to `-4`, ⌘1 to ⌘3
-  changed the set, and ⌘← and ⌘→ did nothing. `the-keys-in-the-menus-arrive` presses them
+  changed the set. `the-keys-in-the-menus-arrive` and `the-arrows-go-back-and-forward` press them
   through Olo: `desk do` invokes a command and proves nothing about its keys.
 - `tools/desk`, `tools/app-test` and `tools/ui-lint` turn the offer to open calendar files
   off (`ask_files`), or it would stand at the foot of every picture. Olo offers only an app

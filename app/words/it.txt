@@ -377,6 +377,12 @@ Inviti senza risposta
 From event to event
 Da un evento all’altro
 
+Back and forward
+Indietro e avanti
+
+A day back or forward
+Un giorno indietro o avanti
+
 Show a set of calendars
 Mostra un gruppo di calendari
 

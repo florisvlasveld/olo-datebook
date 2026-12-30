@@ -377,6 +377,12 @@ Onbeantwoorde uitnodigingen
 From event to event
 Van afspraak naar afspraak
 
+Back and forward
+Terug en vooruit
+
+A day back or forward
+Een dag terug of vooruit
+
 Show a set of calendars
 Een set agenda’s tonen
 

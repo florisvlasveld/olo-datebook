@@ -318,9 +318,9 @@ pub struct Main {
     pub over: bool,
     /// The day the person went to. None: today.
     pub day: Option<Date>,
-    /// Exactly these days: the first and how many, after a swipe or a drag
-    /// in the small month.
-    pub run: Option<(Date, usize)>,
+    /// Other days than the week's own, after a swipe or a drag in the small
+    /// month.
+    pub run: Option<Run>,
     pub wide: f32,
     pub high: f32,
     pub shape: Shape,
@@ -406,11 +406,35 @@ struct Kept {
     plan: Option<plan::Was>,
 }
 
+/// Days in a row that show in place of the week.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Run {
+    pub first: Date,
+    pub count: usize,
+    /// Exactly these, picked in the small month: a weekend among them shows,
+    /// also when weekends are hidden.
+    pub picked: bool,
+}
+
+/// It as it is written down.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedRun(String, usize, #[serde(default)] bool);
+
+impl SavedRun {
+    pub fn of(r: Run) -> SavedRun {
+        SavedRun(r.first.to_string(), r.count, r.picked)
+    }
+
+    pub fn read(&self) -> Option<Run> {
+        Some(Run { first: self.0.parse().ok()?, count: self.1.clamp(1, 14), picked: self.2 })
+    }
+}
+
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Saved {
     day: Option<String>,
-    run: Option<(String, usize)>,
+    run: Option<SavedRun>,
     on: Option<String>,
     card: bool,
     find: Option<String>,
@@ -428,6 +452,20 @@ pub fn week_of(d: Date, start: jiff::civil::Weekday) -> Date {
 
 fn weekend(d: Date) -> bool {
     d.weekday().to_monday_zero_offset() >= 5
+}
+
+/// The day `n` days on from `d`, or back when below zero. `skips`: weekends
+/// don't count, and it is never in one.
+fn further(d: Date, n: i64, skips: bool) -> Date {
+    if !skips {
+        return plus(d, n);
+    }
+    let (mut d, mut left) = (d, n.abs());
+    while left > 0 {
+        d = plus(d, n.signum());
+        left -= i64::from(!weekend(d));
+    }
+    d
 }
 
 /// The kit shows a colour, so a calendar's needs no name.
@@ -474,7 +512,7 @@ impl Main {
             pane,
             over: saved.over,
             day: saved.day.as_deref().and_then(date),
-            run: saved.run.as_ref().and_then(|(d, n)| Some((date(d)?, (*n).clamp(1, 14)))),
+            run: saved.run.as_ref().and_then(SavedRun::read),
             wide: 0.0,
             high: 0.0,
             shape: Shape::Hours,
@@ -678,16 +716,22 @@ impl Main {
     fn wanted(&self) -> usize {
         match (self.settings.kind(), self.run) {
             (Kind::Day, _) => 1,
-            (_, Some((_, n))) => n,
+            (_, Some(r)) => r.count,
             _ => self.settings.days.clamp(1, 14) as usize,
         }
+    }
+
+    /// Whether weekends are left out of `n` days beside each other. That is
+    /// for the week alone.
+    fn skips(&self, n: usize) -> bool {
+        self.settings.hide_weekends && self.settings.kind() == Kind::Week && n > 1 && !self.run.is_some_and(|r| r.picked)
     }
 
     /// `n` days from `first` on, without the weekends when those are
     /// hidden. A whole number of weeks loses its weekends. Any other number
     /// goes on after them.
     fn days_from(&self, first: Date, n: usize) -> Vec<Date> {
-        if !self.settings.hide_weekends || n == 1 || self.run.is_some() {
+        if !self.skips(n) {
             return (0..n as i64).map(|i| plus(first, i)).collect();
         }
         if n % 7 == 0 {
@@ -707,8 +751,8 @@ impl Main {
         if self.plan.is_some() {
             return vec![self.at()];
         }
-        if let Some((first, _)) = self.run.filter(|_| self.settings.kind() != Kind::Day) {
-            return self.days_from(first, n);
+        if let Some(r) = self.run.filter(|_| self.settings.kind() != Kind::Day) {
+            return self.days_from(r.first, n);
         }
         // (Three days of a week begin at the day itself.)
         let first = if n == wanted { self.first_of(self.at(), n) } else { self.at() };
@@ -744,24 +788,14 @@ impl Main {
             Shape::Year => self.day = Some(year::turn(self.at(), sign as i32)).filter(|d| *d != self.today()),
             Shape::Hours => {
                 let days = self.columns();
-                let n = days.len() as i64;
-                if let Some((first, count)) = self.run.filter(|_| self.settings.kind() == Kind::Week) {
-                    self.run = Some((plus(first, n * sign), count));
+                // (As many on as show, from the first that does.)
+                let first = days.first().copied().unwrap_or_else(|| self.at());
+                let on = further(first, days.len() as i64 * sign, self.skips(days.len()));
+                if let Some(r) = self.run.filter(|_| self.settings.kind() == Kind::Week) {
+                    self.run = Some(Run { first: on, ..r });
                 } else {
                     let whole = self.wanted() as i64;
-                    let to = if whole % 7 == 0 && self.wanted() == week::fitting(self.week.wide, self.wanted()) {
-                        plus(self.at(), whole * sign)
-                    } else if !self.settings.hide_weekends || n == 1 {
-                        plus(self.at(), n * sign)
-                    } else {
-                        let mut left = n;
-                        let mut d = self.at();
-                        while left > 0 {
-                            d = plus(d, sign);
-                            left -= i64::from(!weekend(d));
-                        }
-                        d
-                    };
+                    let to = if whole % 7 == 0 && self.wanted() == week::fitting(self.week.wide, self.wanted()) { plus(self.at(), whole * sign) } else { on };
                     self.day = Some(to).filter(|d| *d != self.today());
                 }
             }
@@ -779,9 +813,10 @@ impl Main {
         match (self.shape, self.settings.kind()) {
             (Shape::Hours, Kind::Day) | (Shape::Strip, _) => self.day = Some(plus(self.at(), by)).filter(|d| *d != self.today()),
             (Shape::Hours, _) => {
-                let n = self.wanted();
-                let first = self.columns().first().copied().unwrap_or_else(|| self.at());
-                self.run = Some((plus(first, by), n));
+                let days = self.columns();
+                let first = days.first().copied().unwrap_or_else(|| self.at());
+                let picked = self.run.is_some_and(|r| r.picked);
+                self.run = Some(Run { first: further(first, by, self.skips(days.len())), count: self.wanted(), picked });
             }
             (Shape::Month | Shape::Year, _) => return,
         }
@@ -1455,6 +1490,20 @@ impl Main {
         if m.alt && !m.control && !m.platform && !m.shift && matches!(key, "left" | "right") && !self.welcomes() && self.trouble.is_none() {
             return self.command(if key == "left" { "back" } else { "next" }, cx);
         }
+        // (And of ⌘ with an arrow: Home and End. ⌥ with one comes as Control
+        // with it. A field takes all of these first, for its caret.)
+        if !m.alt && !m.platform && !m.shift && self.opening.is_none() && !self.welcomes() && self.trouble.is_none() {
+            match (key, m.control) {
+                ("home", false) => return self.command("back", cx),
+                ("end", false) => return self.command("next", cx),
+                // (A month and a year don't go by a day.)
+                ("left" | "right", true) if matches!(self.shape, Shape::Hours | Shape::Strip) => {
+                    self.uncover(cx);
+                    return self.command(if key == "left" { "slide:-1" } else { "slide:1" }, cx);
+                }
+                _ => {}
+            }
+        }
         if m.control || m.alt || m.platform || !self.focus.is_focused(cx) || self.welcomes() {
             return false;
         }
@@ -1651,8 +1700,9 @@ impl Main {
         let event = add(event, "Open in Google Calendar", "google").enabled(has && link);
 
         let go = add(Menu::new(w("Go")), "Today", "today").key("t").enabled(days);
-        // (Not ⌘ with an arrow: Olo makes Home and End of those, but for its
-        // own apps.)
+        // (Not ⌘ with an arrow, which does the same: Olo makes Home and End
+        // of those, but for its own apps, and a menu's keys are those that
+        // arrive. `key` has them.)
         let go = add(go, "Back", "back").key("[").enabled(days);
         let go = add(go, "Forward", "next").key("]").enabled(days);
         let go = add(go, "Go to Date…", "go-to").shift_key("t").enabled(ready).separator();
@@ -1674,7 +1724,9 @@ impl Main {
         }
         let look = look.submenu(days.enabled(ready));
         let look = add(look, "Start on Today", "from-today").checked(s.from_today).enabled(ready);
-        let look = add(look, "Hide Weekends", "weekends").checked(s.hide_weekends).enabled(ready);
+        // (The other views always have them.)
+        let week = kind == Kind::Week;
+        let look = add(look, "Hide Weekends", "weekends").checked(s.hide_weekends && week).enabled(ready && week);
         let look = add(look, "Declined Events", "declined").checked(s.declined).enabled(ready);
         let look = if self.tasks.here { add(look, "Tasks from Tickbox", "tasks").checked(s.tasks).enabled(ready) } else { look };
         let look = add(look, "Side by Side", "side-by-side").checked(s.side_by_side).enabled(ready && self.book.accounts.len() > 1);
@@ -1910,7 +1962,7 @@ impl Main {
                 // (“2027-01-12+3”: exactly these.)
                 let Some((d, n)) = rest.split_once('+').and_then(|(d, n)| Some((d.parse().ok()?, n.parse::<usize>().ok()?))) else { return false };
                 self.close_card(cx);
-                self.run = Some((d, n.clamp(1, 14)));
+                self.run = Some(Run { first: d, count: n.clamp(1, 14), picked: true });
                 if self.settings.kind() != Kind::Week {
                     self.settings.view = Kind::Week.word().into();
                     self.save();
@@ -2475,7 +2527,7 @@ impl View for Main {
     fn save_state(&mut self, cx: &mut Cx<Self>) -> Option<String> {
         serde_json::to_string(&Saved {
             day: self.day.map(|d| d.to_string()),
-            run: self.run.map(|(d, n)| (d.to_string(), n)),
+            run: self.run.map(SavedRun::of),
             on: self.on.clone(),
             // (One that waited for the copy still does.)
             card: self.card.is_some() || self.starting.is_some(),
@@ -2493,5 +2545,35 @@ impl View for Main {
             }).or_else(|| self.kept.take()),
         })
         .ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::date;
+
+    use super::*;
+
+    #[test]
+    fn a_day_further_is_a_working_day_when_weekends_are_hidden() {
+        let d = |day| date(2027, 1, day);
+        assert_eq!(further(d(15), 1, true), d(18));
+        assert_eq!(further(d(18), -1, true), d(15));
+        assert_eq!(further(d(11), 5, true), d(18));
+        // (Also from a weekend, which showed until it was hidden.)
+        assert_eq!(further(d(16), 1, true), d(18));
+        assert_eq!(further(d(17), -1, true), d(15));
+        assert_eq!(further(d(15), 1, false), d(16));
+    }
+
+    /// What the version before this one had open: it didn't say whether the
+    /// days were picked.
+    #[test]
+    fn the_days_of_an_older_version_are_read() {
+        let old: Saved = serde_json::from_str(r#"{ "run": ["2027-01-12", 7] }"#).unwrap();
+        let run = Run { first: date(2027, 1, 12), count: 7, picked: false };
+        assert_eq!(old.run.and_then(|r| r.read()), Some(run));
+        let new = serde_json::to_string(&SavedRun::of(Run { picked: true, ..run })).unwrap();
+        assert_eq!(serde_json::from_str::<SavedRun>(&new).unwrap().read(), Some(Run { picked: true, ..run }));
     }
 }

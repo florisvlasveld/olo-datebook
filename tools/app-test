@@ -20,6 +20,7 @@ loader = importlib.machinery.SourceFileLoader("desk", str(HERE / "tools/desk"))
 desk = importlib.util.module_from_spec(importlib.util.spec_from_loader("desk", loader))
 loader.exec_module(desk)
 ENTER, ESC, DOWN, UP, LEFT, RIGHT, CTRL, SHIFT, ALT, META = 28, 1, 108, 103, 105, 106, 29, 42, 56, 125
+HOME, END = 102, 107
 T_, J, K, D, W, M, E, SLASH, ONE = 20, 36, 37, 32, 17, 50, 18, 53, 2
 OPENS, CLOSES, BACK, MINUS, PLUS, ZERO = 26, 27, 14, 12, 13, 11
 # The keys of the letters for more than one at once.
@@ -4076,8 +4077,7 @@ def an_answer_from_the_mail_program_is_kept():
 
 @test
 def the_keys_in_the_menus_arrive():
-    """Olo changes some keys on their way to an app that isn't its own: ⌘
-    with an arrow never comes."""
+    """Olo changes some keys on their way to an app that isn't its own."""
     t = yield T("chords", now=clock("13:52"))
     t.app()
     t.sees("Design review")
@@ -4121,6 +4121,119 @@ def the_keys_in_the_menus_arrive():
     t.wait("it to go", lambda: not t.slab("Call Dad"))
     t.do("undo")
     t.wait("it back", lambda: t.slab("Call Dad"))
+
+
+@test
+def the_arrows_go_back_and_forward():
+    """With ⌘ by what shows and with ⌥ by a day. Olo makes other keys of
+    both on their way. Alone they go from event to event."""
+    t = yield T("arrows", now=clock("13:52"))
+    t.app()
+    t.sees("Design review")
+    rowing = lambda day: t.wait(f"the week with {day}", lambda: t.slab("Rowing", day))
+    t.key(META, RIGHT), rowing("23 January")
+    t.key(META, LEFT), rowing("16 January")
+    t.key(META, LEFT), rowing("9 January")
+    t.key(HOME), rowing("2 January")
+    t.key(END), rowing("9 January")
+    t.key(META, RIGHT), rowing("16 January")
+    # A day at a time: the next Tuesday comes in at the right, on the
+    # second one, and the week begins on Wednesday.
+    days = lambda: sorted((n["x"], n["name"]) for n in t.nodes() if n["role"] == "Heading" and n["name"].endswith(" January") and n["x"] > 240)
+    first = lambda day: t.wait(f"{day} at the left", lambda: (d := days()) and len(d) == 7 and d[0][1].endswith(day))
+    first(" 11 January")
+    t.key(ALT, RIGHT), first(" 12 January")
+    t.key(ALT, RIGHT), first(" 13 January")
+    t.key(META, RIGHT), first(" 20 January")
+    t.key(ALT, LEFT), first(" 19 January")
+    t.key(META, T_), first(" 11 January")
+    # Alone: an event is chosen, and the days stay.
+    chosen = lambda: next((n["name"] for n in t.nodes("Datebook") if n["role"] == "ListItem" and n["x"] > 240 and n.get("selected")), None)
+    t.key(RIGHT)
+    a = t.wait("an event", chosen)
+    t.key(RIGHT)
+    t.wait("another", lambda: chosen() not in (None, a))
+    first(" 11 January")
+    # In Day both are a day.
+    t.do("view:day")
+    day = lambda n: t.wait(f"the {n}th", lambda: t.node("Heading", f"{n} January"))
+    day(13)
+    t.key(META, RIGHT), day(14)
+    t.key(ALT, RIGHT), day(15)
+    t.key(ALT, LEFT), day(14)
+    # A month goes by as one, and not by a day.
+    t.do("today"), t.do("view:month")
+    month = lambda said: t.wait(said, lambda: t.node("Heading", said))
+    month("January 2027")
+    t.key(META, RIGHT), month("February 2027")
+    t.key(ALT, RIGHT), t.key(META, RIGHT), month("March 2027")
+    # In a field they are the caret's.
+    t.do("view:week"), t.do("today"), first(" 11 January")
+    t.key(META, KEYS["f"])
+    t.wait("the field", lambda: (t.node("TextInput", "Find") or {}).get("focused"))
+    t.type("Rowing")
+    t.key(META, LEFT), t.key(KEYS["x"])
+    t.wait("a letter before it", lambda: t.node("TextInput", "Find").get("value") == "xRowing")
+    t.key(ALT, RIGHT), t.key(KEYS["x"])
+    t.wait("a letter after it", lambda: t.node("TextInput", "Find").get("value") == "xRowingx")
+    first(" 11 January")
+
+
+@test
+def hidden_weekends_are_for_the_week_alone():
+    """There they stay hidden, however one goes on. Days that are picked in
+    the small month show as they were picked."""
+    t = yield T("weekends", now=clock("13:52"))
+    t.app()
+    # (The columns, from the left.)
+    shown = lambda: [int(n["name"].split()[1]) for n in sorted((n for n in t.nodes("Datebook") if n["role"] == "Heading" and n["x"] > 240 and "," in n["name"] and n["name"].endswith(" January")), key=lambda n: n["x"])]
+    def days(*wanted):
+        t.wait(f"the days {wanted}", lambda: shown() == list(wanted))
+    def item():
+        """Whether it can be chosen in the menu, and is."""
+        w = t.d.window("Datebook")
+        e = next(e for e in t.d.ask(w["pid"], {"menus_in": w["surface"]})["entries"] if e.get("command") == "weekends")
+        return e.get("enabled", True), bool(e.get("checked"))
+    days(11, 12, 13, 14, 15, 16, 17)
+    assert item() == (True, False)
+    t.do("weekends")
+    days(11, 12, 13, 14, 15)
+    assert item() == (True, True)
+    # By a day with the keys, over the weekend and back.
+    t.key(ALT, RIGHT), days(12, 13, 14, 15, 18)
+    for _ in range(3):
+        t.key(ALT, RIGHT)
+    days(15, 18, 19, 20, 21)
+    t.key(ALT, RIGHT), days(18, 19, 20, 21, 22)
+    t.key(ALT, LEFT), days(15, 18, 19, 20, 21)
+    # By a week, from there.
+    t.key(META, LEFT), days(8, 11, 12, 13, 14)
+    t.key(META, RIGHT), days(15, 18, 19, 20, 21)
+    # With a swipe.
+    t.key(META, T_), days(11, 12, 13, 14, 15)
+    c = t.place(t.d.window())
+    t.ts("move", c["x"] + c["width"] * 0.6, c["y"] + c["height"] * 0.6)
+    t.ts("scroll", 400, 0), t.ts("scroll", 0, 0)
+    went = t.wait("other days", lambda: (d := shown()) != [11, 12, 13, 14, 15] and d)
+    assert len(went) == 5 and not {2, 3, 9, 10, 16, 17, 23, 24, 30, 31} & set(went), went
+    t.do("today"), days(11, 12, 13, 14, 15)
+    # What is picked shows, and goes on as it is.
+    t.do("days-shown:2027-01-15+4"), days(15, 16, 17, 18)
+    t.key(ALT, RIGHT), days(16, 17, 18, 19)
+    t.key(META, T_), days(11, 12, 13, 14, 15)
+    # A day is any day.
+    t.do("view:day"), t.do("goto:2027-01-15")
+    assert item() == (False, False)
+    t.key(ALT, RIGHT)
+    t.wait("Saturday", lambda: t.node("Heading", "16 January"))
+    # The month and its events have all seven.
+    t.do("view:month")
+    t.wait("the weekend", lambda: t.node("Cell", "Saturday, 16 January") and t.node("Cell", "Sunday, 17 January"))
+    t.wait("what is in it", lambda: next((n for n in t.nodes("Datebook") if n["x"] > 240 and n.get("name") == "Rowing"), None))
+    assert item() == (False, False)
+    # It is still chosen for the week.
+    t.do("today"), t.do("view:week"), days(11, 12, 13, 14, 15)
+    assert item() == (True, True)
 
 
 @test

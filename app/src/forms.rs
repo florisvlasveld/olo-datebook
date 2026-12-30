@@ -480,7 +480,7 @@ pub fn colleague(v: &mut Main, cx: &mut Cx<Main>) {
 // The single keys.
 
 /// Those that no menu shows.
-const LETTERS: [(&str, &str); 15] = [
+const LETTERS: [(&str, &str); 17] = [
     ("T", "Today"),
     ("J", "Forward"),
     ("K", "Back"),
@@ -495,11 +495,13 @@ const LETTERS: [(&str, &str); 15] = [
     ("/", "Find"),
     ("R", "Sync Now"),
     ("← ↑ → ↓", "From event to event"),
+    ("⌘← ⌘→", "Back and forward"),
+    ("⌥← ⌥→", "A day back or forward"),
     (SETS, "Show a set of calendars"),
 ];
 
 /// Its keys have a word between them.
-const SETS: &str = "⌃1 to ⌃9";
+const SETS: &str = "⌥⌘1 to ⌥⌘9";
 
 pub struct Letters;
 
@@ -519,7 +521,7 @@ impl View for Letters {
         let line = style::PLAIN_SIZE * style::LINE_HEIGHT;
         let half = |some: &[(&'static str, &'static str)], keys: f32| {
             div().min_w_0().flex().flex_col().gap(px(m::CONTROL_HEIGHT + 4.0 - line)).children(some.iter().map(|(key, what)| {
-                let key = if *key == SETS { say!("{} to {}", "⌃1", "⌃9") } else { (*key).to_owned() };
+                let key = if *key == SETS { say!("{} to {}", "⌥⌘1", "⌥⌘9") } else { (*key).to_owned() };
                 div()
                     .flex()
                     .flex_row()
@@ -530,7 +532,7 @@ impl View for Letters {
         let (a, b) = LETTERS.split_at(LETTERS.len() / 2);
         form(cx)
             .child(StringView::new(w("These keys work while you aren’t typing.")).wrap(true))
-            .child(div().mt(px(m::TIGHT)).flex().flex_row().gap(px(m::WINDOW_INSET)).child(half(a, 30.0).w(px(140.0)).flex_shrink_0()).child(half(b, 68.0).flex_1()))
+            .child(div().mt(px(m::TIGHT)).flex().flex_row().gap(px(m::WINDOW_INSET)).child(half(a, 30.0).w(px(140.0)).flex_shrink_0()).child(half(b, 96.0).flex_1()))
             .child(div().mt(px(m::SPACING)).flex().justify_end().child(Button::new(w("Done")).id("done").default(true).on_click(cx.listener(|_: &mut Letters, _: &ClickEvent, cx| cx.close_window()))))
             .into_element()
     }

@@ -369,6 +369,12 @@ Unanswered invitations
 From event to event
 일정 간 이동
 
+Back and forward
+뒤로 및 앞으로 이동
+
+A day back or forward
+하루 뒤로 또는 앞으로 이동
+
 Show a set of calendars
 캘린더 세트 표시
 

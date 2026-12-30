@@ -3,6 +3,14 @@
 The newest first. The top part also stands with each release, where What’s New in
 Datebook leads.
 
+## Back and forward with the arrows
+
+- ⌘← and ⌘→ go back and forward: a week in Week, a day in Day, a month in Month. ⌥← and ⌥→ go by a
+  day, as a swipe does. The arrows alone still go from event to event.
+- View ▸ Hide Weekends is for Week alone now: Month always has all seven days. In Week the weekends
+  stay hidden when you go on by a day.
+- Calendar ▸ Single Keys… names the right keys for your sets: ⌥⌘1 to ⌥⌘9.
+
 ## Google Meet opens as the right account
 
 - Join opens a Google Meet meeting as the account that was invited, also when your browser is signed in

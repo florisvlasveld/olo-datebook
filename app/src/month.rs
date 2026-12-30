@@ -23,6 +23,8 @@ use crate::{
 
 /// So many weeks can be scrolled through before they are counted anew.
 const WEEKS: i64 = 520;
+/// A week has them all: Hide Weekends is for the week's own view.
+const DAYS: usize = 7;
 /// The weeks worked out above and below those in view.
 const MORE: i64 = 5;
 /// The weeks in a window that is high enough.
@@ -90,8 +92,6 @@ pub struct State {
     /// Which weeks from `base` on are worked out, and how they look.
     from: i64,
     weeks: Vec<Week>,
-    /// The days of a week that show, from its first.
-    days: Vec<i64>,
     cell: f32,
     rev: u64,
     pub hover: Option<Hit>,
@@ -143,11 +143,11 @@ impl State {
     }
 
     fn step(&self) -> f32 {
-        ((self.wide - SCROLL_BAR) / self.days.len().max(1) as f32).max(16.0)
+        ((self.wide - SCROLL_BAR) / DAYS as f32).max(16.0)
     }
 
     fn day(&self, week: i64, col: usize) -> Date {
-        plus(self.base.unwrap_or_default(), week * 7 + self.days[col])
+        plus(self.base.unwrap_or_default(), week * 7 + col as i64)
     }
 
     /// Everything that is drawn, week by week.
@@ -181,10 +181,9 @@ pub fn lay(v: &mut Main) {
     let start = v.book.week_start();
     let high = (v.room_high() - sized().month_names()).max(1.0);
     let today = v.today();
-    let days: Vec<i64> = (0..7).filter(|i| !v.settings.hide_weekends || week_day(start, *i) < 5).collect();
     let (moves, here, turned) = (motion::moves(), v.here.is() && v.drag.is_none(), std::mem::take(&mut v.turned));
     let c = &mut v.month;
-    let shape = |c: &State| (c.base, c.cell, c.high, c.wide, c.days.len());
+    let shape = |c: &State| (c.base, c.cell, c.high, c.wide);
     let (was, stood, way) = (shape(c), c.offset(), motion::at(c.slide.as_ref(), 0.0));
     let old = (moves && (here || c.flight.is_some())).then(|| (c.pieces(), c.from..c.from + c.weeks.len() as i64));
     let least = sized().number() + pitch() * 2.0 + 2.0;
@@ -193,7 +192,7 @@ pub fn lay(v: &mut Main) {
     if (c.cell, c.high) != (cell, high) && c.aim.is_none() {
         c.refit();
     }
-    (c.high, c.cell, c.days) = (high, cell, days);
+    (c.high, c.cell) = (high, cell);
     if let Some(d) = c.aim.take().or_else(|| c.base.is_none().then_some(today)) {
         let top = week_of(first_of_month(d), start);
         let here = c.base.map(|b| i64::from(away(top, b)) / 7).filter(|n| (30..WEEKS - 40).contains(n) && c.base.is_some_and(|b| b.weekday() == start));
@@ -220,7 +219,7 @@ pub fn lay(v: &mut Main) {
     let items = v.between(plus(base, from * 7), plus(base, to * 7));
     let c = &mut v.month;
     let most = fits(cell);
-    c.weeks = (from..to).map(|w| week(&items, plus(base, w * 7), &c.days, most)).collect();
+    c.weeks = (from..to).map(|w| week(&items, plus(base, w * 7), most)).collect();
     let before = std::mem::replace(&mut c.items, items);
     c.from = from;
     let no = v.said_no(&before, &v.month.items);
@@ -235,19 +234,13 @@ pub fn lay(v: &mut Main) {
     c.hover = None;
 }
 
-/// Which day of the week, from Monday, the `n`th of a week is.
-fn week_day(start: jiff::civil::Weekday, n: i64) -> i64 {
-    (i64::from(start.to_monday_zero_offset()) + n) % 7
-}
-
-fn week(items: &[Item], first: Date, days: &[i64], most: usize) -> Week {
-    let day = |col: usize| plus(first, days[col]);
-    let cols = days.len();
+fn week(items: &[Item], first: Date, most: usize) -> Week {
+    let day = |col: usize| plus(first, col as i64);
     let mut bars: Vec<Bar> = Vec::new();
     let mut lines: Vec<(usize, usize)> = Vec::new();
     for (n, i) in items.iter().enumerate() {
         let (a, b) = (i.h.first_day(), i.h.last_day());
-        let has: Vec<usize> = (0..cols).filter(|c| (a..=b).contains(&day(*c))).collect();
+        let has: Vec<usize> = (0..DAYS).filter(|c| (a..=b).contains(&day(*c))).collect();
         let (Some(from), Some(to)) = (has.first().copied(), has.last().copied()) else { continue };
         if i.h.in_hours() {
             // (Past midnight, it is in the day it begins on.)
@@ -265,9 +258,9 @@ fn week(items: &[Item], first: Date, days: &[i64], most: usize) -> Week {
     }
     // Lines go in the rows that no bar takes, by their times.
     let mut placed: Vec<Line> = Vec::new();
-    let mut limit = vec![most; cols];
-    let mut more = vec![0; cols];
-    for col in 0..cols {
+    let mut limit = [most; DAYS];
+    let mut more = vec![0; DAYS];
+    for col in 0..DAYS {
         let taken: Vec<usize> = bars.iter().filter(|b| (b.col..b.col + b.span).contains(&col)).map(|b| b.row).collect();
         let mut free = (0..).filter(|r| !taken.contains(r));
         let mine: Vec<Line> = lines.iter().filter(|l| l.0 == col).map(|l| Line { item: l.1, col, row: free.next().unwrap_or(0) }).collect();
@@ -305,8 +298,7 @@ pub fn area(v: &Main) -> Bounds<Pixels> {
 fn more_of(c: &State, key: &str) -> Option<Bounds<Pixels>> {
     let day = c.items.iter().find(|i| i.key == key)?.h.first_day();
     let n = i64::from(away(day, c.base?));
-    let col = c.days.iter().position(|d| *d == n.rem_euclid(7))?;
-    Some(row_of(c, n.div_euclid(7), col, 1, fits(c.cell) - 1))
+    Some(row_of(c, n.div_euclid(7), n.rem_euclid(7) as usize, 1, fits(c.cell) - 1))
 }
 
 pub fn place_of(v: &Main, key: &str) -> Option<Bounds<Pixels>> {
@@ -325,7 +317,7 @@ fn hit(v: &Main, at: Point<Pixels>) -> Option<Hit> {
     let (c, a) = (&v.month, area(v));
     let inside = point(at.x - a.left(), at.y - a.top() + px(c.offset()));
     let col = (f32::from(inside.x) / c.step()).floor();
-    if !a.contains(&at) || col < 0.0 || col >= c.days.len() as f32 {
+    if !a.contains(&at) || col < 0.0 || col >= DAYS as f32 {
         return None;
     }
     let (w, col) = ((f32::from(inside.y) / c.cell).floor() as i64, col as usize);
@@ -346,9 +338,9 @@ fn hit(v: &Main, at: Point<Pixels>) -> Option<Hit> {
 /// The day under the pointer, or the nearest one.
 pub fn at(v: &Main, at: Point<Pixels>) -> Option<At> {
     let (c, a) = (&v.month, area(v));
-    let col = (f32::from(at.x - a.left()) / c.step()).floor().clamp(0.0, c.days.len().max(1) as f32 - 1.0) as usize;
+    let col = (f32::from(at.x - a.left()) / c.step()).floor().clamp(0.0, DAYS as f32 - 1.0) as usize;
     let y = f32::from(at.y.max(a.top()).min(a.bottom() - px(1.0)) - a.top()) + c.offset();
-    (c.cell > 0.0 && !c.days.is_empty()).then(|| At::Day(c.day((y / c.cell).floor() as i64, col)))
+    (c.cell > 0.0).then(|| At::Day(c.day((y / c.cell).floor() as i64, col)))
 }
 
 /// Scrolls the weeks by this much. False: they are at their end.
@@ -367,7 +359,7 @@ fn paint_names(v: &Main, g: &mut Painter, b: Bounds<Pixels>) {
     let p = theme::palette();
     let (c, step) = (&v.month, v.month.step());
     let quiet = marks::quiet(&p, p.document_background);
-    for col in 0..c.days.len() {
+    for col in 0..DAYS {
         let d = c.day(0, col);
         let (long, short) = (words::weekday_long(d), words::weekday_short(d));
         let room = step - 12.0;
@@ -405,7 +397,7 @@ fn paint(v: &Main, g: &mut Painter, b: Bounds<Pixels>) {
     let to_stand = |r: Bounds<Pixels>| Bounds { origin: point(r.left(), r.top() - px(slide)), size: r.size };
     for w in first..last {
         let week = &c.weeks[(w - c.from) as usize];
-        for (col, more) in week.more.iter().copied().enumerate().take(c.days.len()) {
+        for (col, more) in week.more.iter().copied().enumerate() {
             let (d, ground) = (c.day(w, col), ground(w, col));
             let at = |col: usize, row: i64| point(b.left() + px(step * col as f32), b.top() + px(c.cell * row as f32));
             let cell = Bounds::from_corners(at(col, w), at(col + 1, w + 1));
@@ -416,7 +408,7 @@ fn paint(v: &Main, g: &mut Painter, b: Bounds<Pixels>) {
                 style::vline(g, cell.left(), cell.top(), cell.bottom(), marks::rule(&p));
             }
             if w > 0 {
-                style::hline(g, cell.left(), if col + 1 == c.days.len() { b.right() } else { cell.right() }, cell.top(), marks::rule(&p));
+                style::hline(g, cell.left(), if col + 1 == DAYS { b.right() } else { cell.right() }, cell.top(), marks::rule(&p));
             }
             let cy = cell.top() + px(z.grown(14.0, 0.9));
             let x = cell.left() + px(7.0);
@@ -535,7 +527,7 @@ pub fn view(v: &mut Main, cx: &mut Cx<Main>) -> Element {
         v.month.scroll.set_offset_once_laid_out(cx, point(px(0.0), px(y)));
     }
     let c = &v.month;
-    let names = olo_kit::view_canvas::<Main>(paint_names).key_by::<Main>(|v| style::key((v.month.wide.to_bits(), &v.month.days, v.month.base.map(|d| d.to_string())))).w_full().h(px(sized().month_names())).flex_shrink_0();
+    let names = olo_kit::view_canvas::<Main>(paint_names).key_by::<Main>(|v| style::key((v.month.wide.to_bits(), v.month.base.map(|d| d.to_string())))).w_full().h(px(sized().month_names())).flex_shrink_0();
     let cells = olo_kit::view_canvas::<Main>(paint).key_by::<Main>(drawn).absolute().inset_0();
     let inner = div().relative().w_full().h(px(c.cell * WEEKS as f32)).child(cells);
     let weeks = ScrollView::new(&c.scroll).border(false).background(p.document_background).on_scroll(cx.listener(|v: &mut Main, _: &Point<Pixels>, cx| scrolled(v, cx))).child(inner);
@@ -635,9 +627,8 @@ mod tests {
             item("review", date(2027, 1, 12), 1, Some(14)),
             item("dinner", date(2027, 1, 14), 1, Some(19)),
         ];
-        let days: Vec<i64> = (0..7).collect();
         for most in 1..7 {
-            let w = week(&items, monday, &days, most);
+            let w = week(&items, monday, most);
             for col in 0..7 {
                 let d = plus(monday, col as i64);
                 let there = items.iter().filter(|i| (i.h.first_day()..=i.h.last_day()).contains(&d)).count();

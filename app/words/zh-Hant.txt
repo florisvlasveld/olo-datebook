@@ -369,6 +369,12 @@ Unanswered invitations
 From event to event
 在行程之間移動
 
+Back and forward
+後退和前進
+
+A day back or forward
+後退或前進一天
+
 Show a set of calendars
 顯示一個行事曆群組
 

@@ -377,6 +377,12 @@ Convites sem resposta
 From event to event
 De um evento a outro
 
+Back and forward
+Voltar e avançar
+
+A day back or forward
+Um dia para trás ou para frente
+
 Show a set of calendars
 Mostrar um conjunto de calendários
 

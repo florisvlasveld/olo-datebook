@@ -125,6 +125,7 @@ then shows your calendars and sends no change to them.
   computer, View ▸ Tasks from Tickbox shows your Todoist tasks between your events.
 - Google Calendar's single keys work: T for today, D W M Y for the views, E to
   open, / to search. Calendar ▸ Single Keys… lists them all.
+- ⌘← and ⌘→ go back and forward by what shows, such as a week. ⌥← and ⌥→ go by a day.
 - Edit ▸ Undo takes back your last change, also after it was sent.
 - What you move or take back glides to its new time, so you see where it went. View
   ▸ Animations turns that off, and so does Reduce motion in Olo's Preferences.

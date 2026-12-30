@@ -377,6 +377,12 @@ Unanswered invitations
 From event to event
 एक इवेंट से दूसरे पर जाएँ
 
+Back and forward
+पीछे और आगे जाएँ
+
+A day back or forward
+एक दिन पीछे या आगे जाएँ
+
 Show a set of calendars
 कैलेंडर का सेट दिखाएँ
 

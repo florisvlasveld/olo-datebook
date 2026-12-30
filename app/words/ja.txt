@@ -369,6 +369,12 @@ Unanswered invitations
 From event to event
 予定から予定へ移動
 
+Back and forward
+戻る、進む
+
+A day back or forward
+1日戻る、1日進む
+
 Show a set of calendars
 カレンダーのセットを表示
 

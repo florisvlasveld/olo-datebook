@@ -69,10 +69,12 @@ Private or Everything. ⌥⌘1 to ⌥⌘9 switch between them.
   that is earlier. The present time is always in view.
 - Hours outside working hours and the weekend are slightly darker.
 - View ▸ Days shows 1 to 14 days, View ▸ Start on Today keeps today at the left,
-  and View ▸ Hide Weekends leaves out Saturday and Sunday.
+  and View ▸ Hide Weekends leaves out Saturday and Sunday. That is for the week alone: the
+  other views always have them, and the menu greys it out there. Days picked in the small month
+  show as they were picked, with their weekend.
 - A second time zone can stand beside the hours.
 - All-day events are above the hours, up to four rows, then “3 more”.
-- Scrolling sideways or a swipe moves by a day.
+- Scrolling sideways or a swipe moves by a day. With hidden weekends Monday comes after Friday.
 
 ### How an event looks
 
@@ -591,6 +593,10 @@ R sync, ? all keys. In Datebook N makes a new event. In Google it goes forward, 
 does.
 
 Arrows go from event to event, Return opens the card and Tab goes through its lines.
+⌘← and ⌘→ do what Back and Forward do: a day, a week, a month or a year, by what shows.
+⌥← and ⌥→ go by a day in the week and the day, as a swipe does, and do nothing in the
+month and the year. In a field all four move the caret.
+
 ![A search while the sidebar is hidden](pictures/found.png)
 
 Search (⌘F or /) looks at titles, places, guests and notes in every calendar, offline.
