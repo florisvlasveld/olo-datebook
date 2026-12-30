@@ -34,6 +34,7 @@ shot() {
     $desk shot "$name" "$out/$to.png" ${crop-48 0 1191 785} > /dev/null
 }
 
+# (The year and the dark event, both in the README, are without the sidebar.)
 light() {
     begin p1 --light
     shot p1 week
@@ -41,8 +42,8 @@ light() {
     shot p1 day view:day
     shot p1 calendars view:week tab:calendars
     shot p1 two-weeks tab:agenda days:14
-    shot p1 year days:7 view:year
-    shot p1 event view:week next-meeting
+    shot p1 year days:7 view:year sidebar
+    shot p1 event sidebar view:week next-meeting
     shot p1 found sidebar find:mona
     $desk stop p1 > /dev/null
 }
@@ -68,7 +69,7 @@ dark() {
     begin p2 --dark
     shot p2 week-dark
     shot p2 month-dark view:month
-    shot p2 event-dark view:week next-meeting
+    shot p2 event-dark view:week sidebar next-meeting
     $desk stop p2 > /dev/null
 }
 

@@ -14,7 +14,7 @@ isn't part of Olo either, and Olo's authors don't make it.
 | | |
 | --- | --- |
 | ![An event and its card, in dark](docs/pictures/event-dark.png) | ![Typing a new event](docs/pictures/new-event.png) |
-| An event and its card, here in dark | A new event shows in the week while you type |
+| An event and its card, here in dark and with the sidebar hidden | A new event shows in the week while you type |
 | ![Finding a time with others](docs/pictures/people.png) | ![The year](docs/pictures/year.png) |
 | Finding a time that suits everyone | The year, by how much of each day is taken |
 | ![Calendars of four accounts](docs/pictures/elsewhere-calendars.png) | ![An invitation at Fastmail](docs/pictures/elsewhere.png) |
