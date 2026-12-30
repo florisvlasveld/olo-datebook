@@ -5,7 +5,14 @@
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::Value;
 
-use crate::{model::text, notes::percent};
+use crate::{
+    Book, Event,
+    account::{Keeper, keeper},
+    days::Happening,
+    model::{Reply, text},
+    net::escape,
+    notes::percent,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Video {
@@ -46,6 +53,53 @@ pub fn name(url: &str) -> &'static str {
 /// Whether an address opens a meeting that we know.
 pub fn is_meeting(url: &str) -> bool {
     service(url).is_some()
+}
+
+/// The address of a page at Google, opened as this account. (A browser can be
+/// signed in to several, and takes the first when nothing says which.)
+fn opened_as(url: &str, account: &str) -> String {
+    let (rest, part) = url.split_once('#').map_or((url, None), |(r, p)| (r, Some(p)));
+    let (page, asks) = rest.split_once('?').unwrap_or((rest, ""));
+    // (Whose number it has already is that of another browser.)
+    let mut out = format!("{page}?");
+    for ask in asks.split('&').filter(|a| !a.is_empty() && a.split('=').next() != Some("authuser")) {
+        out.push_str(ask);
+        out.push('&');
+    }
+    out.push_str(&format!("authuser={}", escape(account)));
+    if let Some(p) = part {
+        out.push('#');
+        out.push_str(p);
+    }
+    out
+}
+
+/// Which of the person's accounts at Google goes to a meeting: the one that was
+/// invited or holds it, and otherwise the one that has it in a calendar.
+fn who_goes<'a>(book: &'a Book, h: &Happening) -> Option<&'a str> {
+    let ours: Vec<&str> = book.accounts.iter().map(|a| &*a.account.address).filter(|a| keeper(a) == Keeper::Google).collect();
+    let has: Vec<&str> = h.copies().filter_map(|e| ours.iter().copied().find(|a| *a == &*e.calendar.account)).collect();
+    // (In an account's own calendar it can be there by another address of its.
+    // In one of a colleague's, "me" is that colleague.)
+    let me = |e: &Event, a: &str| *e.calendar.account == *a && *e.calendar.id == *a;
+    let asked = |a: &str| h.copies().any(|e| e.guests.iter().chain(&e.organiser).any(|g| g.reply != Reply::No && (g.address.eq_ignore_ascii_case(a) || g.me && me(e, a))));
+    has.iter().chain(&ours).find(|a| asked(a)).or(has.first()).copied()
+}
+
+/// The address that Join opens. A meeting at Google Meet opens as the account
+/// that goes there, when that is known.
+pub fn join(book: &Book, h: &Happening) -> Option<String> {
+    let url = &h.event.video.as_ref()?.url;
+    Some(match who_goes(book, h).filter(|_| service(url) == Some("Google Meet")) {
+        Some(a) => opened_as(url, a),
+        None => url.clone(),
+    })
+}
+
+/// An event's own page at Google, for the account whose copy it is.
+pub fn page(e: &Event) -> Option<String> {
+    let at_google = keeper(&e.calendar.account) == Keeper::Google;
+    (!e.link.is_empty()).then(|| if at_google { opened_as(&e.link, &e.calendar.account) } else { e.link.clone() })
 }
 
 fn in_host(c: char) -> bool {
@@ -175,6 +229,15 @@ mod tests {
         assert_eq!(found("https://app.slack.com/huddle/T0123ABCD/C0123ABCD", "").unwrap().0, "Slack");
         let google = json!({ "hangoutLink": "https://meet.google.com/aaa-bbbb-ccc", "conferenceData": { "conferenceSolution": { "name": "Harbour Video" }, "entryPoints": [{ "entryPointType": "phone", "uri": "tel:+31" }, { "entryPointType": "video", "uri": "https://video.harbour.example/room" }] } });
         assert_eq!(of(&google, zoom, "").unwrap(), Video { name: "Harbour Video".into(), url: "https://video.harbour.example/room".into() });
+    }
+
+    #[test]
+    fn a_page_opens_as_one_account() {
+        let meet = "https://meet.google.com/abc-defg-hij";
+        assert_eq!(opened_as(meet, "sam@example.com"), format!("{meet}?authuser=sam%40example.com"));
+        // What it asks already stays, but for another's number.
+        assert_eq!(opened_as(&format!("{meet}?authuser=1&hs=122#x"), "sam+a@example.com"), format!("{meet}?hs=122&authuser=sam%2Ba%40example.com#x"));
+        assert_eq!(opened_as("https://www.google.com/calendar/event?eid=abc", "sam@example.com"), "https://www.google.com/calendar/event?eid=abc&authuser=sam%40example.com");
     }
 
     #[test]

@@ -27,6 +27,7 @@ use datebook_core::{
     net::{Mode, READ_ONLY},
     remind::{self, Ring},
     rooms::{self, Refused},
+    video,
 };
 use jiff::{Timestamp, Zoned};
 use olo_kit::{
@@ -324,8 +325,8 @@ fn answer(notes: &Notifier, showing: &Showing, id: NoteId, key: &str, ring: &Rin
     };
     match key {
         "join" => {
-            if let Some(v) = &ring.of.event.video {
-                olo_kit::links::open_with_policy(&v.url, olo_kit::links::Policy::WebOnly);
+            if let Some(url) = video::join(&hub().book(), &ring.of) {
+                olo_kit::links::open_with_policy(&url, olo_kit::links::Policy::WebOnly);
             }
             gone(id);
         }

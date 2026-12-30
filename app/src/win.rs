@@ -20,6 +20,7 @@ use datebook_core::{
     sets::Sets,
     store::Trouble,
     templates::{self, Templates},
+    video,
     whole::Turn,
 };
 use jiff::{ToSpan as _, Zoned, civil::Date, tz::TimeZone};
@@ -2109,9 +2110,9 @@ impl Main {
             },
             "join" => {
                 let Some(i) = self.about().filter(|i| i.h.event.video.is_some()).or_else(|| self.next.clone()) else { return false };
-                return follow(i.h.event.video.as_ref().map(|v| v.url.as_str()));
+                return follow(video::join(&self.book, &i.h).as_deref());
             }
-            "join-next" => return follow(self.next.as_ref().and_then(|i| i.h.event.video.as_ref()).map(|v| v.url.as_str())),
+            "join-next" => return follow(self.next.as_ref().and_then(|i| video::join(&self.book, &i.h)).as_deref()),
             "copy-video" => match self.about().and_then(|i| i.h.event.video.clone()) {
                 Some(v) => view::copy(v.url),
                 None => return false,
@@ -2124,7 +2125,7 @@ impl Main {
                 Some(i) => view::copy(card::as_text(self, &i.h)),
                 None => return false,
             },
-            "google" => return follow(self.about().map(|i| i.h.event.link.clone()).as_deref()),
+            "google" => return follow(self.about().and_then(|i| video::page(&i.h.event)).as_deref()),
             "map" => {
                 let Some(place) = self.about().map(|i| fields::own_place(&i.h.event)).filter(|p| !p.is_empty()) else { return false };
                 return follow(Some(&card::map(&place)));

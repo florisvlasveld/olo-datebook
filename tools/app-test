@@ -2026,6 +2026,51 @@ def a_meeting_inside_the_link_of_a_mail_filter_can_be_joined():
 
 
 @test
+def a_meeting_at_google_opens_as_the_account_that_goes():
+    """A browser can be signed in to several. From the reminder, the header
+    and the card, and never in what is copied."""
+    t = yield T("joins-as", "--accounts", "ordinary+both", *RINGS, now=clock("13:49:57"))
+    # A browser that writes down what it is asked.
+    own, asked, fake = t.d.own(), t.d.dir / "browser-was-asked", t.d.dir / "browser"
+    fake.write_text(f'#!/bin/sh\necho "$1" >> {asked}\n')
+    fake.chmod(0o755)
+    (Path(own["XDG_DATA_HOME"]) / "applications/browser.desktop").write_text(f"[Desktop Entry]\nType=Application\nName=Browser\nExec={fake} %u\nMimeType=x-scheme-handler/https;\n")
+    chosen = Path(own["XDG_CONFIG_HOME"]) / "olo/default-apps.list"
+    chosen.parent.mkdir(parents=True, exist_ok=True)
+    chosen.write_text("[Default Applications]\nx-scheme-handler/https=browser.desktop;\n")
+    opens = lambda: asked.read_text().split() if asked.exists() else []
+    def opened(what, url):
+        t.wait(what, lambda: opens())
+        assert opens() == [url], (what, opens())
+        asked.unlink()
+    meet = "https://meet.google.com/"
+    t.cli("--sync")
+    t.notifications()
+    t.start("--service")
+    t.wait("the reminder", lambda: t.rang("Design review"))
+    t.answer("Join", of="Design review")
+    opened("the reminder", f"{meet}dsg-revw-abc?authuser=sam%40harbour.example")
+    t.app()
+    t.press("Button", "Join")
+    opened("the header", f"{meet}dsg-revw-abc?authuser=sam%40harbour.example")
+    # At Fastmail nothing says which account at Google goes, unless it was asked.
+    guest, page = "ATTENDEE;PARTSTAT=ACCEPTED:mailto:sam@example.com", "https://www.google.com/calendar/event?eid=printer1"
+    for file, title, more in (("walk.ics", "Plan the walk", []), ("boat.ics", "Plan the boat", ["ORGANIZER;CN=Lena Smit:mailto:lena@example.net", guest])):
+        t.dav(put={"account": FASTMAIL, "calendar": PERSONAL, "file": file, "text": ics(file, title, "20270114T170000Z", "20270114T173000Z", f"LOCATION:{meet}abc-defg-hij", *more)})
+    t.put(PRIVATE, PRIVATE, id="printer1", **mine("Printer", "2027-01-14T19:15", "2027-01-14T19:45", location="harbour.zoom.us/j/9812345678?pwd=ab.c1", htmlLink=page))
+    t.sync()
+    for title, url in (("Plan the walk", f"{meet}abc-defg-hij"), ("Plan the boat", f"{meet}abc-defg-hij?authuser=sam%40example.com"), ("Printer", "https://harbour.zoom.us/j/9812345678?pwd=ab.c1")):
+        t.do("event:" + t.wait(title, lambda: t.key_of(title, "14")))
+        t.wait("its card", lambda: t.node("Dialog", title))
+        t.do("join")
+        opened(title, url)
+    # Its page too, and what is copied is for others.
+    t.do("google")
+    opened("its page", f"{page}&authuser=sam%40example.com")
+    assert all("authuser" not in (e.get("video") or "") + (e.get("url") or "") for e in json.loads(t.cli("--print", "2027-01-14")))
+
+
+@test
 def in_the_month_an_event_goes_to_another_day_or_is_copied():
     """The hour stays. With ⌥ held the first one stays where it was, and
     the copy has a life of its own."""

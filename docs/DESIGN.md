@@ -437,6 +437,15 @@ Two events are the same when they share `iCalUID` and start, in different calend
 They are drawn once. The card names both calendars, and an edit goes to the one where
 the person may change it. A reply goes from the account that was invited.
 
+A browser can be signed in to several accounts at Google, and takes the first when an address doesn't
+say which. So Join opens Google Meet with `authuser=ADDRESS` (`video::join`): the account that was
+invited or holds the meeting and hasn't said no, and otherwise the one that has the event in a
+calendar. An event elsewhere gets it only when an address at Google is among its guests. Open in
+Google Calendar says it too, with the account of that copy. Nothing by Google was found about `authuser`
+with an address for these pages, but MeetingBar for the Mac opens them the same way. Other services
+get their address as it is, and so does everything that is copied or printed: that is often for
+somebody else.
+
 ## 9a. Calendar files
 
 `engine/src/files.rs` reads iCalendar files, and `app/src/files.rs` has their windows. Reading

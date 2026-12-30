@@ -3,6 +3,12 @@
 The newest first. The top part also stands with each release, where What’s New in
 Datebook leads.
 
+## Google Meet opens as the right account
+
+- Join opens a Google Meet meeting as the account that was invited, also when your browser is signed in
+  to several accounts. So does Open in Google Calendar.
+- What you copy, such as the meeting’s link, never has your address in it.
+
 ## Meeting rooms
 
 - Book a meeting room of your organisation with an event at Google: Add ▸ Room in its card, or the row

@@ -18,7 +18,7 @@ use datebook_core::{
         Fault,
         accounts::{PRIVATE, SHARED, STUDIO},
     },
-    status,
+    status, video,
 };
 use jiff::{ToSpan as _, Zoned, tz::TimeZone};
 use olo_calendar::event::When;
@@ -1160,4 +1160,41 @@ fn a_file_goes_to_google_as_the_persons_own() {
     d.round(PRIVATE).unwrap();
     assert_eq!((seen(&d).0, seen(&d).1.len(), d.held()), (4, 1, vec![]));
     assert!(d.google.mail().is_empty(), "{:?}", d.google.mail());
+}
+
+#[test]
+fn a_meeting_at_google_opens_as_who_was_asked() {
+    let d = Desk::synced("ordinary");
+    let joins = |title: &str| video::join(&d.book(), &d.find(title)[0]).unwrap();
+    let as_one = |url: &str, a: &str| format!("{url}{}authuser={}", if url.contains('?') { "&" } else { "?" }, a.replace('@', "%40"));
+    let bare = |title: &str| d.find(title)[0].event.video.clone().unwrap().url;
+    // In one account's calendar it is that account.
+    assert_eq!(joins("Brand book"), as_one(&bare("Brand book"), STUDIO));
+    // Both were asked, and one of them said no.
+    let both = |yes: &str| {
+        let guests: Vec<Value> = [PRIVATE, STUDIO].iter().map(|a| json!({ "email": a, "responseStatus": if *a == yes { "accepted" } else { "declined" } })).collect();
+        for a in [PRIVATE, STUDIO] {
+            let mut own = guests.clone();
+            own.iter_mut().find(|g| g["email"] == a).unwrap()["self"] = json!(true);
+            d.google.tell(&json!({ "put": { "account": a, "calendar": a, "event": {
+                "id": "bothofus1", "iCalUID": "bothofus1@google.com", "summary": "Both of us", "hangoutLink": "https://meet.google.com/bth-ofus-abc",
+                "organizer": { "email": "mona@harbour.example" }, "attendees": own,
+                "start": { "dateTime": hour(3, 9).local().to_string() + "Z" }, "end": { "dateTime": hour(3, 10).local().to_string() + "Z" },
+            } } }));
+            d.go(a);
+        }
+    };
+    for a in [PRIVATE, STUDIO] {
+        both(a);
+        let h = d.find("Both of us").remove(0);
+        assert_eq!((h.also.len(), joins("Both of us")), (1, as_one("https://meet.google.com/bth-ofus-abc", a)));
+        // Its own page is that of the account whose copy it is.
+        for e in h.copies().filter(|e| !e.link.is_empty()) {
+            assert_eq!(video::page(e).unwrap(), as_one(&e.link, &e.calendar.account));
+        }
+    }
+    // Zoom and the others know nothing of accounts at Google.
+    let zoom = "https://harbour.zoom.us/j/9812345678?pwd=ab.c1";
+    d.alter("Interview", to("location", zoom));
+    assert_eq!(joins("Interview"), zoom);
 }

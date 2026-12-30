@@ -184,7 +184,7 @@ be seen and opened, not added: that takes access to Google Drive.
 | Calendar | Moves the event to another calendar, also in another account |
 | Time | The date field from New Event: type “fri 9-10:30”, or use the small month |
 | Overlap | Appears when another shown event is at the same time, in any account |
-| Video | Join, and a button that copies the link. Finds Meet, Zoom, Teams, Webex, GoTo Meeting and huddles in Slack, also in the place or notes, inside the link of a mail filter, and without `https://` |
+| Video | Join, and a button that copies the link. Finds Meet, Zoom, Teams, Webex, GoTo Meeting and huddles in Slack, also in the place or notes, inside the link of a mail filter, and without `https://`. Google Meet opens as the account that was invited, and otherwise as the one whose calendar has the event. The copied link says nothing of an account |
 | Place | A click edits it. The button beside it opens the browser's map |
 | Guests | Name, reply and the note they sent. Type a name to add one |
 | Reminder | As many as Google allows. “10 minutes before”, “1 day before at 9:00”. When an event becomes a whole day, each comes at 9:00 as many days before, and one at least |

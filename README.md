@@ -94,6 +94,7 @@ then shows your calendars and sends no change to them.
   titles, and stand side by side when you couldn't.
 - The next meeting stands in the header from 10 minutes before, with Join when it
   has a video link: Meet, Zoom, Teams, Webex, GoTo Meeting or a huddle in Slack.
+  Google Meet opens as the account that was invited.
 - Nobody gets mail by accident. With guests, Datebook asks before it sends an
   invitation, a change or a cancellation. Google can also save without mail. A CalDAV
   server mails your guests itself or never does, and Datebook offers only what the
