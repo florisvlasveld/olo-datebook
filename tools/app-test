@@ -204,8 +204,12 @@ class T:
 
     def do(self, command, title="", ok=True):
         w = self.wait("the window", lambda: self.d.window(title))
+        ask = lambda: self.d.ask(w["pid"], {"invoke_in": {"surface": w["surface"], "command": command}})
+        if command.startswith("event:") and ok:
+            # (The copy can have it a moment before the window does.)
+            return self.wait(command, lambda: (r := ask()).get("ok") and r)
         try:
-            r = self.d.ask(w["pid"], {"invoke_in": {"surface": w["surface"], "command": command}})
+            r = ask()
         except (ValueError, OSError):
             # (What ends the program can end it before its answer is out.)
             p = next(p for p in self.procs if p.pid == w["pid"])
@@ -362,8 +366,11 @@ class T:
         return self.wait(f"“{title}” at Google", lambda: next((e for e in self.google(title, account, calendar) if true(e)), None), 30)
 
     def key_of(self, title, day="2027-01-13"):
-        """The key of an event, for "event:KEY"."""
-        return next((e["key"] for e in json.loads(self.cli("--print", day if len(day) > 2 else f"2027-01-{day}")) if e["title"] == title), None)
+        """The key of an event, for "event:KEY", once the copy has it. (The
+        window is there before each account was read: on a slow computer
+        the second one comes in later.)"""
+        day = day if len(day) > 2 else f"2027-01-{day}"
+        return self.wait(f"“{title}” on {day}", lambda: next(e["key"] for e in json.loads(self.cli("--print", day)) if e["title"] == title), 60)
 
     def meta(self):
         """What the copy keeps of itself."""
