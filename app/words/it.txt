@@ -1626,3 +1626,6 @@ other: {n} persone
 {}, and {n} more days. They have no room now.
 one: {}, e {n} altro giorno. Ora non hanno una sala.
 other: {}, e altri {n} giorni. Ora non hanno una sala.
+
+Colour
+Colore

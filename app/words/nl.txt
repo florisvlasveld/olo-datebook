@@ -1623,3 +1623,6 @@ other: {n} personen
 {}, and {n} more days. They have no room now.
 one: {}, en nog {n} dag. Er is nu geen ruimte.
 other: {}, en nog {n} dagen. Er is nu geen ruimte.
+
+Colour
+Kleur

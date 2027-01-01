@@ -1574,3 +1574,6 @@ other: {n}명
 
 {}, and {n} more days. They have no room now.
 other: {} 외 {n}일. 이제 회의실이 없습니다.
+
+Colour
+색상

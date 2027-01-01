@@ -1574,3 +1574,6 @@ other: {n} 人
 
 {}, and {n} more days. They have no room now.
 other: {}，以及另外 {n} 天。現在沒有會議室。
+
+Colour
+顏色

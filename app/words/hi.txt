@@ -1626,3 +1626,6 @@ other: {n} लोग
 {}, and {n} more days. They have no room now.
 one: {}, और {n} दिन। अब इनके लिए कोई कमरा नहीं है।
 other: {}, और {n} दिन। अब इनके लिए कोई कमरा नहीं है।
+
+Colour
+रंग
