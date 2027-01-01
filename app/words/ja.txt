@@ -1574,3 +1574,6 @@ other: {n}人
 
 {}, and {n} more days. They have no room now.
 other: {}、ほか{n}日。現在、会議室がありません。
+
+Colour
+色

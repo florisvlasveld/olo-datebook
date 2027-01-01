@@ -1620,3 +1620,6 @@ other: {n} Personen
 {}, and {n} more days. They have no room now.
 one: {}, und {n} weiterer Tag. Es gibt jetzt keinen Raum.
 other: {}, und {n} weitere Tage. Es gibt jetzt keinen Raum.
+
+Colour
+Farbe
